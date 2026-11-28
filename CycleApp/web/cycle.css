@@ -1335,7 +1335,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .bs.upb .bsh{margin-bottom:8px}
 .bs.upb .upbl{flex:1;min-height:0;overflow-y:auto;margin-bottom:20px}
 .bs.upb .upbr{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #2a2a2a}
-.bs.upb .upbr .tx{flex:1;min-width:0}
+.bs.upb .upbr{gap:12px}
+/* The label opens the upset; stretched to the row's full height so the tap target is not just its two text lines. */
+.bs.upb .upbr .tx{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.bs.upb .upbundo{align-self:center;min-height:44px;display:flex;align-items:center;padding:0 16px;margin:-8px 0 12px;font-weight:700;color:#ff2e88}
 .bs.upb .upbr .tx p{margin:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bs.upb .upbr .tx small{color:#8a8a8a;font-size:13px}
 .bs.upb .upbr .chip{flex:none;display:inline-flex;align-items:center;height:44px;padding:0 14px;border-radius:22px;border:2px solid #5e5e5e;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase}

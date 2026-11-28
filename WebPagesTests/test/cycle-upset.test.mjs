@@ -480,7 +480,17 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.deepEqual(await page.$$eval('.upb .upbr .tx p', (els) => els.map((e) => e.textContent)), ['dinner', 'Upset', 'Upset']);
     await page.click('[data-a="upb:up-b1:passed"]');
     assert.equal(await page.locator('.upb .upbr').count(), 2, 'answered row leaves the sheet at once');
+    // Undo takes back exactly the last answer: the row is due again, the stored check is gone.
+    await page.click('[data-a="upbundo"]');
+    assert.equal(await page.locator('.upb .upbr').count(), 3, 'undo brings the row back');
+    await page.waitForTimeout(300);
+    assert.deepEqual((await stored(page)).pv.upsets.find((u) => u.id === 'up-b1').checks, []);
+    await page.click('[data-a="upb:up-b1:passed"]');
     await page.click('[data-a="upball:still"]');
+    // All answered: the sheet keeps only Undo so a mis-tapped All can be taken back; close it.
+    assert.equal(await page.locator('.upb .upbr').count(), 0);
+    assert.equal(await page.locator('.upb [data-a="upbundo"]').count(), 1);
+    await page.click('.upb [data-a="sheet:close"]');
     await page.waitForSelector('.upb', { state: 'detached' });
     assert.deepEqual(await page.$$eval('.upck .x', (els) => els.map((e) => e.textContent)), ['Custom one?'], 'all answered: bulk row gone');
     await page.waitForTimeout(300);

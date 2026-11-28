@@ -424,24 +424,37 @@ function upsetRows(cls) {
   return { html: rows.join(''), n: rows.length };
 }
 function upBulkDue() { return dueUpsets().filter(function (u) { return !u.q; }); }
-// The bulk sheet: each due upset with its own Still / Passed, plus both answers for all of them. An answered row leaves.
+// The bulk sheet: each due upset with its own Still / Passed, plus both answers for all of them. An answered row leaves at once,
+// so the last answer (one row or All) keeps an Undo; the sheet stays open on Undo alone after the final row is answered, else a
+// mis-tapped "All passed" would close it with nothing left to take back.
 function upBulkSheet() {
-  var due = upBulkDue();
-  if (!due.length) return '';
+  var due = upBulkDue(), last = ui.sheet.last;
+  if (!due.length && !last) return '';
   var rows = due.map(function (u) {
     var lg = C.ms(u.created_at);
     return '<div class="upbr"><div class="tx" data-a="upbopen:' + u.id + '"><p>' + (u.short ? esc(u.short) : 'Upset') + '</p><small>' + (isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg)) + '</small></div>' +
       '<span class="chip" data-a="upb:' + u.id + ':still">Still</span><span class="chip" data-a="upb:' + u.id + ':passed">Passed</span></div>';
   }).join('');
-  return sheet('t3 upb', '<div class="bsh"><h3>Still feeling these?</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="upbl">' + rows + '</div>' +
-    '<div class="pair"><span class="ghost" data-a="upball:still">All still</span><span class="save" data-a="upball:passed">All passed</span></div>');
+  var undo = last ? '<div class="upbundo" data-a="upbundo">Undo</div>' : '';
+  return sheet('t3 upb', '<div class="bsh"><h3>' + (due.length === 1 ? 'Still feeling this?' : 'Still feeling these?') + '</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="upbl">' + rows + '</div>' + undo +
+    (due.length > 1 ? '<div class="pair"><span class="ghost" data-a="upball:still">All still</span><span class="save" data-a="upball:passed">All passed</span></div>' : ''));
 }
 function upBulkAns(ids, ans) {
-  var at = nowIso(), changed = false;
-  ids.forEach(function (id) { if (St.upsetAnswer(id, ans, at)) changed = true; });
-  if (changed) { St.savePriv(); St.reschedule(); }
-  if (!upBulkDue().length) ui.sheet = null;
+  var at = nowIso(), done = ids.filter(function (id) { return St.upsetAnswer(id, ans, at); });
+  if (done.length) { St.savePriv(); St.reschedule(); ui.sheet.last = { ids: done, ans: ans, at: at }; }
   render();
+}
+// Takes back exactly the answers upBulkAns wrote (matched on their shared timestamp), so the rows come back due.
+function upBulkUndo() {
+  var l = ui.sheet.last;
+  l.ids.forEach(function (id) {
+    var u = upById(id);
+    u.checks = u.checks.filter(function (c) { return !(c.at === l.at && c.ans === l.ans); });
+    u.log = u.log.filter(function (e) { return !(e.at === l.at && e.kind === l.ans); });
+    u.updated_at = nowIso();
+  });
+  ui.sheet.last = null;
+  St.savePriv(); St.reschedule(); render();
 }
 function todoCount() { return 'You ' + (openTodos(myTodos()).length + upsetRows('nc').n) + ' &middot; ' + esc(pName()) + ' ' + (theirTodos().length + openTodos(myTodos()).filter(function (t) { return t.shared; }).length + S.priv.queued.length); }
 function ledger() {
@@ -5291,6 +5304,7 @@ var ACT = {
   upbulk: function () { ui.sheet = { type: 'upbulk' }; render(); },
   upbopen: function (id) { ui.sheet = null; go('upsetdetail', { upId: id }); },
   upb: guard(function (a) { var p = a.split(':'); upBulkAns([p[0]], p[1]); }),
+  upbundo: guard(function () { upBulkUndo(); }),
   upball: guard(function (ans) { upBulkAns(upBulkDue().map(function (u) { return u.id; }), ans); }),
   upnext: guard(function () {
     if (!(ui.d.dump || '').trim()) { M.play('jiggle', document.querySelector('.ta')); return; }
