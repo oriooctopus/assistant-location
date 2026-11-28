@@ -470,14 +470,14 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   // Oliver, 2026-11-28: seven "Still feeling this?" rows in a row on Home; answer them in bulk instead.
   test('two or more due upsets are one bulk row; its sheet answers one at a time or all at once; a custom check-in keeps its own row', async () => {
     const { context, page } = await open({ native: true, priv: (p) => { p.upsets = [
-      quickUp('up-b1', { created_at: ago(5), short: 'dinner' }), quickUp('up-b2', { created_at: ago(4) }), quickUp('up-b3', { created_at: ago(3) }),
+      quickUp('up-b1', { created_at: ago(5), short: 'dinner' }), quickUp('up-b2', { created_at: ago(4) }), quickUp('up-b3', { created_at: ago(3), dump: '' }),
       quickUp('up-bq', { created_at: ago(9), q: 'Custom one?', short: 'c', firstAt: ago(0.01), from: 'chat' })]; } });
     assert.deepEqual(await page.$$eval('.upck .x', (els) => els.map((e) => e.textContent)), ['Still feeling these?', 'Custom one?']);
     assert.equal(await page.textContent('[data-a="upbulk"] .s'), 'Upset \u00b7 3');
     const nRows = await page.locator('.nd:has(> .lab) > .nc').count();
     assert.equal((await page.textContent('.nd .lab')).replace(/\s+/g, ' '), 'To do \u00b7 ' + nRows, 'the bulk row counts once');
     await page.click('[data-a="upbulk"]');
-    assert.deepEqual(await page.$$eval('.upb .upbr .tx p', (els) => els.map((e) => e.textContent)), ['dinner', 'Upset', 'Upset']);
+    assert.deepEqual(await page.$$eval('.upb .upbr .tx p', (els) => els.map((e) => e.textContent)), ['dinner', 'quick dump text', 'Upset'], 'chat label, else the dump, else Upset');
     await page.click('[data-a="upb:up-b1:passed"]');
     assert.equal(await page.locator('.upb .upbr').count(), 2, 'answered row leaves the sheet at once');
     // Undo takes back exactly the last answer: the row is due again, the stored check is gone.

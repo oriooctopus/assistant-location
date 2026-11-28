@@ -423,6 +423,9 @@ function upsetRows(cls) {
   }
   return { html: rows.join(''), n: rows.length };
 }
+// A sheet row's name: the chat's few-word label, else the start of the dump (CSS ellipsis trims it), so rows read apart;
+// a bare "Upset" on every row (Oliver, 2026-11-28) told him nothing. "Upset" only when there is no text at all.
+function upBulkLabel(u) { return u.short || (u.dump || '').trim().split('\n')[0] || 'Upset'; }
 function upBulkDue() { return dueUpsets().filter(function (u) { return !u.q; }); }
 // The bulk sheet: each due upset with its own Still / Passed, plus both answers for all of them. An answered row leaves at once,
 // so the last answer (one row or All) keeps an Undo; the sheet stays open on Undo alone after the final row is answered, else a
@@ -432,7 +435,7 @@ function upBulkSheet() {
   if (!due.length && !last) return '';
   var rows = due.map(function (u) {
     var lg = C.ms(u.created_at);
-    return '<div class="upbr"><div class="tx" data-a="upbopen:' + u.id + '"><p>' + (u.short ? esc(u.short) : 'Upset') + '</p><small>' + (isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg)) + '</small></div>' +
+    return '<div class="upbr"><div class="tx" data-a="upbopen:' + u.id + '"><p>' + esc(upBulkLabel(u)) + '</p><small>' + (isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg)) + '</small></div>' +
       '<span class="chip" data-a="upb:' + u.id + ':still">Still</span><span class="chip" data-a="upb:' + u.id + ':passed">Passed</span></div>';
   }).join('');
   var undo = last ? '<div class="upbundo" data-a="upbundo">Undo</div>' : '';
