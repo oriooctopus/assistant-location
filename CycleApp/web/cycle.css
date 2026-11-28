@@ -1329,6 +1329,18 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .pts .nc.upck .chv{flex:none;width:20px;height:20px;color:#6a6a6a}
 .p2.td .td-row.upck{box-shadow:inset 3px 0 0 #ff2e88}
 .p2.td .td-row.upck .chv{flex:none;width:20px;height:20px;color:#6a6a6a}
+/* Bulk "Still feeling these?" sheet (upBulkSheet): one row per due upset, label left, Still / Passed chips right. Opened from Home (.pts)
+   and the To-dos tab (.p2), so the chip look is set here rather than borrowed from the .p2-only .chip rule. */
+.bs.upb{height:auto;max-height:80vh;display:flex;flex-direction:column}
+.bs.upb .bsh{margin-bottom:8px}
+.bs.upb .upbl{flex:1;min-height:0;overflow-y:auto;margin-bottom:20px}
+.bs.upb .upbr{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #2a2a2a}
+.bs.upb .upbr .tx{flex:1;min-width:0}
+.bs.upb .upbr .tx p{margin:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs.upb .upbr .tx small{color:#8a8a8a;font-size:13px}
+.bs.upb .upbr .chip{flex:none;display:inline-flex;align-items:center;height:44px;padding:0 14px;border-radius:22px;border:2px solid #5e5e5e;font-weight:700;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.bs.upb .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:0}
+.bs.upb .pair>span{min-height:56px;display:flex;align-items:center;justify-content:center}
 .upk .tt-foot .pair .ghost.dis{opacity:.4}
 /* Detail: answer pair at the top, Lasted card, one timeline. */
 .upk .pair.upan{margin:0 0 24px}

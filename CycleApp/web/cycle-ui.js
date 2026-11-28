@@ -411,7 +411,39 @@ function upsetRow(u, cls) {
   if (cls === 'nc') return '<div class="nc upck" data-a="updetail:' + u.id + '"><div class="mid"><p class="s">' + sub + '</p><p class="x">' + esc(u.q || 'Still feeling this?') + '</p></div>' + ic('chevr', 'chv') + '</div>';
   return '<div class="td-row upck" data-a="updetail:' + u.id + '"><span class="om"></span><div class="tx"><p>' + esc(u.q || 'Still feeling this?') + '</p><small>' + sub + '</small></div>' + ic('chevr', 'chv') + '</div>';
 }
-function todoCount() { return 'You ' + (openTodos(myTodos()).length + dueUpsets().length) + ' &middot; ' + esc(pName()) + ' ' + (theirTodos().length + openTodos(myTodos()).filter(function (t) { return t.shared; }).length + S.priv.queued.length); }
+// Two or more plain "Still feeling this?" asks due at once collapse into one row that opens the bulk sheet; a custom check-in (u.q)
+// keeps its own row. Returns the rows' html and how many list items they are (the bulk row counts once).
+function upsetRows(cls) {
+  var due = dueUpsets(), plain = due.filter(function (u) { return !u.q; }), bulk = plain.length > 1;
+  var rows = due.filter(function (u) { return !bulk || u.q; }).map(function (u) { return upsetRow(u, cls); });
+  if (bulk) {
+    var sub = 'Upset &middot; ' + plain.length, t = 'Still feeling these?';
+    rows.unshift(cls === 'nc' ? '<div class="nc upck" data-a="upbulk"><div class="mid"><p class="s">' + sub + '</p><p class="x">' + t + '</p></div>' + ic('chevr', 'chv') + '</div>'
+      : '<div class="td-row upck" data-a="upbulk"><span class="om"></span><div class="tx"><p>' + t + '</p><small>' + sub + '</small></div>' + ic('chevr', 'chv') + '</div>');
+  }
+  return { html: rows.join(''), n: rows.length };
+}
+function upBulkDue() { return dueUpsets().filter(function (u) { return !u.q; }); }
+// The bulk sheet: each due upset with its own Still / Passed, plus both answers for all of them. An answered row leaves.
+function upBulkSheet() {
+  var due = upBulkDue();
+  if (!due.length) return '';
+  var rows = due.map(function (u) {
+    var lg = C.ms(u.created_at);
+    return '<div class="upbr"><div class="tx" data-a="upbopen:' + u.id + '"><p>' + (u.short ? esc(u.short) : 'Upset') + '</p><small>' + (isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg)) + '</small></div>' +
+      '<span class="chip" data-a="upb:' + u.id + ':still">Still</span><span class="chip" data-a="upb:' + u.id + ':passed">Passed</span></div>';
+  }).join('');
+  return sheet('t3 upb', '<div class="bsh"><h3>Still feeling these?</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="upbl">' + rows + '</div>' +
+    '<div class="pair"><span class="ghost" data-a="upball:still">All still</span><span class="save" data-a="upball:passed">All passed</span></div>');
+}
+function upBulkAns(ids, ans) {
+  var at = nowIso(), changed = false;
+  ids.forEach(function (id) { if (St.upsetAnswer(id, ans, at)) changed = true; });
+  if (changed) { St.savePriv(); St.reschedule(); }
+  if (!upBulkDue().length) ui.sheet = null;
+  render();
+}
+function todoCount() { return 'You ' + (openTodos(myTodos()).length + upsetRows('nc').n) + ' &middot; ' + esc(pName()) + ' ' + (theirTodos().length + openTodos(myTodos()).filter(function (t) { return t.shared; }).length + S.priv.queued.length); }
 function ledger() {
   return C.computeLedger({ members: S.members, items: L('items'), todos: L('todos'), todo_events: L('todo_events'), fight_markers: L('fight_markers'), fight_ratings: L('fight_ratings'), redemptions: L('redemptions'), nudge_sends: L('nudge_sends'), nudge_awards: L('nudge_awards'), todo_nudges: L('todo_nudges'), todo_nudge_opens: L('todo_nudge_opens'), challenges: L('challenges'), challenge_breaks: L('challenge_breaks'), challenge_days: L('challenge_days') },
     { tz: tz(), now: now(), since: C.localDay(C.ms(S.couple.created_at), tz()) });
@@ -805,7 +837,7 @@ SCREEN.home = function () {
     return '<div class="nc' + (d && d.state ? ' dc' : '') + '" data-sw="1" data-todo="' + x.id + '" data-a="tview:' + x.id + '"><div class="mid"><p class="s ' + (pend.length ? 'pen' : d ? d.state : '') + '">' + sub + '</p><p class="x">' + esc(x.title) + '</p></div>' + ic('chevr', 'chv') + '</div>';
   }).join('');
   // A quick upset whose check-in is due is a row at the top of the To do list, counted with it (private, never a stored to-do).
-  var upRows = dueUpsets().map(function (u) { return upsetRow(u, 'nc'); }).join(''), nTodo = list.length + dueUpsets().length;
+  var ur = upsetRows('nc'), upRows = ur.html, nTodo = list.length + ur.n;
   var k = calm(), fr = fightRecs(), ph = C.phase(fr, now(), tz(), 14);
   var tiles = '<div class="tiles"><div class="tile2 big" data-a="tabroot:fights">' + (k.pips.length ? '<div class="pips">' + k.pips.map(function (f) { return '<i' + (f ? ' class="f"' : '') + '></i>'; }).join('') + '</div>' : '') + '<p class="s">Calm streak</p><span class="v">' + k.streak + ' <span class="u">' + (k.streak === 1 ? 'day' : 'days') + '</span></span></div>' +
     '<div class="tile2" data-a="tabroot:fights"><p class="s">Phase</p>' + (ph ? '<p class="v">' + ph.name + '</p><div class="bar"><i style="width:' + Math.min(100, Math.round(100 * ph.day / ph.len)) + '%"></i></div>' : '<p class="v">None</p>') + '</div>' +
@@ -813,7 +845,7 @@ SCREEN.home = function () {
   return phone('pts', '<header class="hd"><div class="ttl"><span class="mark"><svg><use href="#arwh"/></svg></span><div><h2>Home</h2><p class="dl">' + fmtDay(t) + '</p></div></div><span class="gear" data-a="go:more">' + ic('cog') + '</span></header>' + tiles +
     '<div class="nd"><p class="lab">To do' + (nTodo ? ' <em>&middot; ' + nTodo + '</em>' : '') + '</p>' + (upRows + html || '<p class="empty">None</p>') + '</div>',
     // How to add must be obvious on opening, so the adders sit outside the scroller, pinned above the tab bar at any list length.
-    { pin: '<div class="rows pin">' + addRow('Log fight', 'go:fight') + addRow('To ' + pn(), 'toask') + '</div><div class="rows pin up">' + addRow('Check in', 'upset') + '</div>' });
+    { sheet: ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : '', pin: '<div class="rows pin">' + addRow('Log fight', 'go:fight') + addRow('To ' + pn(), 'toask') + '</div><div class="rows pin up">' + addRow('Check in', 'upset') + '</div>' });
 };
 
 // The Points summary chip: muted "None" at 0/0, else pink "+earn / \u2212lose". The input listener refreshes it in place (setPtsChip).
@@ -871,7 +903,7 @@ function todoFight(x) { var mk = x.fight_marker_id && S.rows.fight_markers[x.fig
 var DONE_SHOWN = 10; // Done rows shown before "All": a guess at a few days' worth, short enough that Open stays the first thing seen.
 SCREEN.todo = function () {
   var rem = ui.todoSeg === 'rem';
-  var sh = ui.sheet && ui.sheet.type === 'newtodo' ? newTodoSheet() : ui.sheet && ui.sheet.type === 'note' ? noteSheet() : ui.sheet && ui.sheet.type === 'decline' ? declineSheet() : ui.sheet && ui.sheet.type === 'still' ? stillSheet() : ui.sheet && ui.sheet.type === 'addpick' ? addPick() : '';
+  var sh = ui.sheet && ui.sheet.type === 'newtodo' ? newTodoSheet() : ui.sheet && ui.sheet.type === 'note' ? noteSheet() : ui.sheet && ui.sheet.type === 'decline' ? declineSheet() : ui.sheet && ui.sheet.type === 'still' ? stillSheet() : ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : ui.sheet && ui.sheet.type === 'addpick' ? addPick() : '';
   var seg2 = seg([['todo', 'To-dos'], ['rem', 'Reminders']], ui.todoSeg, 'todoseg');
   if (rem) {
     return phone('p2 nd', '<header class="hd"><div><h2>To-dos</h2></div><span class="plus" data-a="nudgenew">' + ic('plus') + '</span></header>' + seg2 + remBody(), { sheet: sh });
@@ -913,7 +945,7 @@ SCREEN.todo = function () {
   }).join('') + paused.map(function (p) {
     return '<div class="td-row hrow2"><span class="om"></span><p class="ht">' + esc(p.f.title) + '</p><p class="hm2">Paused &middot; ' + (p.who === 'both' ? 'Both' : p.who === 'me' ? 'You' : pn()) + '</p><div class="hact"><span class="elink" data-a="schedresume:' + p.id + '">Resume</span><span class="elink" data-a="pausedcancel:' + p.id + '">Cancel</span></div></div>';
   }).join(''), 'held') : '';
-  var open = dueUpsets().map(function (u) { return upsetRow(u, 'td-row'); }).join('') + rows(mineL) + S.priv.queued.map(function (q) {
+  var open = upsetRows('td-row').html + rows(mineL) + S.priv.queued.map(function (q) {
     return '<div class="td-row"><span class="om"></span><div class="tx"><p>' + esc(q.body) + '</p>' + tdDesc(q) + '<small>Queued</small><span class="tts"><span class="tt">' + (q.shared ? 'Both' : pn()) + '</span></span></div></div>';
   }).join('') + rows(theirs);
   var done = L('todos').filter(function (x) { return !x.deleted_at && closed(x); }).map(function (x) { return { at: C.ms(x.done_at || x.declined_at), todo: x }; });
@@ -5256,6 +5288,10 @@ var ACT = {
   },
   uppast: function () { go('uppast'); },
   updetail: function (id) { go('upsetdetail', { upId: id }); },
+  upbulk: function () { ui.sheet = { type: 'upbulk' }; render(); },
+  upbopen: function (id) { ui.sheet = null; go('upsetdetail', { upId: id }); },
+  upb: guard(function (a) { var p = a.split(':'); upBulkAns([p[0]], p[1]); }),
+  upball: guard(function (ans) { upBulkAns(upBulkDue().map(function (u) { return u.id; }), ans); }),
   upnext: guard(function () {
     if (!(ui.d.dump || '').trim()) { M.play('jiggle', document.querySelector('.ta')); return; }
     upStep(1);

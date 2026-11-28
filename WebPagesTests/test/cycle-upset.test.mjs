@@ -396,7 +396,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await o0.page.waitForSelector('.updt');
     assert.equal(await o0.page.locator('[data-a="upchat"]').count(), 0, 'no Talk about it without Chat');
     await o0.context.close();
-    const { context, page } = await open({ uid: OLIVER, suggest: box, priv: (p) => { p.upsets = [quickUp('up-c1', { notes: [{ at: ago(1), text: 'she said sorry later' }] }), quickUp('up-c2', { from: 'chat', conv: 'conv-from' })]; } });
+    const { context, page } = await open({ uid: OLIVER, suggest: box, priv: (p) => { p.upsets = [quickUp('up-c1', { notes: [{ at: ago(1), text: 'she said sorry later' }] })]; } });
     await page.click('[data-a="updetail:up-c1"]');
     assert.equal(await page.locator('[data-a="upturn"]').count(), 0, 'no Turn it row on the detail page');
     assert.equal(await page.locator('.upan [data-a="upchat"]').count(), 1, 'Talk about it is the round button beside Still feeling it / It passed');
@@ -457,10 +457,35 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     return d.toLocaleDateString('en-US', NY) === new Date().toLocaleDateString('en-US', NY) ? clock : d.toLocaleDateString('en-US', { ...NY, weekday: 'short' }) + ' ' + clock;
   };
   test('Home row names when the upset was logged: the clock for today, weekday and clock for an earlier day', async () => {
-    const { context, page } = await open({ priv: (p) => { p.upsets = [quickUp('up-l1', { created_at: ago(30), dump: 'x' }), quickUp('up-l2', { created_at: ago(1.5) })]; } });
-    const rows = await page.$$eval('.upck', (els) => els.map((e) => e.textContent));
-    assert.deepEqual(rows, ['Upset \u00b7 ' + stamp(ago(30)) + 'Still feeling this?', 'Upset \u00b7 ' + stamp(ago(1.5)) + 'Still feeling this?']);
-    assert.match(rows[0], /^Upset \u00b7 (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d\d(am|pm)Still/, 'an earlier day carries its weekday');
+    // One due upset per page: two or more collapse into the bulk row (next test).
+    for (const [h, re] of [[30, /^Upset \u00b7 (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d\d(am|pm)Still/], [1.5, /^Upset \u00b7 \d{1,2}:\d\d(am|pm)Still/]]) {
+      const { context, page } = await open({ priv: (p) => { p.upsets = [quickUp('up-l', { created_at: ago(h), dump: 'x' })]; } });
+      const rows = await page.$$eval('.upck', (els) => els.map((e) => e.textContent));
+      assert.deepEqual(rows, ['Upset \u00b7 ' + stamp(ago(h)) + 'Still feeling this?']);
+      assert.match(rows[0], re);
+      await context.close();
+    }
+  });
+
+  // Oliver, 2026-11-28: seven "Still feeling this?" rows in a row on Home; answer them in bulk instead.
+  test('two or more due upsets are one bulk row; its sheet answers one at a time or all at once; a custom check-in keeps its own row', async () => {
+    const { context, page } = await open({ native: true, priv: (p) => { p.upsets = [
+      quickUp('up-b1', { created_at: ago(5), short: 'dinner' }), quickUp('up-b2', { created_at: ago(4) }), quickUp('up-b3', { created_at: ago(3) }),
+      quickUp('up-bq', { created_at: ago(9), q: 'Custom one?', short: 'c', firstAt: ago(0.01), from: 'chat' })]; } });
+    assert.deepEqual(await page.$$eval('.upck .x', (els) => els.map((e) => e.textContent)), ['Still feeling these?', 'Custom one?']);
+    assert.equal(await page.textContent('[data-a="upbulk"] .s'), 'Upset \u00b7 3');
+    const nRows = await page.locator('.nd:has(> .lab) > .nc').count();
+    assert.equal((await page.textContent('.nd .lab')).replace(/\s+/g, ' '), 'To do \u00b7 ' + nRows, 'the bulk row counts once');
+    await page.click('[data-a="upbulk"]');
+    assert.deepEqual(await page.$$eval('.upb .upbr .tx p', (els) => els.map((e) => e.textContent)), ['dinner', 'Upset', 'Upset']);
+    await page.click('[data-a="upb:up-b1:passed"]');
+    assert.equal(await page.locator('.upb .upbr').count(), 2, 'answered row leaves the sheet at once');
+    await page.click('[data-a="upball:still"]');
+    await page.waitForSelector('.upb', { state: 'detached' });
+    assert.deepEqual(await page.$$eval('.upck .x', (els) => els.map((e) => e.textContent)), ['Custom one?'], 'all answered: bulk row gone');
+    await page.waitForTimeout(300);
+    const ups = Object.fromEntries((await stored(page)).pv.upsets.map((u) => [u.id, u.checks.map((c) => c.ans)]));
+    assert.deepEqual(ups, { 'up-b1': ['passed'], 'up-b2': ['still'], 'up-b3': ['still'], 'up-bq': [] });
     await context.close();
   });
 
