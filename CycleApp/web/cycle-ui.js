@@ -839,7 +839,7 @@ SCREEN.home = function () {
   var html = list.map(function (e) {
     if (e.kind === 'card') return needCard(e.card);
     var x = e.todo, d = x.due_date ? dueOf(x.due_date) : null, mk = x.fight_marker_id && S.rows.fight_markers[x.fight_marker_id];
-    // A to do a fight produced names that fight, so two of them ("Apologize", "Reflect") say which fight they belong to.
+    // A to do a fight produced names that fight, so ones like "Apologize" say which fight they belong to.
     var sub = mk ? 'Fight &middot; ' + fmtWhen(C.ms(mk.at)) + (d ? ' &middot; ' + d.text : '') : d ? d.text : x.time_at ? '' : 'To-do';
     // A set time leads the line ("Thu 7:00pm? · Due Sat"); the "To-do" filler only stands in when there is nothing else to say.
     if (x.time_at) sub = timeText(x) + (sub ? ' &middot; ' + sub : '');
@@ -1267,7 +1267,7 @@ SCREEN.fight = function () {
     // Esme is the one who may hit herself, so her questions are in the first person; the flag lives on her member row.
     '<section>' + hitFields(d, esme) + '</section>' +
     '<section><p class="lab">What happened' + talkLink('note') + '</p>' + micTa('note', 'nt') + whenRow('when') + '</section>' +
-    '<section><p class="lab">Ask ' + pn() + ' to</p><div class="tdc">' + [['apologize', 'Apologize'], ['reflect', 'Reflect'], ['custom', 'Custom']].map(function (c) { return '<span class="chip' + (chips[c[0]] ? ' on' : '') + '" data-a="chip:' + c[0] + '">' + c[1] + '</span>'; }).join('') + '</div>' +
+    '<section><p class="lab">Ask ' + pn() + ' to</p><div class="tdc">' + [['apologize', 'Apologize'], ['custom', 'Custom']].map(function (c) { return '<span class="chip' + (chips[c[0]] ? ' on' : '') + '" data-a="chip:' + c[0] + '">' + c[1] + '</span>'; }).join('') + '</div>' +
     (chips.custom ? '<p class="lab">Title</p>' + inp('customTitle') : '') + '</section>' +
     '<div class="save" data-a="fightsave">Save</div>', { band: false });
 };
@@ -4663,7 +4663,7 @@ function logFight() {
     text_on: true };
   // The first note is shared immediately and deliberately skips the hold; only the asks wait.
   var noteRow = note ? { id: St.uuid(), couple_id: S.couple.id, fight_marker_id: id, author_id: St.me(), body: note, created_at: new Date(at).toISOString() } : null;
-  var asks = [['apologize', 'Apologize'], ['reflect', 'Reflect'], ['custom', (d.customTitle || '').trim()]].filter(function (c) { return chips[c[0]] && c[1]; })
+  var asks = [['apologize', 'Apologize'], ['custom', (d.customTitle || '').trim()]].filter(function (c) { return chips[c[0]] && c[1]; })
     .map(function (c) { return buildAsk('ask', { body: c[1], ask_type: 'task', origin: 'fight', response_type: c[0], fight_marker_id: id }); });
   St.insert('fight_markers', marker);
   if (noteRow) St.insert('fight_notes', noteRow);

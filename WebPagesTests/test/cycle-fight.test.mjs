@@ -311,21 +311,27 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
+  test('there is no Reflect chip', async () => {
+    const { context, page } = await open();
+    assert.equal(await page.locator('[data-a="chip:reflect"]').count(), 0);
+    assert.equal(await page.locator('[data-a="chip:apologize"]').count(), 1);
+    await context.close();
+  });
+
   test('chips send held asks to the partner, linked to the fight; blank Custom sends nothing', async () => {
     const { context, page } = await open();
     await page.click('[data-a="chip:apologize"]');
-    await page.click('[data-a="chip:reflect"]');
     await page.click('[data-a="chip:custom"]');
     await page.fill('input[data-d="customTitle"]', 'Make tea');
     const [mk] = await save(page);
     const sh = await shared(page);
     const items = Object.values(sh.rows.items).sort((a, b) => a.body.localeCompare(b.body));
-    assert.deepEqual(items.map((i) => i.body), ['Apologize', 'Make tea', 'Reflect']);
+    assert.deepEqual(items.map((i) => i.body), ['Apologize', 'Make tea']);
     for (const i of items) {
       assert.deepEqual([i.kind, i.origin, i.fight_marker_id, i.recipient_id, i.sender_id, i.status], ['ask', 'fight', mk.id, PID, UID, 'held'], i.body);
       assert.ok(Date.parse(i.held_until) > Date.now() + 50 * 60000, 'ask hold applies');
     }
-    assert.deepEqual(items.map((i) => i.response_type), ['apologize', 'custom', 'reflect']);
+    assert.deepEqual(items.map((i) => i.response_type), ['apologize', 'custom']);
     assert.equal(Object.keys(sh.rows.todos).length, 0, 'nothing reaches the partner\'s to do until the hold ends');
     await context.close();
     const b = await open();
