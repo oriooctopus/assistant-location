@@ -1268,7 +1268,7 @@ function chatSrcRow(mk, src) {
   var open = ui.chatSrcOpen === mk.id, last = said[said.length - 1];
   var list = open ? '<div class="txl">' + said.map(function (m) {
     return '<div class="txm me"><p>' + txBody(m.text) + '</p>' + (m.at ? '<span>' + fmtTime(C.ms(m.at)) + '</span>' : '') + '</div>';
-  }).join('') + '</div><div class="chips"><span class="lk" data-a="insopen:' + src.conv.id + '">Open chat</span></div>' : '';
+  }).join('') + '</div><div class="chips ch"><span class="lk" data-a="insopen:' + src.conv.id + '">Open chat</span></div>' : '';
   return '<div class="srow" data-a="chatsrctoggle"><span>Chat &middot; ' + said.length + (said.length === 1 ? ' message' : ' messages') +
     (last && last.at ? ' &middot; ' + fmtTime(C.ms(last.at)) : '') + '</span>' + ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + list;
 }
