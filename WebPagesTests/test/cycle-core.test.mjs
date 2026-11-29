@@ -1255,7 +1255,9 @@ test('linkFights: "Jun 25 fight" links to the real fight on that day, an unmatch
   const G = C.UP_SNOOZE_GRID, cell = (l) => G.flat().find((c) => c[0] === l);
   const up = (o) => ({ quick: true, created_at: I(E('2026-11-20', 2, 7)), checks: [], ...o });
 
-  test('upset check: first ask 1h after logging, a snooze sets it, a newer still answer supersedes the snooze, passed ends it', () => {
+  test('upset check: first ask 1h after logging, a snooze sets it, a newer still answer supersedes the snooze, passed ends it', (t) => {
+    globalThis.CYCLE_UP_STILL_ASKS = true; // test-only override: the plain asks are off in prod (UP_STILL_ASKS)
+    t.after(() => { delete globalThis.CYCLE_UP_STILL_ASKS; });
     assert.equal(C.upsetNextCheck(up(), TZ), E('2026-11-20', 3, 7));
     const sz = { at: I(E('2026-11-20', 3, 10)), until: I(E('2026-11-20', 5, 0)) };
     assert.equal(C.upsetNextCheck(up({ snooze: sz }), TZ), E('2026-11-20', 5, 0));

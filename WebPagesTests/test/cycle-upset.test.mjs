@@ -48,9 +48,11 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   after(async () => { await browser.close(); });
 
   // suggest: handler body for POST /upset/suggest on the box, or null for no box. native: stub the iOS bridge and record notify calls.
-  async function open({ priv, suggest = null, native = false, uid } = {}) {
+  // stills: turn the plain "Still feeling this?" asks back on (they are off in prod); the guard test passes false.
+  async function open({ priv, suggest = null, native = false, uid, stills = true } = {}) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    await context.addInitScript(({ sd, box, native }) => {
+    await context.addInitScript(({ sd, box, native, stills }) => {
+      if (stills) window.CYCLE_UP_STILL_ASKS = true;
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: box ? 'https://box.test' : '' };
       window.__calls = [];
       if (location.search === '?seed') for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
@@ -67,7 +69,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
         else if (!['ready', 'notify.schedule', 'notify.cancel', 'app.openSettings'].includes(cmd)) throw new Error('unexpected bridge cmd ' + cmd);
         setTimeout(() => window.__cycleReply(id, r, null), 0);
       } } } };
-    }, { sd: seed(priv, uid), box: !!suggest, native });
+    }, { sd: seed(priv, uid), box: !!suggest, native, stills });
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
     const sent = []; // every request that tried to leave the phone for Supabase
     await context.route('https://x.test/**', (route) => { sent.push(route.request().method() + ' ' + route.request().url() + ' ' + (route.request().postData() || '')); return route.abort(); });
@@ -548,6 +550,16 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
+  test('plain still-feeling asks are off by default: no schedule, no notification, no Home row; a custom check-in still asks', async () => {
+    const { context, page } = await open({ native: true, stills: false, priv: (p) => { p.upsets = [
+      quickUp('up-plain', { created_at: ago(2) }),
+      quickUp('up-q', { created_at: ago(0.1), q: 'Custom?', short: 'c', firstAt: new Date(Date.now() + 8 * HOUR).toISOString(), from: 'chat' })]; } });
+    await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'notify.schedule' && c.args.id === 'upsetchk-up-q'));
+    assert.equal(await page.locator('.upck').count(), 0, 'the overdue plain upset has no check-in row');
+    assert.deepEqual((await calls(page, 'notify.schedule')).filter((c) => c.id.startsWith('upsetchk-')).map((c) => c.id), ['upsetchk-up-q']);
+    await context.close();
+  });
+
   test('due check-in: Home row, Due-style snooze sheet moves the ask and hides the row; Still answer supersedes it; not-yet-due shows no row', async () => {
     const id = 'up-s1', early = 'up-s0';
     const { context, page } = await open({ native: true, priv: (p) => { p.upsets = [quickUp(id), quickUp(early, { created_at: new Date(Date.now() - 20 * 60000).toISOString() })]; } });
@@ -693,5 +705,9 @@ test('upsetNextCheck for a custom check-in: asks once at firstAt, a snooze moves
   assert.equal(C.upsetNextCheck({ ...base, snooze: sz }, 'America/New_York'), Date.parse(sz.until));
   assert.equal(C.upsetNextCheck({ ...base, checks: [{ at: '2026-11-28T02:20:00Z', ans: 'passed' }] }, 'America/New_York'), null);
   assert.equal(C.upsetCheckBody(base, 'America/New_York', 0), 'her work');
-  assert.equal(C.upsetNextCheck({ quick: true, created_at: '2026-11-27T18:12:00Z', checks: [] }, 'America/New_York'), Date.parse('2026-11-27T19:12:00Z'), 'an upset keeps its +1h');
+  const plain = { quick: true, created_at: '2026-11-27T18:12:00Z', checks: [] };
+  assert.equal(C.upsetNextCheck(plain, 'America/New_York'), null, 'plain "Still feeling this?" asks are off by default');
+  globalThis.CYCLE_UP_STILL_ASKS = true; // test-only override of the UP_STILL_ASKS kill switch
+  try { assert.equal(C.upsetNextCheck(plain, 'America/New_York'), Date.parse('2026-11-27T19:12:00Z'), 'an upset keeps its +1h when the asks are on'); }
+  finally { delete globalThis.CYCLE_UP_STILL_ASKS; }
 });

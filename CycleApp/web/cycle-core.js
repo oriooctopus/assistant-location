@@ -835,6 +835,10 @@ var CycleCore = (function () {
   // Schedule (Oliver's mockup, 2026-11): first ask 1h after logging, 3h after "still" #1, then the next 09:00 after "still" #2+.
   // The first ask is anchored to the LOGGED time, not to a quiet-hours window: a 12:25am log asks at 1:25am by design.
   var UP_H = 3600000, UP_MORNING_H = 9;
+  // Kill switch: Oliver turned the plain "Still feeling this?" asks off for now (2026-11-29). With it false upsetNextCheck returns
+  // null for them, which drops their notification (rescheduleNow cancels ids no longer wanted), the Home row and the bulk sheet.
+  // Custom chat check-ins (u.q) keep asking. Flip back to true to restore; the schedule below is untouched.
+  var UP_STILL_ASKS = false;
   function upsetStills(u) { return (u.checks || []).filter(function (c) { return c.ans === 'still'; }).sort(function (a, b) { return ms(a.at) - ms(b.at); }); }
   function upsetPassedAns(u) { return (u.checks || []).filter(function (c) { return c.ans === 'passed'; })[0] || null; }
   // The time of the next ask, or null once passed (or for a full-flow upset, which has no check-ins).
@@ -842,6 +846,7 @@ var CycleCore = (function () {
     if (!u.quick || upsetPassedAns(u)) return null;
     // A custom check-in (u.q, made from the chat) asks once at u.firstAt; only a snooze moves it, there is no "still" backoff.
     if (u.q) return u.snooze ? ms(u.snooze.until) : ms(u.firstAt);
+    if (!UP_STILL_ASKS && globalThis.CYCLE_UP_STILL_ASKS !== true) return null; // the global is a test-only override
     var st = upsetStills(u), n = st.length, last = n ? ms(st[n - 1].at) : 0, at;
     if (n === 0) at = ms(u.created_at) + UP_H;
     else if (n === 1) at = last + 3 * UP_H;
