@@ -732,7 +732,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .txload .spin{width:22px;height:22px;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite;flex:none}
 .txs .txmeta{color:var(--mu);margin:4px 0 0}
 .txs .chips{margin-top:12px}
-.txs .txl+.chips.ch{margin-top:-14px} /* the list keeps 28px of fade padding at its foot; Open chat sits just under the last bubble */
+.txs .txl+.chips.ch{margin-top:-14px;padding-bottom:14px;border-bottom:2px solid #2a2a2a} /* the list keeps 28px of fade padding at its foot, so Open chat sits just under the last bubble; the rule closes the open chat body like the rows' own dividers, so the pill never reads as part of the texts row */
 .txs .lk{height:44px;border-radius:22px}
 .txs .srow{gap:12px}.txs .srow>span{min-width:0}.txs .srow .chv{flex:none}
 .txs .lk.on{background:var(--pk);color:#0a0a0a}
