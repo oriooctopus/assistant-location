@@ -182,7 +182,7 @@ var CycleStore = (function () {
     try {
       await adoptStoredSession();
       var uid = me();
-      var jobs = [kv.set('session', JSON.stringify(S.session))];
+      var jobs = [kv.set('session', JSON.stringify(S.session)), kv.set('lastUid', uid)];
       if (uid && S.loaded) {
         jobs.push(kv.set('shared.' + uid, JSON.stringify({ couple: S.couple, members: S.members, rows: S.rows, cursors: S.cursors, outbox: S.outbox, deadLetters: S.deadLetters })));
         if (S.priv) jobs.push(kv.set('priv.' + uid, JSON.stringify(S.priv)));
@@ -234,6 +234,7 @@ var CycleStore = (function () {
     if (!r.ok) {
       var err = new Error(j.msg || j.error_description || j.message || 'auth failed ' + r.status);
       err.status = r.status;
+      err.code = j.error_code || j.error || null; // GoTrue's verdict code, reported with a forced sign-out
       // Only GoTrue's 4xx verdict on the credentials themselves (invalid/used refresh token, wrong password) means the
       // session is dead. A 429 rate limit or a 5xx (GoTrue restarting, gateway hiccup) with a JSON body
       // is transient: flagging it authRejected signed people out over a blip. Those now throw like any failed request and
@@ -288,12 +289,12 @@ var CycleStore = (function () {
       // No stored password (always the case on web, which has no Keychain): the session is dead for good. Sign out so the
       // sign-in screen shows; staying signed in left the page on stale cached rows with "Couldn't sync" retrying every 5 s
       // (2026-11-07). Cached rows and priv stay under their per-user keys, so signing back in restores them.
-      if (!c) { await signOut(); throw e; }
+      if (!c) { await signOut('refresh rejected: ' + (e.code || e.status)); throw e; }
       // A stored password GoTrue rejects (changed elsewhere, e.g. from another device) is just as dead: sign out so the
       // sign-in screen shows. Throwing without it left the phone "signed in", flashing "Wrong email or password" on every
       // sync with no way to type the new one (Esme's phone, 2026-11-08). An offline error still propagates untouched.
       try { j = await gotrue('/token?grant_type=password', { email: c.email, password: c.password }); }
-      catch (e2) { if (e2.authRejected) await signOut(); throw e2; }
+      catch (e2) { if (e2.authRejected) await signOut('stored password rejected: ' + (e2.code || e2.status)); throw e2; }
     }
     setSession(j); await persistNow();
   }
@@ -384,7 +385,41 @@ var CycleStore = (function () {
     var j = await gotrue('/token?grant_type=password', { email: email, password: password });
     setSession(j); await creds.set(email, password); await loadUserData(j.user.id); pullPriv(); await persistNow(); await sync(); emit();
   }
-  async function signOut() {
+  // A sign-out the person did not ask for is reported to the box (POST /signout/report, which tells Oliver when it is Esme).
+  // The box is a different host from Supabase, so this gets through when Supabase is refusing everyone. Queued in kv first and
+  // resent oldest-first on boot, foreground and online; the box is idempotent on opId. A 4xx other than 429 can never succeed and is dropped.
+  async function reportSignout(uid, reason) {
+    if (!cfg.boxUrl) return;
+    var info = hasNative ? await bridge('app.info').catch(function () { return null; }) : null; // a shell too old for app.info has no version
+    var q = JSON.parse((await kv.get('signoutReports')) || '[]');
+    q.push({ opId: uuid(), uid: uid, reason: reason, platform: hasNative ? 'native' : 'web', appVersion: info && info.native ? String(info.native) : null, at: nowIso() });
+    await kv.set('signoutReports', JSON.stringify(q));
+    return flushSignoutReports();
+  }
+  var signoutBusy = false;
+  async function flushSignoutReports() {
+    if (!cfg.boxUrl || signoutBusy) return;
+    signoutBusy = true;
+    try {
+      var q = JSON.parse((await kv.get('signoutReports')) || '[]');
+      while (q.length) {
+        var r;
+        try { r = await fetch(cfg.boxUrl + '/signout/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q[0]) }); }
+        catch (e) { if (e instanceof TypeError) return; throw e; }
+        if (!r.ok && (r.status >= 500 || r.status === 429)) return;
+        q.shift();
+        await kv.set('signoutReports', JSON.stringify(q));
+      }
+    } finally { signoutBusy = false; }
+  }
+  // Started or foregrounded with no session although this install had one: it was lost without a sign-out tap.
+  async function checkLostSession() {
+    var uid = !S.session && await kv.get('lastUid');
+    if (uid) { await kv.set('lastUid', null); await reportSignout(uid, 'session missing on start'); } else await flushSignoutReports();
+  }
+  // `forcedReason` is set only by the forced paths in refreshLocked; the Sign out button passes nothing.
+  async function signOut(forcedReason) {
+    var uid = me();
     // Persist first: edits typed in the last 50ms sit in the debounce timer, and clearing state below would lose them.
     await persistNow();
     cancelAllNotifications(); backupAllowed = null; pushRegistered = null;
@@ -392,7 +427,8 @@ var CycleStore = (function () {
     insC = null; // another account on this device must not see Oliver's cached chats
     S.session = null; S.couple = null; S.members = []; S.outbox = []; S.priv = null;
     SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {};
-    await kv.set('session', null); await creds.clear(); emit();
+    await kv.set('session', null); await kv.set('lastUid', null); await creds.clear(); emit();
+    if (forcedReason) reportSignout(uid, forcedReason).catch(function (e) { console.error('cycle sign-out report failed:', e); });
   }
 
   // ---- couple setup ---------------------------------------------------------------
@@ -1165,11 +1201,15 @@ var CycleStore = (function () {
   async function boot() {
     var s = JSON.parse((await kv.get('session')) || 'null');
     if (s) { S.session = s; await loadUserData(s.user.id); pullPriv(); }
-    window.addEventListener('online', function () { retryPush(); sync(); });
+    window.addEventListener('online', function () { retryPush(); sync(); flushSignoutReports().catch(function (e) { console.error('cycle sign-out report failed:', e); }); });
     // iOS can kill a backgrounded page without any later event: flush the 50ms debounce the moment the page leaves the screen.
     function flush() { if (S.session) persistNow().catch(function () {}); }
     window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') flush();
+      else checkLostSession().catch(function (e) { console.error('cycle sign-out report failed:', e); });
+    });
+    checkLostSession().catch(function (e) { console.error('cycle sign-out report failed:', e); });
     if (S.session) { native.permission(); sync(); }
   }
 
@@ -1177,6 +1217,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
   };
 })();
