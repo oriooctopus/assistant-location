@@ -126,7 +126,10 @@ var CycleStore = (function () {
   // fight_vents MUST be re-pulled whole too: RLS hides a vent from the partner until its visible_at, whose updated_at is old by then.
   // nudge_sends MUST be re-pulled whole: the recipient's RLS hides a send until deliver_at, and when it
   // becomes visible its updated_at is old (it was stamped at insert), so an updated_at cursor would skip it forever.
-  var CURSOR = { items: 'updated_at', todos: 'updated_at', rewards: 'updated_at', redemptions: 'updated_at', todo_events: 'updated_at', fight_markers: null, fight_vents: null, talkthrough_events: null, nudges: 'updated_at', nudge_sends: null, nudge_replies: 'updated_at', nudge_awards: 'updated_at', fight_notes: 'updated_at', challenges: 'updated_at', challenge_breaks: 'updated_at', challenge_days: 'updated_at', challenge_day_marks: 'updated_at', todo_comments: 'updated_at', todo_nudges: 'updated_at', todo_nudge_opens: 'updated_at', challenge_nudges: 'updated_at', fight_ratings: 'updated_at' };
+  var CURSOR = { items: 'updated_at', todos: 'updated_at', rewards: 'updated_at', redemptions: 'updated_at', todo_events: 'updated_at', fight_markers: 'updated_at', fight_vents: null, talkthrough_events: null, nudges: 'updated_at', nudge_sends: null, nudge_replies: 'updated_at', nudge_awards: 'updated_at', fight_notes: 'updated_at', challenges: 'updated_at', challenge_breaks: 'updated_at', challenge_days: 'updated_at', challenge_day_marks: 'updated_at', todo_comments: 'updated_at', todo_nudges: 'updated_at', todo_nudge_opens: 'updated_at', challenge_nudges: 'updated_at', fight_ratings: 'updated_at' };
+  // fight_markers is cursored (its texts/summaries are ~700 KB, so a whole pull every 5 s burned the egress quota). A hard delete
+  // bumps no cursor, so ID_PASS tables also get an id-only pull each sync and local rows missing from it are dropped.
+  var ID_PASS = { fight_markers: 1 };
   // talkthrough_events MUST be re-pulled whole as well: RLS hides a partner's side / own-up text until I finish that step myself,
   // so a row turns visible long after it was written and an updated_at cursor would skip it forever (same reason as fight_vents).
   // Append-only table, so it has no updated_at anyway.
@@ -411,6 +414,15 @@ var CycleStore = (function () {
   // ---- sync -------------------------------------------------------------------------
   var syncTimer = 0, syncAgain = false;
   function scheduleSync() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 400); }
+  async function pullIds(t) {
+    var ids = {}, from = 0;
+    for (;;) {
+      var page = await api('GET', t + '?select=id&order=id.asc', undefined, { Range: from + '-' + (from + 999), 'Range-Unit': 'items' });
+      page.forEach(function (r) { ids[r.id] = true; });
+      if (page.length < 1000) return ids;
+      from += 1000;
+    }
+  }
   async function pullTable(t) {
     var cur = CURSOR[t], since = cur && S.cursors[t];
     var q = t + '?select=*' + (since ? '&' + cur + '=gte.' + encodeURIComponent(since) : '') + '&order=' + (cur || ORDER[t] || 'at') + '.asc';
@@ -427,8 +439,10 @@ var CycleStore = (function () {
       if (page.length < 1000) break;
       from += 1000;
     }
-    // A table with no cursor is pulled whole, so a row the server no longer has was deleted there. Rows still waiting to push stay.
-    if (!cur) Object.keys(S.rows[t]).forEach(function (id) {
+    // A table with no cursor is pulled whole, and an ID_PASS table has its ids listed, so a row the server no longer has was deleted there.
+    // Rows still waiting to push stay.
+    if (ID_PASS[t]) seen = await pullIds(t);
+    if (!cur || ID_PASS[t]) Object.keys(S.rows[t]).forEach(function (id) {
       if (!seen[id] && !S.outbox.some(function (o) { return o.table === t && o.id === id; })) delete S.rows[t][id];
     });
     if (cur) S.cursors[t] = max;
