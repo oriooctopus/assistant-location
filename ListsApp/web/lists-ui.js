@@ -464,11 +464,14 @@
       if (!on) { input.value = ''; input.blur(); }
       paintBody();
     }
+    // Adding leaves add mode and shows the list scrolled to the new row, which flashes once.
     function add(name) {
       if (!name.trim()) return;
-      mutate(function (s) { Core.addItem(s, id, name); });
-      input.value = '';
-      paintBody();
+      var it = null;
+      mutate(function (s) { it = Core.addItem(s, id, name); });
+      if (!it) return;
+      ui.flash = { id: it.id, at: Date.now(), scrolled: false };
+      setAdding(false);
       kickCategorize();
     }
     input = h('input', { type: 'text', placeholder: '+ Add Item', enterkeyhint: 'enter', autocapitalize: 'sentences', autocomplete: 'off', autocorrect: 'off',
@@ -544,9 +547,12 @@
   }
   // One item row: tapping the row crosses it off in place (tap again to uncross);
   // the pencil cell opens details. A spinner shows while the AI is categorizing.
+  var FLASH_MS = 900;
   function itemRow(it) {
     var pending = !!state.sync.pending[it.id];
-    return h('div', { class: 'row item' + (it.checked ? ' done' : ''), onclick: function () { mutate(function (s) { Core.toggle(s, it.id); }); } }, [
+    // A repaint mid-flash (e.g. the category arriving) resumes the animation instead of restarting it.
+    var f = ui.flash && ui.flash.id === it.id ? Date.now() - ui.flash.at : -1, flashing = f >= 0 && f < FLASH_MS;
+    return h('div', { class: 'row item' + (it.checked ? ' done' : '') + (flashing ? ' flash' : ''), style: flashing ? 'animation-delay:-' + f + 'ms' : null, onclick: function () { mutate(function (s) { Core.toggle(s, it.id); }); } }, [
       h('div', { class: 'grow' }, [h('span', { class: 'nm', text: it.name }), it.checked ? h('div', { class: 'nm-x', 'aria-hidden': 'true' }, [h('span', { text: it.name })]) : null, it.note ? h('span', { class: 'note', text: it.note }) : null]),
       pending ? h('span', { class: 'spin', 'aria-label': 'Categorizing' }) : null,
       h('button', { class: 'pcell', html: ico('pencil'), 'aria-label': 'Details', onclick: function (e) { e.stopPropagation(); go({ name: 'item', id: it.id }); } })
@@ -726,6 +732,8 @@
     s.innerHTML = '';
     view.body().forEach(function (n) { s.appendChild(n); });
     s.scrollTop = top;   // content swap keeps the reader's place
+    var fl = ui.flash && !ui.flash.scrolled && s.querySelector('.row.flash');
+    if (fl) { ui.flash.scrolled = true; fl.scrollIntoView({ block: 'center' }); }
   }
   // Repaint after a state change without touching the add bar or open sheets.
   // `force` = our own write; a remote/background repaint (force=false) is skipped
