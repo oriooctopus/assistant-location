@@ -1247,21 +1247,57 @@ function textsList(t) {
     return '<div class="txm' + (m.by === St.me() ? ' me' : '') + '"><p>' + txBody(m.body) + '</p><span>' + fmtTime(C.ms(m.ts)) + '</span></div>';
   }).join('') + '</div>';
 }
+// The chat a fight was logged from (its Fight card): S.priv.chatFights maps the card's id to the marker, and the card's message
+// sits in the on-device chat cache. Both are Oliver's private tier, so this is only ever found on his phone, never on Esme's.
+// Returns the chat and the card message's index, or null (no chat source, or that chat is no longer cached here).
+function fightChat(mk) {
+  var start = Object.keys(S.priv.chatFights).filter(function (k) { return S.priv.chatFights[k] === mk.id; })[0];
+  if (!start || !St.ins.ready()) return null;
+  var hit = null;
+  St.ins.convs().some(function (c) {
+    var conv = St.ins.local(c.id), i = conv ? conv.messages.findIndex(function (m) { return m.fightStart && m.fightStart.id === start; }) : -1;
+    if (i >= 0) hit = { conv: conv, i: i };
+    return i >= 0;
+  });
+  return hit;
+}
+// What he told the chat, up to the reply that raised the Fight card, as bubbles like the texts. Only his own messages: the
+// replies are the model's take, not what happened, and Open chat shows the whole thread.
+function chatSrcRow(mk, src) {
+  var said = src.conv.messages.slice(0, src.i + 1).filter(function (m) { return m.role === 'user' && (m.text || '').trim(); });
+  var open = ui.chatSrcOpen === mk.id, last = said[said.length - 1];
+  var list = open ? '<div class="txl">' + said.map(function (m) {
+    return '<div class="txm me"><p>' + txBody(m.text) + '</p>' + (m.at ? '<span>' + fmtTime(C.ms(m.at)) + '</span>' : '') + '</div>';
+  }).join('') + '</div><div class="chips"><span class="lk" data-a="insopen:' + src.conv.id + '">Open chat</span></div>' : '';
+  return '<div class="srow" data-a="chatsrctoggle"><span>Chat &middot; ' + said.length + (said.length === 1 ? ' message' : ' messages') +
+    (last && last.at ? ' &middot; ' + fmtTime(C.ms(last.at)) : '') + '</span>' + ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + list;
+}
+// Where a fight's account came from, in one section: the chat it was logged from (his phone only) and the texts around it.
+// Texts: every new fight asks for them (text_on); the box finds the stretch of WhatsApp messages around it, from the first
+// to the point things calm down, and stores it on the marker. Either of us marks it right or wrong, or asks the box to look
+// wider; a wrong span is left out of the summary.
 function textsHtml(mk) {
-  var me = mk.logged_by === St.me();
-  if (!mk.text_on) return me && fightEditable(mk) ? '<section><p class="lab">Texts <span class="lnk" data-a="txlook">Find</span></p></section>' : '';
+  var me = mk.logged_by === St.me(), src = fightChat(mk);
+  var chat = src ? chatSrcRow(mk, src) : '', tx = textsPart(mk, me);
+  var find = function (t) { return tx.find ? ' <span class="lnk" data-a="txlook">' + t + '</span>' : ''; };
+  if (!chat && !tx.body) return tx.find ? '<section><p class="lab">Texts' + find('Find') + '</p></section>' : '';
+  return '<section class="txs"><p class="lab">' + (chat ? 'Source' + find('Find texts') : 'Texts') + '</p>' + chat + tx.body + '</section>';
+}
+// The texts half of the Source section: body is its row (or spinner / None found) with the verdict chips; find is the Find
+// link (a flag) the logger gets on an old fight that never looked for texts.
+function textsPart(mk, me) {
+  if (!mk.text_on) return { body: '', find: me && fightEditable(mk) };
   var busy = mk.texts == null || (mk.texts_wider || 0) !== (mk.texts_grabbed_wider == null ? mk.texts_wider || 0 : mk.texts_grabbed_wider);
-  if (busy) return '<section class="txs"><p class="lab">Texts</p><div class="txload" role="progressbar" aria-label="Finding texts"><span class="spin"></span><span>Finding texts</span></div></section>';
+  if (busy) return { find: false, body: '<div class="txload" role="progressbar" aria-label="Finding texts"><span class="spin"></span><span>Finding texts</span></div>' };
   var t = mk.texts, v = mk.texts_verdict, wider = (mk.texts_wider || 0) < 4;
   var acts = '<div class="chips">' + (t.length ? '<span class="lk' + (v === 'right' ? ' on' : '') + '" data-a="txv:right">Right</span><span class="lk' + (v === 'wrong' ? ' on' : '') + '" data-a="txv:wrong">Wrong</span>' : '') +
     (wider ? '<span class="lk" data-a="txwider">Look wider</span>' : '') + '</div>';
-  if (!t.length) return '<section class="txs"><p class="lab">Texts</p><p class="txmeta">None found</p>' + acts + '</section>';
+  if (!t.length) return { find: false, body: '<p class="txmeta">No texts found</p>' + acts };
   var a = C.ms(t[0].ts), b = C.ms(t[t.length - 1].ts), da = C.localDay(a, tz()), db = C.localDay(b, tz());
   var range = fmtDay(da) + ' &middot; ' + fmtTime(a) + '&ndash;' + (db !== da ? fmtDay(db) + ' ' : '') + fmtTime(b);
   var open = ui.textsOpen === mk.id;
-  var list = open ? textsList(t) : '';
-  return '<section class="txs"><p class="lab">Texts</p><div class="srow" data-a="txtoggle"><span>' + t.length + (t.length === 1 ? ' text' : ' texts') + ' &middot; ' + range + (v === 'wrong' ? ' &middot; Wrong' : '') + '</span>' +
-    ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + list + acts + '</section>';
+  return { find: false, body: '<div class="srow" data-a="txtoggle"><span>' + t.length + (t.length === 1 ? ' text' : ' texts') + ' &middot; ' + range + (v === 'wrong' ? ' &middot; Wrong' : '') + '</span>' +
+    ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + (open ? textsList(t) : '') + acts };
 }
 SCREEN.fight = function () {
   var d = ui.d, i = d.int || 3, chips = d.chips || {}, esme = St.myMember().hits_self;
@@ -5740,6 +5776,7 @@ var ACT = {
   hitn: function (a) { ui.d.hitN = hitStep(ui.d.hitN, a); render(); },
   txlook: guard(function () { St.patch('fight_markers', ui.fightId, { text_on: true }); render(); }),
   jmtoggle: function () { ui.jmOpen = ui.jmOpen === ui.fightId ? null : ui.fightId; render(); },
+  chatsrctoggle: function () { ui.chatSrcOpen = ui.chatSrcOpen === ui.fightId ? null : ui.fightId; render(); },
   txtoggle: function () { ui.textsOpen = ui.textsOpen === ui.fightId ? null : ui.fightId; render(); },
   // Tapping the picked verdict again clears it.
   txv: guard(function (v) { var mk = S.rows.fight_markers[ui.fightId]; St.patch('fight_markers', mk.id, { texts_verdict: mk.texts_verdict === v ? null : v }); render(); }),

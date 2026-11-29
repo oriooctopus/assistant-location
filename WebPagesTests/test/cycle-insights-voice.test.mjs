@@ -460,6 +460,13 @@ test('a fight described in the chat shows a Fight card that opens Log fight pref
   await page.click('[data-a="insfight:fs-1"]');
   await page.waitForFunction((t) => document.body.textContent.includes('pax at a party'), TXT);
   assert.equal(await page.locator('[data-a="fightsave"]').count(), 0, 'it opens the fight, not a second Log fight');
+  // The fight page names the chat as its source: a Chat row that opens to what he said there, with a way back to the thread.
+  assert.match(await page.textContent('.txs .lab'), /^Source/);
+  assert.match(await page.textContent('[data-a="chatsrctoggle"]'), /Chat · 1 message/);
+  await page.click('[data-a="chatsrctoggle"]');
+  assert.equal(await page.textContent('.txs .txm.me p'), 'she snapped at me and swore, I left the room');
+  await page.click('.txs [data-a^="insopen:"]');
+  await page.waitForSelector('[data-a="insfight:fs-1"]');
   await context.close();
 });
 
