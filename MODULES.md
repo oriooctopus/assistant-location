@@ -361,9 +361,8 @@ and again on a foreground resume once the app has been backgrounded past a
 threshold (`UITEST_RESUME_THRESHOLD_SECONDS`, default 180s); a quick
 app-switch below that threshold leaves the current tab alone. A default
 module in the More overflow is opened by selecting More and pushing it,
-exactly like a tile tap. Growth (a More-grid module) is the default; Todos
-opts in only during Growth's post-review quiet window, and because Todos
-sorts before Growth, its answer must stay the exact complement of Growth's.
+exactly like a tile tap. Todos is the default, always; Growth no longer
+opts in.
 
 ## Web pages: bundle floor + server updates
 

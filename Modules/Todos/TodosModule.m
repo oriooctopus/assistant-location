@@ -4,7 +4,6 @@
 
 #import "TodosViewController.h"
 #import "GLModuleRegistry.h"
-#import "GrowthModule.h"
 #import "GLWebModuleViewController.h"
 #import "GLTabBarButtonLocator.h"
 
@@ -262,15 +261,8 @@ static NSTimeInterval const kTodosDoubleTapWindow = 0.4;
     return YES;
 }
 
-// Default tab within the quiet window (growth-quiet-window brief): Growth
-// (a More-grid module, order 660) is the default tab, except within 30
-// minutes of a completed review, when Todos is.
-// GLModuleRegistry's +selectDefaultTabInTabBarController: walks modules in
-// +moduleOrder-then-class-name order and stops at the FIRST YES. Todos
-// (order 150) is checked BEFORE Growth (order 660), so Todos says YES inside
-// the quiet window, and NO outside it, which falls through to Growth's YES.
-// The two answers are complementary by construction: Todos' is
-// [GrowthModule isWithinQuietWindow].
-+ (BOOL)moduleIsDefaultTab { return [GrowthModule isWithinQuietWindow]; }
+// The tab the app opens on, cold and on a resume after a real absence
+// (2026-11-30, Oliver: "I would want to land on the to do section").
++ (BOOL)moduleIsDefaultTab { return YES; }
 
 @end

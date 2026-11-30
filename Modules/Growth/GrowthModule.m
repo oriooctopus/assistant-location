@@ -19,28 +19,16 @@
 
 // 660: Growth lives in the More grid now (New Session took the first tab
 // slot at 50) -- see MODULES.md's order list, which this must stay in sync
-// with. It is still the default tab outside the quiet window; the registry
-// opens a More-bucket default by selecting More and pushing it.
+// with.
 + (NSInteger)moduleOrder { return 660; }
 
 + (UIViewController *)makeViewController {
     return [[GrowthViewController alloc] init];
 }
 
-// The tab the app opens on, both cold and on a resume after a real absence --
-// EXCEPT within the quiet window of a completed Growth review (30 minutes, or 4 hours
-// after a tile pick; growth-quiet-window brief, originally 2 hours: "if i've completed one within the past 2 hours then it shouldnt
-// default open to growth it should open in todos"). Manually tapping the
-// Growth tab bypasses this entirely -- that's UITabBarControllerDelegate's
-// ordinary tap handling, a completely different code path from
-// GLModuleRegistry's +selectDefaultTabInTabBarController:, which only ever
-// runs on cold launch / long-absence resume (see GLModule.h's doc comment on
-// this method) -- so this NO can never block a deliberate tap. Todos (order
-// 150) is checked before Growth (order 660), so Todos' answer is what makes
-// the pair exclusive: inside the window Growth says NO and Todos (the
-// complement, see TodosModule.m) wins. Growth is a More-bucket module, so
-// the registry opens it by selecting More and pushing it.
-+ (BOOL)moduleIsDefaultTab { return ![self isWithinQuietWindow]; }
+// Not the default tab (2026-11-30, Oliver: "I would want to land on the to do
+// section"). Todos is, always; see TodosModule.m. The quiet window below is
+// still recorded but no longer picks the start tab.
 
 + (void)noteReviewCompletedWithQuietSeconds:(NSNumber *)quietSeconds {
     [GLGrowthQuietWindow noteReviewWithQuietSeconds:quietSeconds
