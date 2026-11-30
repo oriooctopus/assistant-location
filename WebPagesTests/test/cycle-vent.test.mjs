@@ -214,8 +214,8 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     }, (pv) => { pv.vents = [own('m1')]; pv.ventFollow = { m1: fu(dueIn(5)), s1: fu(dueIn(30)), p1: fu(ago(2)) }; });
     const c = await page.$$eval('.vent .vt', (els) => els.map((e) => ({ t: e.textContent.replace(/\s+/g, ' ').trim(), fu: e.querySelector('.vfu')?.textContent.replace(/\s+/g, ' ').trim() ?? null })));
     const mine = c.find((x) => x.t.includes('mine m1')), shared = c.find((x) => x.t.includes('shared mine')), hers = c.find((x) => x.t.includes('hers'));
-    assert.match(mine.fu, /^→ (\d+ Nov )?\d{1,2}:\d\d (am|pm)$/);
-    assert.match(shared.fu, /^→ \d+ Nov \d{1,2}:\d\d (am|pm)$/, 'a time on another day carries the date');
+    assert.match(mine.fu, /^→ (\d+ [A-Z][a-z]{2} )?\d{1,2}:\d\d (am|pm)$/);
+    assert.match(shared.fu, /^→ \d+ [A-Z][a-z]{2} \d{1,2}:\d\d (am|pm)$/, 'a time on another day carries the date');
     assert.equal(hers.fu, null, 'partner view of a shared vent shows no follow-up UI, even if a stray entry exists');
     assert.equal(await page.locator('.vfu.dueq').count(), 0);
     await context.close();

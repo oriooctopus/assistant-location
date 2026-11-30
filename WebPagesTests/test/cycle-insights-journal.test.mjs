@@ -120,11 +120,11 @@ async function dictate(page) { // tap the Ask mic to start, tap again to stop
   await page.click('.insbar .mic');
 }
 // A relaunch on the same storage: the old page closes, a new one boots from what it saved.
-async function relaunch(context, page) {
+async function relaunch(context, page, hash = '') {
   const next = await context.newPage();
   next.on('pageerror', (e) => { throw e; });
   await page.close();
-  await next.goto(URL_, { waitUntil: 'domcontentloaded' });
+  await next.goto(URL_ + hash, { waitUntil: 'domcontentloaded' });
   return next;
 }
 
@@ -162,9 +162,8 @@ test('save as tweet: saved state paints at once with the network blocked, the qu
   await page.click('[data-a$=":t"].ibtn'); await page.waitForTimeout(300);
   assert.equal(box.jr.length, 1, 'a saved one is never re-sent');
   const hash = await page.evaluate(() => location.hash); // a reload keeps the same chat id in the hash
-  const next = await relaunch(context, page);
-  await next.evaluate((h) => { location.hash = h; }, hash);
-  await next.waitForSelector('.tabbar'); await next.click('[data-a="tab:insights"]'); await next.waitForTimeout(500);
+  const next = await relaunch(context, page, hash); // the hash is in the URL before boot reads it; setting it after load races the boot's route
+  await next.waitForSelector('.im.u'); await next.waitForTimeout(500); // the hash reopens the chat; tapping the showing Chat tab would open a fresh one
   assert.equal((await next.$$('[data-a$=":t"].ibtn.on')).length, 1, 'saved state survives the reload');
   assert.equal(box.jr.length, 1, 'and nothing replays');
   await context.close();

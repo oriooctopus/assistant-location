@@ -1578,7 +1578,7 @@ function insUpsetSync(conv) {
         routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: null, hours: 0, done: null }, sug: null, log: [{ at: at, kind: 'created' }, { at: at, kind: 'done' }] });
       return;
     }
-    var open = S.priv.upsets.filter(function (u) { var d = C.ms(at) - C.ms(u.created_at); return u.conv === conv.id && C.upsetNextCheck(u, tz()) != null && d >= 0 && d <= 3 * 36e5; }).pop();
+    var open = S.priv.upsets.filter(function (u) { var d = C.ms(at) - C.ms(u.created_at); return u.conv === conv.id && u.quick && !C.upsetPassedAns(u) && d >= 0 && d <= 3 * 36e5; }).pop();
     if (open) {
       S.priv.chatUpsets[s.id] = open.id;
       (open.notes = open.notes || []).push({ at: at, text: s.text });
