@@ -1058,7 +1058,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 
 /* Insights (Oliver only): chat bubbles, suggestion chips, composer pinned under the thread. */
 .insp main{gap:14px}
-.insp .hd{display:flex;align-items:center;gap:2px;min-height:40px;margin-bottom:10px}
+.insp .hd{display:flex;align-items:center;gap:2px;min-height:40px;margin-bottom:20px}
 .insp .hd>div{flex:1;min-width:0}
 .insp .hd h2{font-size:22px;white-space:nowrap;margin:0;overflow:hidden;text-overflow:ellipsis}
 .insp .hd .mdl{flex:none}

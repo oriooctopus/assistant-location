@@ -20,6 +20,9 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 // Measured on the existing screens at 375 and 430: Auth, Setup, Fight detail, Nudge screens, Acks use 22 (the .p2 main gap);
 // Home and Points 28, Cycle 24. Tap-target height is deliberately not swept: tags, plus and points chips are small by design.
 const BAND_GAP = 22;
+// Min px from the rotated band's lower edge (a diagonal, lowest on the left) to the first content's ink, at its left and right edge.
+// Measured at 375/430: other screens 11.9 (To-dos at 430) to 39; the chat was 8.9 and 7, which read as touching the slash.
+const BAND_DIAG = 11;
 const PILL_INSET = 4; // min px between a pill's glyphs and its left/right edge
 // Min vertical px between stacked blocks, measured ink to ink. A frame is any bordered/filled box at least CTRL_H tall
 // (text boxes, pills, cards; smaller tags and badges count as text). A rule is a one-sided border line. Text to text is
@@ -153,9 +156,21 @@ const seed = (couple, extra) => ({
       { id: 'up2', created_at: iso(60), updated_at: iso(60), step: 'where', dump: 'Short dump', her: '', need: '', done_at: iso(59), routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: iso(1), hours: 24, done: null }, sug: null }] },
 });
 
+// The sweep has no server: box and install fetches (and config.js) fail by design and are not layout errors.
+const NO_SERVER = /config\.js|Cross origin requests|access control checks|Load failed/;
+// Chat (Insights) is Oliver-only: the couple seed re-keyed to his uid, plus one cached chat whose first message is a long user bubble.
+const INSIGHTS_UID = '78b76b33-e11c-4491-baa4-28aa38bd17c6';
+const chatSeed = () => {
+  const s = JSON.parse(JSON.stringify(seed(true)).replaceAll(ME, INSIGHTS_UID));
+  const long = 'Something I want to talk about with the therapist is I think she is still not working on stuff that I have made clear is very important and critical for our relationship like integrating her task app with the relationship app. I know I am not supposed to parent her but it does bother me a lot';
+  s['ins.' + INSIGHTS_UID] = { convs: [{ id: 'c1', title: 'Therapist', updated_at: iso(5), pinned: false, model: null, gem: null }], x: {},
+    byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } } };
+  return s;
+};
+
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],
@@ -191,7 +206,7 @@ const SCENARIOS = [
 ];
 
 // Runs in the page. Returns violation strings: "<selector> <what> <numbers>".
-function sweepInPage({ bandGap, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_H, probe }) {
+function sweepInPage({ bandGap, bandDiag, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_H, probe }) {
   const vw = window.innerWidth, out = [];
   const TEXT = 'button, .seg span, .chip, .pick, .save, .ghost, .tdrop, .done, .go, .pillb, .usb, .bal, .fight, .txtbtn, .back, .cd, .p1b, .hv, ' +
     '.tab b, .tab i, .lab, .lab0, h1, h2, h3, .dl, .tag, .eb, .it .nm, .it .pr, .nc .s, .nc .x, .stp b, .stp span, .tg, .ln .am, .big, .cl .t, small, .frow > span';
@@ -250,7 +265,20 @@ function sweepInPage({ bandGap, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_
   const band = document.querySelector('.band'), hd = document.querySelector('main > .hd');
   if (band && hd && !document.querySelector('.bs')) {
     const first = [...hd.parentElement.children].filter((k) => k !== hd && vis(k))[0];
-    if (first) { const gap = box(first).top - box(hd).bottom; if (probe) out.push('PROBE-GAP ' + f(gap) + ' ' + name(first)); if (gap < bandGap) out.push(`first content ${name(first)} is ${f(gap)}px under the header (needs >= ${bandGap}px)`); }
+    if (first) { const gap = box(first).top - box(hd).bottom; if (probe) out.push('PROBE-GAP ' + f(gap) + ' ' + name(first)); if (gap < bandGap) out.push(`first content ${name(first)} is ${f(gap)}px under the header (needs >= ${bandGap}px)`);
+      // The band is the header's rotated ::before, whose lower edge runs diagonally (lowest on the left): the clearance is
+      // measured from that line, at the content's left and right edge, not from the header box.
+      const ps = getComputedStyle(hd, '::before'), h = box(hd), m = new DOMMatrix(ps.transform);
+      if (ps.content !== 'none' && ps.transform !== 'none' && getComputedStyle(first).transform === 'none') { // a rotated first block (the Week card) has no meaningful box
+        const w = parseFloat(ps.width), ph = parseFloat(ps.height), cx = h.left + parseFloat(ps.left) + w / 2, cy = h.top + parseFloat(ps.top) + ph / 2;
+        const p0x = cx - (ph / 2) * m.b, p0y = cy + (ph / 2) * m.a, edge = (x) => p0y + (x - p0x) * (m.b / m.a);
+        // The ink at the top of the first block: descend through children that start flush with their parent (the chat's wrapper to its first bubble).
+        let top = first; for (let k; (k = [...top.children].filter(vis)[0]) && box(k).top <= box(top).top + 1; ) top = k;
+        const fb = box(top);
+        const diag = Math.min(fb.top - edge(fb.left), fb.top - edge(fb.right));
+        if (probe) out.push('PROBE-DIAG ' + f(diag) + ' ' + name(top));
+        if (diag < bandDiag) out.push(`first content ${name(top)} is ${f(diag)}px under the band's diagonal edge (needs >= ${bandDiag}px)`);
+      } }
   }
   // 5. vertical gaps between stacked blocks, measured between what is actually drawn (ink): a framed or filled box's
   // border box, a one-sided rule's line, else the union of glyphs and drawn children.
@@ -334,13 +362,13 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
     await context.addInitScript((s) => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: '' };
       if (!localStorage.getItem('cycle:session')) for (const k in s) localStorage.setItem('cycle:' + k, JSON.stringify(s[k]));
-    }, kind === 'auth' ? {} : seed(kind !== 'setup', kind === 'fightsum' ? FIGHT_SUMMARY : kind === 'partnercards' ? PARTNER_CARDS : null));
+    }, kind === 'auth' ? {} : kind === 'chat' ? chatSeed() : seed(kind !== 'setup', kind === 'fightsum' ? FIGHT_SUMMARY : kind === 'partnercards' ? PARTNER_CARDS : null));
     await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://x.test/**', (r) => r.abort()); // offline: everything comes from the seed
     const page = await context.newPage();
     const errors = []; // a thrown render leaves the previous screen up, which would be swept as if it were the target
-    page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && !/config\.js/.test(m.text()) && errors.push('console: ' + m.text()));
+    page.on('pageerror', (e) => !NO_SERVER.test(String(e)) && errors.push(String(e)));
+    page.on('console', (m) => m.type() === 'error' && !NO_SERVER.test(m.text()) && errors.push('console: ' + m.text()));
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector(kind === 'auth' ? '[data-a="signin"], input[type="email"]' : kind === 'setup' ? 'input[data-d="name"]' : '[data-a="go:fight"]');
     return { context, page, errors };
@@ -366,7 +394,7 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
           await page.waitForTimeout(60);
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${screen}-${w}.png`) });
           assert.deepEqual(errors.splice(0), [], `${screen} @ ${w}px threw`);
-          const v = await page.evaluate(sweepInPage, { bandGap: BAND_GAP, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_H, probe: !!process.env.PROBE });
+          const v = await page.evaluate(sweepInPage, { bandGap: BAND_GAP, bandDiag: BAND_DIAG, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_H, probe: !!process.env.PROBE });
           assert.deepEqual(v, [], `${screen} @ ${w}px:\n  ` + v.join('\n  '));
         } finally { if (solo) await context.close(); }
       });
