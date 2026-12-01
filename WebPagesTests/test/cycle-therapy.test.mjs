@@ -34,7 +34,7 @@ async function bandGeo(page) {
     const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect();
     const app = document.querySelector('#app').getBoundingClientRect(), col = document.querySelector('.thb .thblk.cur').getBoundingClientRect();
     const pl = h.left + parseFloat(cs.left), pr = pl + parseFloat(cs.width), g = document.querySelector('.thgen').getBoundingClientRect();
-    return { bandL: Math.max(pl, app.left), bandR: Math.min(pr, app.right), appL: app.left, appR: app.right, colL: col.left, colR: col.right, vw: innerWidth,
+    return { bandL: Math.max(pl, app.left), bandR: Math.min(pr, app.right), appL: app.left, appR: app.right, colT: col.top, colL: col.left, colR: col.right, vw: innerWidth,
       g: { l: g.left, r: g.right, t: g.top, b: g.bottom }, hdTop: h.top + parseFloat(cs.top), hdH: parseFloat(cs.height), thd: cs.clipPath, tf: cs.transform };
   });
 }
@@ -179,6 +179,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       await o.page.waitForTimeout(100);
       const g = await bandGeo(o.page);
       assert.ok(Math.abs(g.bandL - g.colL) <= 1 && Math.abs(g.bandR - g.colR) <= 1, vw + ': band edges match the content column: ' + JSON.stringify(g));
+      const rise = Math.min(68, (vw - 44) * 0.0875); // the wedge's right edge ends this far above the box bottom
+      assert.ok(g.g.b <= g.hdTop + g.hdH - rise && g.hdTop + g.hdH <= g.colT + 1, vw + ': REGENERATE above the wedge bottom and band not over the card: ' + JSON.stringify(g));
       assert.ok(g.g.l >= g.bandL && g.g.r <= g.bandR && g.g.r <= g.vw, vw + ': REGENERATE inside band and viewport: ' + JSON.stringify(g));
     }
     await o.page.setViewportSize({ width: 1280, height: 900 });

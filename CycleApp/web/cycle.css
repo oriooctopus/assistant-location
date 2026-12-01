@@ -1556,9 +1556,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   .thb .thdate{display:none}
   /* The wedge's top edge is ~115px higher at the right than the left of an 860px band, so the back button (top left) sat on the dark page above it; push the header content down into the band. */
   .thb .hd > div{padding-top:48px}
-  /* The generic band is a rotated rectangle wider than the header and clipped by #app, so here it ran the full 860px #app while the card below is the 776px column (edges 42px off both sides) and the wedge cut REGENERATE at its right end. Wide, draw the band as an unrotated box exactly the header's width (= the card's edges) and cut the same 5 degree slant with clip-path; the box is tall enough that the lowest point of the right edge (height minus the rise) sits below REGENERATE. */
-  .phone.thb .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-70px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
+  /* The generic band is a rotated rectangle wider than the header and clipped by #app, so here it ran the full 860px #app while the card below is the 776px column (edges 42px off both sides) and the wedge cut REGENERATE at its right end. Wide, draw the band as an unrotated box exactly the header's width (= the card's edges) and cut the same 5 degree slant with clip-path; the box ends at the card's top edge (bottom -34px = the header's gap to the card; lower and it covered the card's date row), so REGENERATE sits at the header's top to stay above the right edge's lowest point. */
+  .phone.thb .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-34px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
   .thb .hd{padding-inline:16px}
+  .thb .hd .thgen{align-self:flex-start;margin-top:12px}
   .thb main{width:100%;max-width:820px;margin-inline:auto;box-sizing:border-box}
   .thb .thblk.cur{border:1px solid #2a2a2a;background:#141414}
   .thb .thblk.cur .thsum{display:flex}
