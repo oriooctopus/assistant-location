@@ -27,6 +27,18 @@ function seed(uid, convs) {
   return sd;
 }
 
+// The band is .hd::before (no rect of its own), so read its box from computed left/width relative to the header, then keep only
+// what shows (#app clips it). Oliver's Mac showed the band running past the card on both sides and clipping REGENERATE.
+async function bandGeo(page) {
+  return page.evaluate(() => {
+    const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect();
+    const app = document.querySelector('#app').getBoundingClientRect(), col = document.querySelector('.thb .thblk.cur').getBoundingClientRect();
+    const pl = h.left + parseFloat(cs.left), pr = pl + parseFloat(cs.width), g = document.querySelector('.thgen').getBoundingClientRect();
+    return { bandL: Math.max(pl, app.left), bandR: Math.min(pr, app.right), appL: app.left, appR: app.right, colL: col.left, colR: col.right, vw: innerWidth,
+      g: { l: g.left, r: g.right, t: g.top, b: g.bottom }, hdTop: h.top + parseFloat(cs.top), hdH: parseFloat(cs.height), thd: cs.clipPath, tf: cs.transform };
+  });
+}
+
 describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
   let browser;
   before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
@@ -153,12 +165,23 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await vis(o.page, '.thblk:not(.cur) .thsum'), true, 'older brief is a collapsed row');
     const label = await o.page.evaluate(() => { const l = document.querySelector('.thpl').getBoundingClientRect(); return { r: l.right, w: innerWidth, fits: document.querySelector('.thpl').scrollWidth <= document.querySelector('.thpl').clientWidth }; });
     assert.ok(label.r <= label.w - 16 && label.fits, 'progress label is not clipped: ' + JSON.stringify(label));
+    const g390 = await bandGeo(o.page);
+    assert.ok(Math.abs(g390.bandL - g390.appL) <= 1 && Math.abs(g390.bandR - g390.appR) <= 1, 'phone band is full width of the screen: ' + JSON.stringify(g390));
+    assert.ok(g390.g.l >= g390.bandL && g390.g.r <= g390.bandR && g390.g.r <= g390.vw, 'phone REGENERATE inside band and viewport: ' + JSON.stringify(g390));
     await o.page.setViewportSize({ width: 1280, height: 900 });
     await o.page.waitForFunction(() => document.querySelector('.thb .thdate') && getComputedStyle(document.querySelector('.thb .thdate')).display === 'none');
     assert.equal(await o.page.$('.thcrumb'), null, 'no breadcrumb');
     assert.equal(await vis(o.page, '.thblk.cur .thsum'), true);
     const w = await o.page.evaluate(() => ({ app: document.querySelector('#app').getBoundingClientRect().width, main: document.querySelector('.thb main').getBoundingClientRect().width }));
     assert.ok(w.app > 800 && w.main <= 820 && w.main > 700, JSON.stringify(w));
+    for (const vw of [1280, 1100]) {
+      await o.page.setViewportSize({ width: vw, height: 900 });
+      await o.page.waitForTimeout(100);
+      const g = await bandGeo(o.page);
+      assert.ok(Math.abs(g.bandL - g.colL) <= 1 && Math.abs(g.bandR - g.colR) <= 1, vw + ': band edges match the content column: ' + JSON.stringify(g));
+      assert.ok(g.g.l >= g.bandL && g.g.r <= g.bandR && g.g.r <= g.vw, vw + ': REGENERATE inside band and viewport: ' + JSON.stringify(g));
+    }
+    await o.page.setViewportSize({ width: 1280, height: 900 });
     if (process.env.SHOT) { await o.page.screenshot({ path: process.env.SHOT + '-1280.png' }); await o.page.setViewportSize({ width: 390, height: 844 }); await o.page.screenshot({ path: process.env.SHOT + '-390.png' }); await o.page.setViewportSize({ width: 1280, height: 900 }); }
     await o.page.click('[data-a="thblk:2026-11-25"]');
     await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .throw');
