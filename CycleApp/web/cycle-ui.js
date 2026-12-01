@@ -544,9 +544,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -603,7 +603,7 @@ var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, t
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -2933,7 +2933,7 @@ var GEM_ICONS = ['i-fight', 'i-moon', 'msg', 'hg', 'bolt', 'pin', 'cupid', 'tlk'
 var TECH_STATUS = [['untried', 'Untried'], ['trying', 'Trying'], ['works', 'Works'], ['mixed', 'Mixed'], ['doesnt', 'Doesn’t work']];
 var TECH_TAGS = ['mid-fight', 'after-fight', 'money', 'scheduled-talk', 'requests', 'taking-space', 'rumination', 'general'];
 var TRIAL_STATUS = { try: 'trying', works: 'works', doesnt: 'doesnt', mixed: 'mixed', reset: 'untried' };
-var INS_X = { views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', followup: '/insights/followup' };
+var INS_X = { therapy: '/insights/therapy', views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', followup: '/insights/followup' };
 // Paints the cached copy at once and re-reads the box once per opening of a page (insto clears the flags).
 function insX(keys) {
   ui.insXFor = ui.insXFor || {};
@@ -2947,7 +2947,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
+function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
   var t = xs('techniques').filter(function (x) { return x.id === f.id; })[0];
@@ -2974,6 +2974,7 @@ SCREEN.gemedit = function () {
     (id === 'new' ? '' : '<span class="txtbtn" data-a="gemdel:' + id + '">Delete</span><h3 class="insgh">History</h3><div class="list">' + (g.history || []).slice().reverse().map(histRow).join('') + '</div>'));
 };
 // ---- Views: saved pages of dataset blocks. The blocks name datasets only, so every opening paints the CURRENT numbers. ----
+function thBrief(id) { return xs('therapy').filter(function (b) { return b.id === id; })[0] || null; }
 function viewById(id) { return xs('views').filter(function (v) { return v.id === id; })[0] || null; }
 function viewTile(v) { return '<div class="gt" data-view="' + v.id + '" data-a="viewopen:' + v.id + '">' + ic('i-views') + '<b>' + esc(v.title) + '</b></div>'; }
 SCREEN.views = function () {
@@ -3005,6 +3006,89 @@ function viewPatch(id, b, fail) {
   });
 }
 function histRow(h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.what) + (h.changes ? '<small>' + Object.keys(h.changes).map(esc).join(', ') + '</small>' : '') + '</span></div>'; }
+// ---- Therapy brief: Oliver's agenda for each Therapy session (box: server/therapy.mjs, Oliver-only like all of Insights). One screen at every
+// width: B (phone, newest brief only) below 760px, G (a centred column of one collapsible block per date) above it, the difference is CSS.
+// Every edit changes the cached brief first (thApply mirrors applyOp on the box), renders, then PATCHes through insTry (Retry on failure). ----
+var TH_SECS = [['raise', 'To raise'], ['since', 'Since last session'], ['last', 'Last session']];
+var thPending = 0; // PATCHes in flight: a response only replaces the cache once none are pending, or it would undo a newer optimistic edit
+function thLive(b, s) { return b.items.filter(function (i) { return i.section === s && !i.deleted; }); }
+function thTime(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }); }
+// Mirrors applyOp in server/therapy.mjs on a deep copy of one brief.
+function thApply(b, op) {
+  var now = new Date().toISOString(), it = op.item ? b.items.filter(function (i) { return i.id === op.item; })[0] : null;
+  if (op.op === 'tick') it.done = op.done;
+  else if (op.op === 'edit') { if (op.title !== it.title || op.quote !== it.quote) { it.history.push({ at: now, kind: 'edit', from: { title: it.title, quote: it.quote } }); it.title = op.title; it.quote = op.quote; } }
+  else if (op.op === 'delete') { it.history.push({ at: now, kind: 'delete', from: { title: it.title, quote: it.quote } }); it.deleted = true; }
+  else if (op.op === 'add') b.items.push({ id: op.id, key: op.id, section: op.section, title: op.title, quote: '', at: now, chips: [], href: null, done: false, manual: true, deleted: false, history: [] });
+  else if (op.op === 'move') {
+    var same = b.items.filter(function (i) { return i.section === it.section && !i.deleted; }), to = same[same.indexOf(it) + op.dir];
+    if (to) { var a = b.items.indexOf(it), c = b.items.indexOf(to); b.items[a] = to; b.items[c] = it; }
+  }
+  else if (op.op === 'note') b.notes.push({ id: op.id, text: op.text, at: now });
+  else if (op.op === 'delnote') b.notes = b.notes.filter(function (n) { return n.id !== op.id; });
+  else throw new Error('bad therapy op');
+}
+function thStore(bs) { bs.sort(function (a, b) { return a.id < b.id ? 1 : -1; }); return St.ins.setX('therapy', bs); }
+function thPatch(id, op) {
+  var bs = JSON.parse(JSON.stringify(xs('therapy'))); thApply(bs.filter(function (b) { return b.id === id; })[0], op);
+  var saved = thStore(bs); render(); // the cache is set synchronously, so this paint already shows the edit
+  thPending++;
+  return saved.then(function () {
+    return insTry('Couldn’t save', function () {
+      // Reconcile to the box's copy only when no newer optimistic edit is still waiting (it would be undone for a moment otherwise).
+      return St.ins.call('PATCH', '/insights/therapy/' + id, op).then(function (r) { if (thPending <= 1) return thStore(xs('therapy').filter(function (b) { return b.id !== id; }).concat([r.brief])).then(render); });
+    });
+  }).then(function () { thPending--; });
+}
+function thGen(id) {
+  ui.thGen = true; render();
+  return insTry('Couldn’t generate', function () {
+    return St.ins.call('POST', '/insights/therapy/generate', id ? { id: id } : {}).then(function (r) { return thStore(xs('therapy').filter(function (b) { return b.id !== r.brief.id; }).concat([r.brief])); });
+  }).then(function () { ui.thGen = false; render(); });
+}
+function thChip(c) {
+  var cls = 'thc k-' + esc(c.kind); // k- prefix: bare tg/im/wa/gr/fd collide with global classes (.im is a chat bubble, .tg has its own layout)
+  if (!c.href) return '<span class="' + cls + '">' + esc(c.label) + '</span>';
+  if (c.href.charAt(0) === '#') return '<span class="' + cls + '" data-a="thlink:' + esc(c.href) + '" role="link">' + esc(c.label) + '</span>';
+  return '<a class="' + cls + '" href="' + esc(c.href) + '" target="_blank" rel="noopener">' + esc(c.label) + '</a>';
+}
+function thRow(b, it, secIdx, n) {
+  var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, raise = it.section === 'raise';
+  var tk = raise ? '<span class="thtk' + (it.done ? ' on' : '') + '" data-a="thtick:' + ref + '" role="checkbox" aria-checked="' + !!it.done + '" aria-label="Discussed">' + ic('tck') + '</span>' : '';
+  var edits = it.history.filter(function (h) { return h.kind === 'edit'; });
+  var body;
+  if (ed) {
+    body = '<input class="inp fill" data-d="th_title" value="' + esc(val('th_title', it.title)) + '" aria-label="Title"><textarea class="inp" data-d="th_quote" rows="4" aria-label="Text">' + esc(val('th_quote', it.quote)) + '</textarea>' +
+      '<div class="thact"><span class="txtbtn" data-a="thsave:' + ref + '">Save</span><span class="txtbtn" data-a="thcancel">Cancel</span></div>';
+  } else {
+    body = (it.quote ? '<p class="thq">' + esc(it.quote) + '</p>' : '') + (it.chips.length ? '<div class="thcs">' + it.chips.map(thChip).join('') + '</div>' : '') +
+      (edits.length ? '<p class="thwas">Was: ' + esc(edits[0].from.title) + '</p>' + edits.map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; Edited<small>' + esc(h.from.title) + '</small></span></div>'; }).join('') : '') +
+      '<div class="thact"><span class="txtbtn" data-a="thedit:' + ref + '">Edit</span><span class="txtbtn" data-a="thdel:' + ref + '">Delete</span><span class="txtbtn' + (secIdx ? '' : ' dis') + '" data-a="thmove:' + ref + '|-1">Up</span><span class="txtbtn' + (secIdx < n - 1 ? '' : ' dis') + '" data-a="thmove:' + ref + '|1">Down</span></div>';
+  }
+  return '<div class="throw' + (it.done ? ' done' : '') + (open ? ' open' : '') + '" data-it="' + it.id + '"><div class="thhd">' + tk + '<div class="thti" data-a="thopen:' + it.id + '" role="button" aria-expanded="' + open + '"><b>' + esc(it.title) + '</b>' + (it.at ? '<small>' + insDay(it.at) + '</small>' : '') + '</div><span class="thch" data-a="thopen:' + it.id + '">' + ic('chev', 'sm') + '</span></div>' + (open ? '<div class="thbd">' + body + '</div>' : '') + '</div>';
+}
+function thBlock(b, cur) {
+  var open = ui.thBlk && ui.thBlk[b.id] !== undefined ? ui.thBlk[b.id] : cur, raise = thLive(b, 'raise'), done = raise.filter(function (i) { return i.done; }).length;
+  var secs = TH_SECS.map(function (s) {
+    var its = thLive(b, s[0]);
+    var lk = s[0] === 'last' && b.last_link ? '<div class="thcs">' + thChip({ kind: 'gr', label: b.last_link.label, href: b.last_link.href }) + '</div>' : '';
+    return '<section class="thsec"><p class="lab">' + s[1] + '</p>' + its.map(function (it, i) { return thRow(b, it, i, its.length); }).join('') + lk +
+      '<div class="thadd"><input class="inp fill" data-d="th_add_' + s[0] + '" value="' + esc(val('th_add_' + s[0])) + '" placeholder="Add item" aria-label="Add item"><span class="txtbtn" data-a="thadd:' + b.id + '|' + s[0] + '">Add</span></div></section>';
+  }).join('');
+  var notes = '<section class="thsec"><p class="lab">Notes</p>' + b.notes.map(function (n) { return '<div class="row insrow"><span class="grow">' + esc(n.text) + '<small>' + insDay(n.at) + '</small></span><span class="txtbtn" data-a="thnotedel:' + b.id + '|' + n.id + '">Delete</span></div>'; }).join('') +
+    '<textarea class="inp" data-d="th_note" rows="3" placeholder="Note" aria-label="Note">' + esc(val('th_note')) + '</textarea><span class="save thnb" data-a="thnote:' + b.id + '">Add note</span></section>';
+  return '<div class="thblk' + (open ? ' open' : '') + (cur ? ' cur' : '') + '" data-brief="' + b.id + '"><div class="thsum" data-a="thblk:' + b.id + '" role="button" aria-expanded="' + open + '"><b>' + insDay(b.session.start) + ' &middot; ' + thTime(b.session.start) + '</b><small>' + done + ' of ' + raise.length + ' discussed</small></div>' +
+    (open ? '<div class="thbody">' + secs + notes + '</div>' : '') + '</div>';
+}
+SCREEN.therapy = function () {
+  var ready = insBoot(); if (ready) insX(['therapy']);
+  var bs = ready ? xs('therapy') : [], b0 = bs[0], raise = b0 ? thLive(b0, 'raise') : [], done = raise.filter(function (i) { return i.done; }).length;
+  var gen = '<span class="txtbtn thgen" data-a="thgen" role="button" aria-label="Regenerate">' + (ui.thGen ? '<i class="spin"></i>' : 'Regenerate') + '</span>';
+  var prog = b0 ? '<div class="thprog"><div class="thbar"><i style="width:' + (raise.length ? Math.round(100 * done / raise.length) : 0) + '%"></i></div><span class="thpl">' + done + ' of ' + raise.length + ' discussed</span></div>' : '';
+  var empty = ready && St.ins.x('therapy') && !bs.length ? '<p class="empty">None</p>' : (!ready || !St.ins.x('therapy') ? '<div class="im a ld"><i class="spin"></i></div>' : '');
+  return phone('p2 insp thb', '<header class="hd"><div>' + hdBack(backLabel()) + '<p class="thcrumb">Together / Therapy</p><h2>Therapy brief</h2>' + (b0 ? '<p class="thdate">' + insDay(b0.session.start) + ' &middot; ' + thTime(b0.session.start) + '</p>' : '') + prog + '</div>' + gen + '</header>' + insRedoHtml() +
+    '<div class="thlist">' + bs.map(function (b, i) { return thBlock(b, i === 0); }).join('') + empty + '</div>');
+};
 // ---- Learned: Rita's advice (read only), the rules the box learned, how they changed, and the raw lessons ----
 function ruleRow(scope, r) {
   if (ui.ruleEdit === r.id) return '<div class="row"><input class="inp fill" data-d="rule_edit" value="' + esc(val('rule_edit', r.text)) + '" aria-label="Rule"><span class="txtbtn" data-a="rulesave:' + scope + '|' + r.id + '">Save</span></div>';
@@ -4907,6 +4991,31 @@ var ACT = {
   },
   // ---- Batch A ----
   insto: function (r) { ui.insXFor = {}; go(r); },
+  thopen: function (id) { ui.thOpen = ui.thOpen || {}; ui.thOpen[id] = !ui.thOpen[id]; render(); },
+  thblk: function (id) { ui.thBlk = ui.thBlk || {}; var b = xs('therapy'), cur = b[0] && b[0].id === id; ui.thBlk[id] = !(ui.thBlk[id] === undefined ? cur : ui.thBlk[id]); render(); },
+  thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0]; return thPatch(p[0], { op: 'tick', item: p[1], done: !it.done }); },
+  thedit: function (a) { ui.thEdit = a.split('|')[1]; ui.d = {}; ui.thOpen = ui.thOpen || {}; ui.thOpen[ui.thEdit] = true; render(); },
+  thcancel: function () { ui.thEdit = null; ui.d = {}; render(); },
+  thsave: function (a) {
+    var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0], t = val('th_title', it.title).trim(), q = val('th_quote', it.quote).trim();
+    if (!t) throw new Error('Title is empty');
+    ui.thEdit = null; ui.d = {}; return thPatch(p[0], { op: 'edit', item: p[1], title: t, quote: q });
+  },
+  thdel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delete', item: p[1] }); },
+  thmove: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'move', item: p[1], dir: +p[2] }); },
+  thadd: function (a) {
+    var p = a.split('|'), t = val('th_add_' + p[1]).trim(); if (!t) throw new Error('Type the item first');
+    delete ui.d['th_add_' + p[1]]; return thPatch(p[0], { op: 'add', section: p[1], id: St.uuid(), title: t });
+  },
+  thnote: function (b) { var t = val('th_note').trim(); if (!t) throw new Error('Type the note first'); delete ui.d.th_note; return thPatch(b, { op: 'note', id: St.uuid(), text: t }); },
+  thnotedel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delnote', id: p[1] }); },
+  thgen: function () { return thGen(null); },
+  thlink: function (h) {
+    var m = /^#\/([a-z]+)\?(\w)=(.+)$/.exec(h); if (!m) throw new Error('bad link ' + h);
+    if (m[1] === 'insights') return ACT.insopen(decodeURIComponent(m[3]));
+    var key = URL_KEYS[m[1]][m[2]], extra = {}; extra[key] = decodeURIComponent(m[3]); go(m[1], extra);
+  },
+
   insgem: function (id) {
     var g = gemById(id); if (!g) return;
     ui.insId = St.ins.newId(); ui.insGem = id; ui.insFor = null; ui.insNewModel = g.model || 'opus'; ui.insMenu = false; ui.insEdit = null; tab('insights');

@@ -1,0 +1,166 @@
+// Therapy brief on the real page (WebKit): ticking persists across reload and shows before the box answers, edit/delete/add, and the phone (B) vs wide (G) layout.
+// WebKit only (GL_WEBKIT_PW/GL_WEBKIT_EXEC, see ~/.claude/bin/cycle-webkit.sh); skipped without it.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const URL_ = 'file://' + path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web/index.html');
+const CSS = fs.readFileSync(fileURLToPath(new URL('../../CycleApp/web/cycle.css', import.meta.url)), 'utf8') + '\n#fx{display:none}';
+const haveWebkit = !!(process.env.GL_WEBKIT_PW && process.env.GL_WEBKIT_EXEC);
+const pw = haveWebkit ? await import(process.env.GL_WEBKIT_PW) : null;
+
+const OLIVER = '78b76b33-e11c-4491-baa4-28aa38bd17c6', ESME = '31f233a3-8acf-4d0f-a609-1f3854c6613e';
+const NOW = '2026-11-23T15:00:00Z';
+const COUPLE = { id: 'c1', tz: 'America/New_York', created_at: '2026-01-01T00:00:00Z', hold_ask_min: 60, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 };
+const MEMBERS = [{ user_id: OLIVER, name: 'Oliver', checkin_time: '21:00', hits_self: false }, { user_id: ESME, name: 'Esme', checkin_time: '21:00', hits_self: true }];
+const EMPTY = ['items', 'todos', 'todo_events', 'todo_comments', 'todo_nudges', 'checkins', 'fight_markers', 'fight_notes', 'rewards', 'redemptions', 'nudges', 'nudge_sends', 'nudge_replies', 'nudge_awards', 'challenges', 'challenge_logs', 'upsets', 'issues', 'kudos'];
+function seed(uid, convs) {
+  const rows = Object.fromEntries(EMPTY.map((t) => [t, {}]));
+  const sd = {
+    session: { access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: uid, email: 'x@x.test' } },
+    ['shared.' + uid]: { couple: COUPLE, members: MEMBERS, rows, cursors: {}, outbox: [], deadLetters: [] },
+    ['priv.' + uid]: { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], drafts: {} },
+  };
+  if (convs) sd['ins.' + uid] = convs;
+  return sd;
+}
+
+describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
+  let browser;
+  before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
+  after(async () => { await browser.close(); });
+
+  // box(req) -> {status, body}; held answers: return a promise to keep the request open. Every box call lands in `boxCalls`.
+  async function open({ uid = OLIVER, box, convs, live } = {}) {
+    const boxCalls = [];
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await context.clock.setFixedTime(new Date(NOW));
+    await context.addInitScript(({ sd }) => {
+      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [] };
+      if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k])); }
+    }, { sd: seed(uid, convs) });
+    // live: POST /insights answers with a stream the test feeds by hand (window.__sc), so a half-finished answer can be looked at.
+    if (live) await context.addInitScript(() => {
+      const real = window.fetch; window.__posts = [];
+      window.fetch = (u, o) => {
+        if (String(u).endsWith('/insights') && o && o.method === 'POST') {
+          window.__posts.push(JSON.parse(o.body));
+          return Promise.resolve(new Response(new ReadableStream({ start(c) { window.__sc = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+        }
+        return real.call(window, u, o);
+      };
+    });
+    await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
+    await context.route('https://x.test/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(new URL(r.request().url()).pathname.endsWith('couples') ? [COUPLE] : new URL(r.request().url()).pathname.endsWith('members') ? MEMBERS : []) }));
+    await context.route('https://box.test/**', async (route) => {
+      const req = route.request(), u = new URL(req.url()), rec = { method: req.method(), path: u.pathname, query: u.search, body: req.postData() ? JSON.parse(req.postData()) : null };
+      boxCalls.push(rec);
+      const r = box && u.pathname.startsWith('/insights') ? await box(rec) : undefined; // other box paths (state backups) are refused, as when offline
+      if (!r) return route.abort();
+      if (r.sse) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: r.sse.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
+      return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => { throw e; }); if (process.env.DBG) page.on('console', (m) => console.log('CONSOLE', m.text()));
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.tabbar');
+    return { context, page, boxCalls };
+  }
+
+  const item = (id, section, title, o = {}) => ({ id, key: id, section, title, quote: '', at: '2026-11-29T07:39:00.000Z', chips: [], href: null, done: false, manual: false, deleted: false, history: [], ...o });
+  const brief = () => ({
+    id: '2026-11-30', session: { start: '2026-11-30T17:00:00.000Z', end: '2026-11-30T18:00:00.000Z' }, prev_session: '2026-11-25T17:00:00.000Z', generated_at: '2026-11-30T16:00:00.000Z', created_at: '2026-11-30T16:00:00.000Z', notes: [],
+    last_link: { date: '2026-11-17', label: 'Boundaries with Rita', href: 'obsidian://open?vault=obsidian-vault&file=x' },
+    items: [
+      item('a1', 'raise', 'Integrating therapy', { quote: 'Something I want to talk about with the therapist is how it fits.', chips: [{ kind: 'tg', label: 'Therapy Integration Priorities · 29 Nov 8:16pm', href: '#/insights?i=32c84dc4' }] }),
+      item('a2', 'raise', 'Papers I sent', { chips: [{ kind: 'im', label: 'PMC3509999', href: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3509999/' }] }),
+      item('s1', 'since', 'Woke her up', { chips: [{ kind: 'fd', label: 'Fight detail', href: '#/fightdetail?f=5379' }] }),
+      item('l1', 'last', 'Set a boundary on money'),
+    ],
+  });
+  const older = () => ({ ...brief(), id: '2026-11-25', session: { start: '2026-11-25T17:00:00.000Z', end: '2026-11-25T18:00:00.000Z' }, items: [item('o1', 'raise', 'Old topic', { done: true })], notes: [] });
+  const seedX = (therapy) => ({ convs: [], byId: {}, x: { gems: [], techniques: [], rules: {}, changelog: [], lessons: [], text: 'Rita', followup: null, views: [], therapy } });
+  // The fake box keeps the briefs and applies the ops the page sends, so a reload reads what was persisted. hold: a promise that delays every PATCH answer.
+  const boxFor = (state) => async (req) => {
+    if (req.method === 'GET' && req.path === '/insights/therapy') return { status: 200, body: { therapy: state.briefs } };
+    if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
+    const m = req.path.match(/^\/insights\/therapy\/(.+)$/);
+    if (req.method === 'PATCH' && m) {
+      if (state.hold) await state.hold;
+      if (state.fail) return { status: 502, body: { error: 'down' } };
+      const b = state.briefs.find((x) => x.id === m[1]), op = req.body, it = b.items.find((i) => i.id === op.item);
+      if (op.op === 'tick') it.done = op.done;
+      if (op.op === 'edit') { it.history.push({ at: '2026-11-30T16:31:00.000Z', kind: 'edit', from: { title: it.title, quote: it.quote } }); it.title = op.title; it.quote = op.quote; }
+      if (op.op === 'delete') it.deleted = true;
+      if (op.op === 'add') b.items.push(item(op.id, op.section, op.title, { manual: true }));
+      return { status: 200, body: { brief: b } };
+    }
+  };
+  const openTherapy = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:therapy"]'); await o.page.waitForSelector('.thblk.cur .throw'); };
+  const vis = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; }, sel);
+
+  test('tick shows before the box answers, PATCHes the op, and is still ticked after a reload; a failure shows Retry', async () => {
+    const state = { briefs: [brief(), older()] }; let release; state.hold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    assert.equal((await o.page.textContent('.thpl')).trim(), '0 of 2 discussed');
+    await o.page.click('.throw[data-it="a1"] .thtk');
+    assert.ok(await o.page.$('.throw[data-it="a1"].done'), 'ticked on the tap, while the box request is still held');
+    assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
+    release();
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ op: 'tick', item: 'a1', done: true }]);
+    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="a1"].done');
+    assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
+    state.hold = null; state.fail = true;
+    await o.page.click('.throw[data-it="a2"] .thtk');
+    await o.page.waitForSelector('.im.err [class="txtbtn"]');
+    assert.ok(await o.page.$('.throw[data-it="a2"].done'), 'the change stays while Retry shows');
+    await o.context.close();
+  });
+
+  test('edit keeps the original, delete removes the row, add creates a manual item; each PATCHes and survives a reload', async () => {
+    const state = { briefs: [brief()] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="a1"] .thti');
+    await o.page.click('[data-a="thedit:2026-11-30|a1"]');
+    await o.page.fill('[data-d="th_title"]', 'My wording');
+    await o.page.click('[data-a="thsave:2026-11-30|a1"]');
+    await o.page.waitForFunction(() => document.querySelector('.throw[data-it="a1"] b').textContent === 'My wording');
+    assert.match(await o.page.textContent('.throw[data-it="a1"] .thwas'), /Was: Integrating therapy/);
+    await o.page.click('.throw[data-it="s1"] .thti'); await o.page.click('[data-a="thdel:2026-11-30|s1"]');
+    await o.page.waitForFunction(() => !document.querySelector('.throw[data-it="s1"]'));
+    await o.page.fill('[data-d="th_add_last"]', 'Ask about sleep'); await o.page.click('[data-a^="thadd:2026-11-30|last"]');
+    await o.page.waitForFunction(() => [...document.querySelectorAll('.throw b')].some((b) => b.textContent === 'Ask about sleep'));
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body.op), ['edit', 'delete', 'add']);
+    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="a1"]');
+    assert.equal(await o.page.textContent('.throw[data-it="a1"] b'), 'My wording');
+    assert.equal(await o.page.$('.throw[data-it="s1"]'), null);
+    assert.ok(await o.page.evaluate(() => [...document.querySelectorAll('.throw b')].some((b) => b.textContent === 'Ask about sleep')));
+    await o.context.close();
+  });
+
+  test('layout: 390px is the phone view (newest brief is the page, no crumb); 1280px is the wide view (crumb, a summary row per date, centred column)', async () => {
+    const state = { briefs: [brief(), older()] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    assert.equal(await vis(o.page, '.thcrumb'), false);
+    assert.equal(await vis(o.page, '.thblk.cur .thsum'), false);
+    assert.equal(await vis(o.page, '.thblk:not(.cur) .thsum'), true, 'older brief is a collapsed row');
+    const label = await o.page.evaluate(() => { const l = document.querySelector('.thpl').getBoundingClientRect(); return { r: l.right, w: innerWidth, fits: document.querySelector('.thpl').scrollWidth <= document.querySelector('.thpl').clientWidth }; });
+    assert.ok(label.r <= label.w - 16 && label.fits, 'progress label is not clipped: ' + JSON.stringify(label));
+    await o.page.setViewportSize({ width: 1280, height: 900 });
+    await o.page.waitForFunction(() => document.querySelector('.thcrumb') && getComputedStyle(document.querySelector('.thcrumb')).display !== 'none');
+    assert.equal(await vis(o.page, '.thblk.cur .thsum'), true);
+    const w = await o.page.evaluate(() => ({ app: document.querySelector('#app').getBoundingClientRect().width, main: document.querySelector('.thb main').getBoundingClientRect().width }));
+    assert.ok(w.app > 800 && w.main <= 820 && w.main > 700, JSON.stringify(w));
+    if (process.env.SHOT) { await o.page.screenshot({ path: process.env.SHOT + '-1280.png' }); await o.page.setViewportSize({ width: 390, height: 844 }); await o.page.screenshot({ path: process.env.SHOT + '-390.png' }); await o.page.setViewportSize({ width: 1280, height: 900 }); }
+    await o.page.click('[data-a="thblk:2026-11-25"]');
+    await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .throw');
+    await o.context.close();
+  });
+});
