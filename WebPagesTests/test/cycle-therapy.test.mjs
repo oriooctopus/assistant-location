@@ -144,17 +144,18 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('layout: 390px is the phone view (newest brief is the page, no crumb); 1280px is the wide view (crumb, a summary row per date, centred column)', async () => {
+  test('layout: 390px is the phone view (newest brief is the page, date in the band); 1280px is the wide view (date only in the block header, a summary row per date, centred column)', async () => {
     const state = { briefs: [brief(), older()] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openTherapy(o);
-    assert.equal(await vis(o.page, '.thcrumb'), false);
+    assert.equal(await vis(o.page, '.thdate'), true, 'phone shows the date in the band');
     assert.equal(await vis(o.page, '.thblk.cur .thsum'), false);
     assert.equal(await vis(o.page, '.thblk:not(.cur) .thsum'), true, 'older brief is a collapsed row');
     const label = await o.page.evaluate(() => { const l = document.querySelector('.thpl').getBoundingClientRect(); return { r: l.right, w: innerWidth, fits: document.querySelector('.thpl').scrollWidth <= document.querySelector('.thpl').clientWidth }; });
     assert.ok(label.r <= label.w - 16 && label.fits, 'progress label is not clipped: ' + JSON.stringify(label));
     await o.page.setViewportSize({ width: 1280, height: 900 });
-    await o.page.waitForFunction(() => document.querySelector('.thcrumb') && getComputedStyle(document.querySelector('.thcrumb')).display !== 'none');
+    await o.page.waitForFunction(() => document.querySelector('.thb .thdate') && getComputedStyle(document.querySelector('.thb .thdate')).display === 'none');
+    assert.equal(await o.page.$('.thcrumb'), null, 'no breadcrumb');
     assert.equal(await vis(o.page, '.thblk.cur .thsum'), true);
     const w = await o.page.evaluate(() => ({ app: document.querySelector('#app').getBoundingClientRect().width, main: document.querySelector('.thb main').getBoundingClientRect().width }));
     assert.ok(w.app > 800 && w.main <= 820 && w.main > 700, JSON.stringify(w));

@@ -3086,7 +3086,7 @@ SCREEN.therapy = function () {
   var gen = '<span class="txtbtn thgen" data-a="thgen" role="button" aria-label="Regenerate">' + (ui.thGen ? '<i class="spin"></i>' : 'Regenerate') + '</span>';
   var prog = b0 ? '<div class="thprog"><div class="thbar"><i style="width:' + (raise.length ? Math.round(100 * done / raise.length) : 0) + '%"></i></div><span class="thpl">' + done + ' of ' + raise.length + ' discussed</span></div>' : '';
   var empty = ready && St.ins.x('therapy') && !bs.length ? '<p class="empty">None</p>' : (!ready || !St.ins.x('therapy') ? '<div class="im a ld"><i class="spin"></i></div>' : '');
-  return phone('p2 insp thb', '<header class="hd"><div>' + hdBack(backLabel()) + '<p class="thcrumb">Together / Therapy</p><h2>Therapy brief</h2>' + (b0 ? '<p class="thdate">' + insDay(b0.session.start) + ' &middot; ' + thTime(b0.session.start) + '</p>' : '') + prog + '</div>' + gen + '</header>' + insRedoHtml() +
+  return phone('p2 insp thb', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Therapy brief</h2>' + (b0 ? '<p class="thdate">' + insDay(b0.session.start) + ' &middot; ' + thTime(b0.session.start) + '</p>' : '') + prog + '</div>' + gen + '</header>' + insRedoHtml() +
     '<div class="thlist">' + bs.map(function (b, i) { return thBlock(b, i === 0); }).join('') + empty + '</div>');
 };
 // ---- Learned: Rita's advice (read only), the rules the box learned, how they changed, and the raw lessons ----
