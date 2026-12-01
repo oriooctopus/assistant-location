@@ -1553,6 +1553,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   /* The pink band is a fixed-slope wedge: at 860px wide it cuts through the progress row (label ran onto the dark page), and the
      wide view already shows the same count in the block's summary row, so the header progress is phone-only. */
   .thb .thprog{display:none}
+  /* The wedge's top edge is ~115px higher at the right than the left of an 860px band, so the back button (top left) sat on the dark page above it; push the header content down into the band. */
+  .thb .hd > div{padding-top:48px}
   .thb main{width:100%;max-width:820px;margin-inline:auto;box-sizing:border-box}
   .thb .thcrumb{display:block}
   .thb .thblk.cur{border:1px solid #2a2a2a;background:#141414}
