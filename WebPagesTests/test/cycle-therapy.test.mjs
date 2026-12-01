@@ -40,15 +40,17 @@ async function bandGeo(page) {
 }
 
 // Perpendicular clearance (css px) between the progress label's nearest corner and the rotated band's slanted bottom edge, for the longest count.
-async function labelClearance(page, text) {
-  return page.evaluate((t) => {
-    const l = document.querySelector('.thpl'); l.textContent = t;
+async function labelClearance(page, text, sel = '.thpl', corners = 'bottom') {
+  return page.evaluate(([t, sel, corners]) => {
+    const l = document.querySelector(sel); if (t) l.textContent = t;
     const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect();
     const w = parseFloat(cs.width), bh = parseFloat(cs.height), cx = h.left + parseFloat(cs.left) + w / 2, cy = h.top + parseFloat(cs.top) + bh / 2, a = 5 * Math.PI / 180;
     const r = l.getBoundingClientRect();
     // rotate(-5deg) about the box centre: undo it (rotate +5deg) to get box-local y, then the distance to the bottom edge is bh/2 - y.
-    return Math.min(...[[r.left, r.bottom], [r.right, r.bottom]].map(([x, y]) => bh / 2 - ((x - cx) * Math.sin(a) + (y - cy) * Math.cos(a))));
-  }, text);
+    // 'below' = a label under the band: its top corners must be this far BELOW the edge (negative of the above).
+    return corners === 'bottom' ? Math.min(...[[r.left, r.bottom], [r.right, r.bottom]].map(([x, y]) => bh / 2 - ((x - cx) * Math.sin(a) + (y - cy) * Math.cos(a))))
+      : Math.min(...[[r.left, r.top], [r.right, r.top]].map(([x, y]) => ((x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)) - bh / 2));
+  }, [text, sel, corners]);
 }
 
 describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
@@ -182,6 +184,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(g390.g.l >= g390.bandL && g390.g.r <= g390.bandR && g390.g.r <= g390.vw, 'phone REGENERATE inside band and viewport: ' + JSON.stringify(g390));
     const clr = await labelClearance(o.page, '10 of 12 discussed');
     assert.ok(clr >= 8, 'phone progress label (longest count) is >= 8px above the band bottom edge, got ' + clr);
+    const below = await labelClearance(o.page, '', '.thb .thsec .lab', 'top');
+    assert.ok(below >= 8, 'phone first section heading is >= 8px below the band edge, got ' + below);
     await o.page.setViewportSize({ width: 1280, height: 900 });
     await o.page.waitForFunction(() => document.querySelector('.thb .thdate') && getComputedStyle(document.querySelector('.thb .thdate')).display === 'none');
     assert.equal(await o.page.$('.thcrumb'), null, 'no breadcrumb');

@@ -1525,6 +1525,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thsec .lab + .throw{border-top:0}
 /* Insights' slim band (bottom -4px) left the longest count ("10 of 12 discussed") ~0px above the slanted bottom edge; 14px more room keeps it >= 8px clear. */
 .phone.thb .scr:has(>.band)>main>.hd:first-child::before{bottom:-18px}
+/* ...and the taller band's low left corner then sat on the first section heading; push the list down by the same amount (phone only, wide has its own spacing). */
+@media (max-width:759px){.thb .hd{margin-bottom:34px}}
 .thb .throw{border-top:1px solid #2a2a2a}
 .thb .thhd{display:flex;align-items:center;gap:12px;padding:12px 0}
 .thb .thtk{flex:none;width:26px;height:26px;box-sizing:border-box;border-radius:50%;border:2px solid #555;display:flex;align-items:center;justify-content:center;cursor:pointer}
