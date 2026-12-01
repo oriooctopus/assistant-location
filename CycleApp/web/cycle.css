@@ -1523,6 +1523,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thsec .lab{margin:0;padding-bottom:7px;border-bottom:1px solid #2a2a2a}
 /* The heading carries the divider (rows used to draw it with their top border, so an empty section had none); the first row's own top border would double it. */
 .thb .thsec .lab + .throw{border-top:0}
+.thb .save[hidden]{display:none} /* .save's own display rule beats the hidden attribute (same guard the other note boxes carry) */
 /* Insights' slim band (bottom -4px) left the longest count ("10 of 12 discussed") ~0px above the slanted bottom edge; 14px more room keeps it >= 8px clear. */
 .phone.thb .scr:has(>.band)>main>.hd:first-child::before{bottom:-18px}
 /* ...and the taller band's low left corner then sat on the first section heading; push the list down by the same amount (phone only, wide has its own spacing). */
@@ -1552,7 +1553,6 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thact{display:flex;gap:18px;flex-wrap:wrap}
 .thb .thadd{display:flex;align-items:center;gap:12px;margin-top:10px}
 .thb .thadd .inp{flex:1;min-width:0}
-.thb .thnb{align-self:flex-start;margin-top:6px}
 @media (min-width:760px){
   body:has(.phone.thb) #app{width:min(100%,860px);margin:0 auto}
   /* The pink band is a fixed-slope wedge: at 860px wide it cuts through the progress row (label ran onto the dark page), and the

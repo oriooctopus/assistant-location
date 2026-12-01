@@ -53,6 +53,14 @@ async function labelClearance(page, text, sel = '.thpl', corners = 'bottom') {
   }, [text, sel, corners]);
 }
 
+// Notes use the app's standard note box (.ta around a textarea, Save only once there is text), not a raw textarea.
+async function noteBox(page) {
+  return page.evaluate(() => {
+    const sec = [...document.querySelectorAll('.thb .thblk.cur .thsec')].pop(), ta = sec.querySelector('.ta'), sv = sec.querySelector('[data-a^="thnote:"]');
+    return { hasTa: !!ta, taW: ta && ta.getBoundingClientRect().width, secW: sec.getBoundingClientRect().width, tag: ta && ta.querySelector('textarea') ? 'textarea' : null, saveHidden: sv ? getComputedStyle(sv).display === 'none' : null };
+  });
+}
+
 describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
   let browser;
   before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
@@ -186,6 +194,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(clr >= 8, 'phone progress label (longest count) is >= 8px above the band bottom edge, got ' + clr);
     const lg = await o.page.evaluate(() => { const lab = document.querySelector('.thb .thsec .lab'), rg = document.createRange(); rg.selectNodeContents(lab); return lab.getBoundingClientRect().bottom - parseFloat(getComputedStyle(lab).borderBottomWidth) - rg.getBoundingClientRect().bottom; });
     assert.ok(lg >= 7, 'phone section heading text (text box; ink is ~3.7px further) >= 10px ink above its divider, got ' + lg);
+    const nb = await noteBox(o.page);
+    assert.ok(nb.hasTa && nb.tag === 'textarea' && Math.abs(nb.taW - nb.secW) <= 1 && nb.saveHidden === true, 'phone: note box is a full-width .ta and Save is hidden while empty: ' + JSON.stringify(nb));
     const below = await labelClearance(o.page, '', '.thb .thsec .lab', 'top');
     assert.ok(below >= 8, 'phone first section heading is >= 8px below the band edge, got ' + below);
     await o.page.setViewportSize({ width: 1280, height: 900 });
@@ -197,6 +207,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     for (const vw of [1280, 1100]) {
       await o.page.setViewportSize({ width: vw, height: 900 });
       await o.page.waitForTimeout(100);
+    const nb = await noteBox(o.page);
+    assert.ok(nb.hasTa && nb.tag === 'textarea' && Math.abs(nb.taW - nb.secW) <= 1 && nb.saveHidden === true, vw + ': note box is a full-width .ta and Save is hidden while empty: ' + JSON.stringify(nb));
       const x = await o.page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), sec = r('.thb .thsec'), tb = r('.tabbar'), lab = document.querySelector('.thb .thsec .lab'), ls = getComputedStyle(lab);
         const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect(), card = r('.thblk.cur');
         return { secL: sec.left, secR: sec.right, titleL: r('.thb h2').left, genR: r('.thgen').right, tbL: tb.left, tbR: tb.right, cardL: card.left, cardR: card.right, notch: card.top - (h.top + parseFloat(cs.top) + parseFloat(cs.height)), labBorder: parseFloat(ls.borderBottomWidth), labGap: (() => { const rg = document.createRange(); rg.selectNodeContents(lab); return lab.getBoundingClientRect().bottom - parseFloat(ls.borderBottomWidth) - rg.getBoundingClientRect().bottom; })() }; });
@@ -217,6 +229,9 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     }
     await o.page.setViewportSize({ width: 1280, height: 900 });
     if (process.env.SHOT) { await o.page.screenshot({ path: process.env.SHOT + '-1280.png' }); await o.page.setViewportSize({ width: 390, height: 844 }); await o.page.screenshot({ path: process.env.SHOT + '-390.png' }); await o.page.setViewportSize({ width: 1280, height: 900 }); }
+    await o.page.fill('.thb .thblk.cur .thsec:last-child .ta textarea', 'x');
+    await o.page.dispatchEvent('.thb .thblk.cur .thsec:last-child .ta textarea', 'input');
+    assert.equal((await noteBox(o.page)).saveHidden, false, 'Save appears once the note has text');
     await o.page.click('[data-a="thblk:2026-11-25"]');
     await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .throw');
     await o.context.close();

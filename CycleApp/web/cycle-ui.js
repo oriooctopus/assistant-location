@@ -677,6 +677,8 @@ function noteSaveSync() {
   if (us) us.hidden = !val('upnote').trim();
   var qs = document.querySelector('[data-a="qsave"]');
   if (qs) qs.hidden = !val('qans').trim();
+  var ts = document.querySelector('[data-a^="thnote:"]');
+  if (ts) ts.hidden = !val('th_note').trim();
 }
 // Drops the recording unsent: the field is going away, the person started typing, or a Save is already underway.
 function stopRec() {
@@ -702,7 +704,7 @@ async function finishRec(submit) {
   if (text) {
     if (here) {
       ui.d[f] = C.appendSpeech(ui.d[f] || '', text); el.value = ui.d[f];
-      saveDraft(key); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote') noteSaveSync(); render();
+      saveDraft(key); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync(); render();
     } else addToDraft(key, f, text);
   }
   if (meta.id) await St.clipDone(meta.id);
@@ -3076,7 +3078,7 @@ function thBlock(b, cur) {
       '<div class="thadd"><input class="inp fill" data-d="th_add_' + s[0] + '" value="' + esc(val('th_add_' + s[0])) + '" placeholder="Add item" aria-label="Add item"><span class="txtbtn" data-a="thadd:' + b.id + '|' + s[0] + '">Add</span></div></section>';
   }).join('');
   var notes = '<section class="thsec"><p class="lab">Notes</p>' + b.notes.map(function (n) { return '<div class="row insrow"><span class="grow">' + esc(n.text) + '<small>' + insDay(n.at) + '</small></span><span class="txtbtn" data-a="thnotedel:' + b.id + '|' + n.id + '">Delete</span></div>'; }).join('') +
-    '<textarea class="inp" data-d="th_note" rows="3" placeholder="Note" aria-label="Note">' + esc(val('th_note')) + '</textarea><span class="save thnb" data-a="thnote:' + b.id + '">Add note</span></section>';
+    '' + micTa('th_note', 'nt', 'Add a note', 'thnote:' + b.id) + '<div class="save" data-a="thnote:' + b.id + '"' + (val('th_note').trim() ? '' : ' hidden') + '>Save note</div></section>';
   return '<div class="thblk' + (open ? ' open' : '') + (cur ? ' cur' : '') + '" data-brief="' + b.id + '"><div class="thsum" data-a="thblk:' + b.id + '" role="button" aria-expanded="' + open + '"><b>' + insDay(b.session.start) + ' &middot; ' + thTime(b.session.start) + '</b><small>' + done + ' of ' + raise.length + ' discussed</small></div>' +
     (open ? '<div class="thbody">' + secs + notes + '</div>' : '') + '</div>';
 }
@@ -4494,7 +4496,7 @@ app.addEventListener('input', function (e) {
   if (k === 'ins_q') insSearch(e.target.value);
   if (k === 'ins_msg') { var ig = document.querySelector('[data-a="inssend"]'); if (ig) ig.classList.toggle('dis', !(e.target.value.trim() || (!insBusy[ui.insId] && ((ui.insImgs || []).length || insQ(ui.insId).items.length)))); }
   if (k === 'dump') ['upnext', 'upquick'].forEach(function (a) { var un = document.querySelector('[data-a="' + a + '"]'); if (un) un.classList.toggle('dis', !e.target.value.trim()); });
-  if (k === 'more' || k === 'qans' || k === 'vent' || k === 'upnote') noteSaveSync();
+  if (k === 'more' || k === 'qans' || k === 'vent' || k === 'upnote' || k === 'th_note') noteSaveSync();
   var nb = k === 'chname' && document.getElementById('chnew');
   if (nb) nb.classList.toggle('dis', !e.target.value.trim());
   var pt = e.target.getAttribute('data-pt');
@@ -6431,7 +6433,7 @@ VoiceHold.init({
       insert: guard(function () { return finishRec(false); }),
       cancel: guard(function () {
         var base = ui.rec.orig, el = document.querySelector('[data-d="' + f + '"]');
-        ui.d[f] = base; if (el) el.value = base; saveDraft(draftKey()); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote') noteSaveSync();
+        ui.d[f] = base; if (el) el.value = base; saveDraft(draftKey()); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync();
         return stopRec().then(render);
       })
     };
