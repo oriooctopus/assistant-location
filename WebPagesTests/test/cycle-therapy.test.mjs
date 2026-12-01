@@ -39,6 +39,18 @@ async function bandGeo(page) {
   });
 }
 
+// Perpendicular clearance (css px) between the progress label's nearest corner and the rotated band's slanted bottom edge, for the longest count.
+async function labelClearance(page, text) {
+  return page.evaluate((t) => {
+    const l = document.querySelector('.thpl'); l.textContent = t;
+    const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect();
+    const w = parseFloat(cs.width), bh = parseFloat(cs.height), cx = h.left + parseFloat(cs.left) + w / 2, cy = h.top + parseFloat(cs.top) + bh / 2, a = 5 * Math.PI / 180;
+    const r = l.getBoundingClientRect();
+    // rotate(-5deg) about the box centre: undo it (rotate +5deg) to get box-local y, then the distance to the bottom edge is bh/2 - y.
+    return Math.min(...[[r.left, r.bottom], [r.right, r.bottom]].map(([x, y]) => bh / 2 - ((x - cx) * Math.sin(a) + (y - cy) * Math.cos(a))));
+  }, text);
+}
+
 describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
   let browser;
   before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
@@ -168,12 +180,25 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const g390 = await bandGeo(o.page);
     assert.ok(Math.abs(g390.bandL - g390.appL) <= 1 && Math.abs(g390.bandR - g390.appR) <= 1, 'phone band is full width of the screen: ' + JSON.stringify(g390));
     assert.ok(g390.g.l >= g390.bandL && g390.g.r <= g390.bandR && g390.g.r <= g390.vw, 'phone REGENERATE inside band and viewport: ' + JSON.stringify(g390));
+    const clr = await labelClearance(o.page, '10 of 12 discussed');
+    assert.ok(clr >= 8, 'phone progress label (longest count) is >= 8px above the band bottom edge, got ' + clr);
     await o.page.setViewportSize({ width: 1280, height: 900 });
     await o.page.waitForFunction(() => document.querySelector('.thb .thdate') && getComputedStyle(document.querySelector('.thb .thdate')).display === 'none');
     assert.equal(await o.page.$('.thcrumb'), null, 'no breadcrumb');
     assert.equal(await vis(o.page, '.thblk.cur .thsum'), true);
     const w = await o.page.evaluate(() => ({ app: document.querySelector('#app').getBoundingClientRect().width, main: document.querySelector('.thb main').getBoundingClientRect().width }));
     assert.ok(w.app > 800 && w.main <= 820 && w.main > 700, JSON.stringify(w));
+    for (const vw of [1280, 1100]) {
+      await o.page.setViewportSize({ width: vw, height: 900 });
+      await o.page.waitForTimeout(100);
+      const x = await o.page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), sec = r('.thb .thsec'), tb = r('.tabbar'), lab = document.querySelector('.thb .thsec .lab'), ls = getComputedStyle(lab);
+        const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect(), card = r('.thblk.cur');
+        return { secL: sec.left, secR: sec.right, titleL: r('.thb h2').left, genR: r('.thgen').right, tbL: tb.left, tbR: tb.right, cardL: card.left, cardR: card.right, notch: card.top - (h.top + parseFloat(cs.top) + parseFloat(cs.height)), labBorder: parseFloat(ls.borderBottomWidth) }; });
+      assert.ok(Math.abs(x.titleL - x.secL) <= 1 && Math.abs(x.genR - x.secR) <= 1, vw + ': title and REGENERATE share the card content edges: ' + JSON.stringify(x));
+      assert.ok(Math.abs(x.tbL - x.cardL) <= 1 && Math.abs(x.tbR - x.cardR) <= 1, vw + ': tab bar spans the card column: ' + JSON.stringify(x));
+      assert.ok(x.notch >= 8 && x.notch <= 12, vw + ': 8-12px gap between the band low point and the card: ' + JSON.stringify(x));
+      assert.ok(x.labBorder >= 1, vw + ': section heading carries its own divider (empty sections too): ' + JSON.stringify(x));
+    }
     for (const vw of [1280, 1100]) {
       await o.page.setViewportSize({ width: vw, height: 900 });
       await o.page.waitForTimeout(100);
