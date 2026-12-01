@@ -57,7 +57,7 @@ async function labelClearance(page, text, sel = '.thpl', corners = 'bottom') {
 async function noteBox(page) {
   return page.evaluate(() => {
     const sec = [...document.querySelectorAll('.thb .thblk.cur .thsec')].pop(), ta = sec.querySelector('.ta'), sv = sec.querySelector('[data-a^="thnote:"]');
-    return { hasTa: !!ta, taW: ta && ta.getBoundingClientRect().width, secW: sec.getBoundingClientRect().width, tag: ta && ta.querySelector('textarea') ? 'textarea' : null, saveHidden: sv ? getComputedStyle(sv).display === 'none' : null };
+    return { hasTa: !!ta, taW: ta && ta.getBoundingClientRect().width, secW: sec.getBoundingClientRect().width, tag: ta && ta.querySelector('textarea') ? 'textarea' : null, gap: ta ? ta.getBoundingClientRect().top - sec.querySelector('.lab').getBoundingClientRect().bottom : null, saveHidden: sv ? getComputedStyle(sv).display === 'none' : null };
   });
 }
 
@@ -195,7 +195,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const lg = await o.page.evaluate(() => { const lab = document.querySelector('.thb .thsec .lab'), rg = document.createRange(); rg.selectNodeContents(lab); return lab.getBoundingClientRect().bottom - parseFloat(getComputedStyle(lab).borderBottomWidth) - rg.getBoundingClientRect().bottom; });
     assert.ok(lg >= 7, 'phone section heading text (text box; ink is ~3.7px further) >= 10px ink above its divider, got ' + lg);
     const nb = await noteBox(o.page);
-    assert.ok(nb.hasTa && nb.tag === 'textarea' && Math.abs(nb.taW - nb.secW) <= 1 && nb.saveHidden === true, 'phone: note box is a full-width .ta and Save is hidden while empty: ' + JSON.stringify(nb));
+    assert.ok(nb.hasTa && nb.tag === 'textarea' && Math.abs(nb.taW - nb.secW) <= 1 && nb.saveHidden === true && nb.gap >= 10, 'phone: note box is a full-width .ta and Save is hidden while empty: ' + JSON.stringify(nb));
     const below = await labelClearance(o.page, '', '.thb .thsec .lab', 'top');
     assert.ok(below >= 8, 'phone first section heading is >= 8px below the band edge, got ' + below);
     await o.page.setViewportSize({ width: 1280, height: 900 });

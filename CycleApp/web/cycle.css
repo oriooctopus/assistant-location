@@ -1523,6 +1523,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thsec .lab{margin:0;padding-bottom:7px;border-bottom:1px solid #2a2a2a}
 /* The heading carries the divider (rows used to draw it with their top border, so an empty section had none); the first row's own top border would double it. */
 .thb .thsec .lab + .throw{border-top:0}
+.thb .thsec .ta{margin-top:10px} /* the heading divider is its bottom border; the note box sat 1px under it */
 .thb .thsec .save{margin-top:10px}
 .thb .save[hidden]{display:none} /* .save's own display rule beats the hidden attribute (same guard the other note boxes carry) */
 /* Insights' slim band (bottom -4px) left the longest count ("10 of 12 discussed") ~0px above the slanted bottom edge; 14px more room keeps it >= 8px clear. */
