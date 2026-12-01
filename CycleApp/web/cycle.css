@@ -1520,7 +1520,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thblk.cur .thsum{display:none}
 .thb .thbody{padding:2px 16px 16px;display:flex;flex-direction:column;gap:20px}
 .thb .thblk.cur .thbody{padding:0}
-.thb .thsec .lab{margin:0;padding-bottom:4px;border-bottom:1px solid #2a2a2a}
+.thb .thsec .lab{margin:0;padding-bottom:7px;border-bottom:1px solid #2a2a2a}
 /* The heading carries the divider (rows used to draw it with their top border, so an empty section had none); the first row's own top border would double it. */
 .thb .thsec .lab + .throw{border-top:0}
 /* Insights' slim band (bottom -4px) left the longest count ("10 of 12 discussed") ~0px above the slanted bottom edge; 14px more room keeps it >= 8px clear. */
@@ -1568,7 +1568,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   .thb .hd{padding-inline:17px}
   /* Same column as the card (main max 820 inside the 860px #app, plus main's 22px padding) instead of the whole #app. */
   .phone.thb .tabbar{margin-inline:max(0px,calc((100% - 820px)/2 + 22px))}
-  .thb .hd .thgen{align-self:flex-start;margin-top:12px}
+  .thb .hd .thgen{align-self:flex-start;margin-top:4px}
   .thb main{width:100%;max-width:820px;margin-inline:auto;box-sizing:border-box}
   .thb .thblk.cur{border:1px solid #2a2a2a;background:#141414}
   .thb .thblk.cur .thsum{display:flex}

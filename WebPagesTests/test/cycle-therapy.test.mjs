@@ -184,6 +184,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(g390.g.l >= g390.bandL && g390.g.r <= g390.bandR && g390.g.r <= g390.vw, 'phone REGENERATE inside band and viewport: ' + JSON.stringify(g390));
     const clr = await labelClearance(o.page, '10 of 12 discussed');
     assert.ok(clr >= 8, 'phone progress label (longest count) is >= 8px above the band bottom edge, got ' + clr);
+    const lg = await o.page.evaluate(() => { const lab = document.querySelector('.thb .thsec .lab'), rg = document.createRange(); rg.selectNodeContents(lab); return lab.getBoundingClientRect().bottom - parseFloat(getComputedStyle(lab).borderBottomWidth) - rg.getBoundingClientRect().bottom; });
+    assert.ok(lg >= 7, 'phone section heading text (text box; ink is ~3.7px further) >= 10px ink above its divider, got ' + lg);
     const below = await labelClearance(o.page, '', '.thb .thsec .lab', 'top');
     assert.ok(below >= 8, 'phone first section heading is >= 8px below the band edge, got ' + below);
     await o.page.setViewportSize({ width: 1280, height: 900 });
@@ -197,10 +199,11 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       await o.page.waitForTimeout(100);
       const x = await o.page.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), sec = r('.thb .thsec'), tb = r('.tabbar'), lab = document.querySelector('.thb .thsec .lab'), ls = getComputedStyle(lab);
         const hd = document.querySelector('.thb main > .hd'), cs = getComputedStyle(hd, '::before'), h = hd.getBoundingClientRect(), card = r('.thblk.cur');
-        return { secL: sec.left, secR: sec.right, titleL: r('.thb h2').left, genR: r('.thgen').right, tbL: tb.left, tbR: tb.right, cardL: card.left, cardR: card.right, notch: card.top - (h.top + parseFloat(cs.top) + parseFloat(cs.height)), labBorder: parseFloat(ls.borderBottomWidth) }; });
+        return { secL: sec.left, secR: sec.right, titleL: r('.thb h2').left, genR: r('.thgen').right, tbL: tb.left, tbR: tb.right, cardL: card.left, cardR: card.right, notch: card.top - (h.top + parseFloat(cs.top) + parseFloat(cs.height)), labBorder: parseFloat(ls.borderBottomWidth), labGap: (() => { const rg = document.createRange(); rg.selectNodeContents(lab); return lab.getBoundingClientRect().bottom - parseFloat(ls.borderBottomWidth) - rg.getBoundingClientRect().bottom; })() }; });
       assert.ok(Math.abs(x.titleL - x.secL) <= 1 && Math.abs(x.genR - x.secR) <= 1, vw + ': title and REGENERATE share the card content edges: ' + JSON.stringify(x));
       assert.ok(Math.abs(x.tbL - x.cardL) <= 1 && Math.abs(x.tbR - x.cardR) <= 1, vw + ': tab bar spans the card column: ' + JSON.stringify(x));
       assert.ok(x.notch >= 8 && x.notch <= 12, vw + ': 8-12px gap between the band low point and the card: ' + JSON.stringify(x));
+      assert.ok(x.labGap >= 7, vw + ': section heading text box (ink ~3.7px further) >= 10px ink above its divider, got ' + x.labGap);
       assert.ok(x.labBorder >= 1, vw + ': section heading carries its own divider (empty sections too): ' + JSON.stringify(x));
     }
     for (const vw of [1280, 1100]) {
@@ -209,7 +212,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       const g = await bandGeo(o.page);
       assert.ok(Math.abs(g.bandL - g.colL) <= 1 && Math.abs(g.bandR - g.colR) <= 1, vw + ': band edges match the content column: ' + JSON.stringify(g));
       const rise = Math.min(68, (vw - 44) * 0.0875); // the wedge's right edge ends this far above the box bottom
-      assert.ok(g.g.b <= g.hdTop + g.hdH - rise && g.hdTop + g.hdH <= g.colT + 1, vw + ': REGENERATE above the wedge bottom and band not over the card: ' + JSON.stringify(g));
+      assert.ok(g.g.b + 8 <= g.hdTop + g.hdH - rise && g.hdTop + g.hdH <= g.colT + 1, vw + ': REGENERATE >= 8px above the wedge low right end and band not over the card: ' + JSON.stringify(g));
       assert.ok(g.g.l >= g.bandL && g.g.r <= g.bandR && g.g.r <= g.vw, vw + ': REGENERATE inside band and viewport: ' + JSON.stringify(g));
     }
     await o.page.setViewportSize({ width: 1280, height: 900 });
