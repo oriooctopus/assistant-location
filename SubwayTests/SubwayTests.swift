@@ -375,6 +375,21 @@ final class SubwayWidgetRenderTests: XCTestCase {
         }
     }
 
+    /// Real GET /subway/nearby?all=1 at Delancey St-Essex St (2026-12-05): both directions of the F, J and M interleave,
+    /// so each screen row carries which way it runs. Widget-era states without `toward` still decode.
+    func testDirectionDecodesIsOptionalAndRenders() throws {
+        let s = try JSONDecoder().decode(SubwayState.self, from: fixture("nearby_direction.json"))
+        XCTAssertEqual(s.station, "Delancey St-Essex St")
+        XCTAssertEqual(Set(s.rows.filter { $0.line == "F" }.compactMap(\.toward)), ["Uptown", "Downtown"])
+        XCTAssertEqual(Set(s.rows.filter { $0.line == "M" }.compactMap(\.toward)), ["Brooklyn"])
+        XCTAssertTrue(s.rows.allSatisfy { $0.toward != nil })
+        XCTAssertTrue(try JSONDecoder().decode(SubwayState.self, from: fixture("nearby_start.json")).rows.allSatisfy { $0.toward == nil })
+        for dark in [false, true] {
+            try render(SubwayScreenContent(state: s, now: s.ts).padding(16),
+                       size: CGSize(width: 390, height: 2200), radius: 0, dark: dark, name: "screen_direction_\(dark ? "dark" : "light")")
+        }
+    }
+
     func testDestinationDecodesIsOptionalAndNamesTheHeader() throws {
         var s = try JSONDecoder().decode(SubwayState.self, from: fixture("nearby_all.json"))
         XCTAssertNil(s.destination)

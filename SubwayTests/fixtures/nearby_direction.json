@@ -1,0 +1,690 @@
+{
+    "station": "Delancey St-Essex St",
+    "walkMin": 0,
+    "walkSec": 29,
+    "rows": [
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 2,
+            "verdict": "1 min spare",
+            "sched": false,
+            "arrive": 1796506615
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 3,
+            "verdict": "2 min spare",
+            "sched": false,
+            "arrive": 1796506680
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 3,
+            "verdict": "3 min spare",
+            "sched": false,
+            "arrive": 1796506686
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 6,
+            "verdict": "6 min spare",
+            "sched": false,
+            "arrive": 1796506887
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 7,
+            "verdict": "6 min spare",
+            "sched": false,
+            "arrive": 1796506906
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 11,
+            "verdict": "10 min spare",
+            "sched": false,
+            "arrive": 1796507160
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 11,
+            "verdict": "11 min spare",
+            "sched": false,
+            "arrive": 1796507171
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 12,
+            "verdict": "11 min spare",
+            "sched": false,
+            "arrive": 1796507197
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 13,
+            "verdict": "12 min spare",
+            "sched": false,
+            "arrive": 1796507275
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 16,
+            "verdict": "15 min spare",
+            "sched": false,
+            "arrive": 1796507460
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 16,
+            "verdict": "16 min spare",
+            "sched": false,
+            "arrive": 1796507471
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 19,
+            "verdict": "18 min spare",
+            "sched": false,
+            "arrive": 1796507640
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 21,
+            "verdict": "21 min spare",
+            "sched": false,
+            "arrive": 1796507785
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 24,
+            "verdict": "23 min spare",
+            "sched": false,
+            "arrive": 1796507940
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 24,
+            "verdict": "24 min spare",
+            "sched": false,
+            "arrive": 1796507965
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 25,
+            "verdict": "24 min spare",
+            "sched": false,
+            "arrive": 1796507997
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 27,
+            "verdict": "26 min spare",
+            "sched": false,
+            "arrive": 1796508120
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 29,
+            "verdict": "28 min spare",
+            "sched": false,
+            "arrive": 1796508240
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 32,
+            "verdict": "31 min spare",
+            "sched": false,
+            "arrive": 1796508420
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 33,
+            "verdict": "32 min spare",
+            "sched": false,
+            "arrive": 1796508457
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 35,
+            "verdict": "34 min spare",
+            "sched": false,
+            "arrive": 1796508600
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 39,
+            "verdict": "39 min spare",
+            "sched": false,
+            "arrive": 1796508871
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 40,
+            "verdict": "39 min spare",
+            "sched": false,
+            "arrive": 1796508900
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 41,
+            "verdict": "40 min spare",
+            "sched": false,
+            "arrive": 1796508960
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 41,
+            "verdict": "41 min spare",
+            "sched": false,
+            "arrive": 1796508988
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 43,
+            "verdict": "42 min spare",
+            "sched": false,
+            "arrive": 1796509080
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 48,
+            "verdict": "47 min spare",
+            "sched": false,
+            "arrive": 1796509380
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 49,
+            "verdict": "49 min spare",
+            "sched": false,
+            "arrive": 1796509470
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 51,
+            "verdict": "50 min spare",
+            "sched": false,
+            "arrive": 1796509560
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 51,
+            "verdict": "51 min spare",
+            "sched": false,
+            "arrive": 1796509585
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 56,
+            "verdict": "55 min spare",
+            "sched": false,
+            "arrive": 1796509860
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 57,
+            "verdict": "57 min spare",
+            "sched": false,
+            "arrive": 1796509950
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 58,
+            "verdict": "57 min spare",
+            "sched": false,
+            "arrive": 1796509980
+        },
+        {
+            "line": "M",
+            "dest": "Middle Village-Metropolitan Av",
+            "toward": "Brooklyn",
+            "mins": 59,
+            "verdict": "58 min spare",
+            "sched": false,
+            "arrive": 1796510040
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 60,
+            "verdict": "60 min spare",
+            "sched": false,
+            "arrive": 1796510130
+        },
+        {
+            "line": "J",
+            "dest": "Jamaica Center-Parsons/Archer",
+            "toward": "Brooklyn",
+            "mins": 64,
+            "verdict": "63 min spare",
+            "sched": false,
+            "arrive": 1796510340
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 65,
+            "verdict": "65 min spare",
+            "sched": false,
+            "arrive": 1796510430
+        },
+        {
+            "line": "F",
+            "dest": "Jamaica-179 St",
+            "toward": "Uptown",
+            "mins": 68,
+            "verdict": "67 min spare",
+            "sched": false,
+            "arrive": 1796510580
+        },
+        {
+            "line": "F",
+            "dest": "Euclid Av",
+            "toward": "Downtown",
+            "mins": 71,
+            "verdict": "71 min spare",
+            "sched": false,
+            "arrive": 1796510790
+        },
+        {
+            "line": "J",
+            "dest": "Broad St",
+            "toward": "Downtown",
+            "mins": 73,
+            "verdict": "73 min spare",
+            "sched": false,
+            "arrive": 1796510910
+        }
+    ],
+    "alerts": [],
+    "lines": [
+        {
+            "line": "F",
+            "hidden": false
+        },
+        {
+            "line": "J",
+            "hidden": false
+        },
+        {
+            "line": "M",
+            "hidden": false
+        }
+    ],
+    "ts": 1796506477,
+    "nearby": [
+        {
+            "station": "Grand St",
+            "walkMin": 7,
+            "walkSec": 444,
+            "rows": [
+                {
+                    "line": "D",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Brooklyn",
+                    "mins": 2,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506645
+                },
+                {
+                    "line": "D",
+                    "dest": "Norwood-205 St",
+                    "toward": "Uptown",
+                    "mins": 6,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506842
+                },
+                {
+                    "line": "D",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Brooklyn",
+                    "mins": 18,
+                    "verdict": "10 min spare",
+                    "sched": false,
+                    "arrive": 1796507571
+                },
+                {
+                    "line": "D",
+                    "dest": "Norwood-205 St",
+                    "toward": "Uptown",
+                    "mins": 23,
+                    "verdict": "16 min spare",
+                    "sched": false,
+                    "arrive": 1796507905
+                },
+                {
+                    "line": "D",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Brooklyn",
+                    "mins": 27,
+                    "verdict": "19 min spare",
+                    "sched": false,
+                    "arrive": 1796508115
+                },
+                {
+                    "line": "D",
+                    "dest": "Norwood-205 St",
+                    "toward": "Uptown",
+                    "mins": 31,
+                    "verdict": "24 min spare",
+                    "sched": false,
+                    "arrive": 1796508385
+                }
+            ]
+        },
+        {
+            "station": "Spring St",
+            "walkMin": 14,
+            "walkSec": 813,
+            "rows": [
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 6,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506850
+                },
+                {
+                    "line": "6",
+                    "dest": "Pelham Bay Park",
+                    "toward": "Uptown",
+                    "mins": 6,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506890
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 9,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796507039
+                },
+                {
+                    "line": "6",
+                    "dest": "Pelham Bay Park",
+                    "toward": "Uptown",
+                    "mins": 14,
+                    "verdict": "1 min spare",
+                    "sched": true,
+                    "arrive": 1796507370
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 18,
+                    "verdict": "5 min spare",
+                    "sched": false,
+                    "arrive": 1796507593
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 20,
+                    "verdict": "6 min spare",
+                    "sched": false,
+                    "arrive": 1796507708
+                }
+            ]
+        },
+        {
+            "station": "Broadway-Lafayette St/Bleecker St",
+            "walkMin": 15,
+            "walkSec": 906,
+            "rows": [
+                {
+                    "line": "D",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Downtown",
+                    "mins": 0,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506525
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 5,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506790
+                },
+                {
+                    "line": "6",
+                    "dest": "Pelham Bay Park",
+                    "toward": "Uptown",
+                    "mins": 7,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506950
+                },
+                {
+                    "line": "D",
+                    "dest": "Norwood-205 St",
+                    "toward": "Uptown",
+                    "mins": 8,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506962
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 8,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506979
+                },
+                {
+                    "line": "6",
+                    "dest": "Pelham Bay Park",
+                    "toward": "Uptown",
+                    "mins": 15,
+                    "verdict": "run",
+                    "sched": true,
+                    "arrive": 1796507430
+                }
+            ]
+        },
+        {
+            "station": "Canal St",
+            "walkMin": 16,
+            "walkSec": 984,
+            "rows": [
+                {
+                    "line": "N",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Brooklyn",
+                    "mins": 0,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506525
+                },
+                {
+                    "line": "Q",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Brooklyn",
+                    "mins": 0,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506525
+                },
+                {
+                    "line": "R",
+                    "dest": "Bay Ridge-95 St",
+                    "toward": "Downtown",
+                    "mins": 4,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506735
+                },
+                {
+                    "line": "Q",
+                    "dest": "96 St",
+                    "toward": "Uptown",
+                    "mins": 5,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506788
+                },
+                {
+                    "line": "6",
+                    "dest": "Pelham Bay Park",
+                    "toward": "Uptown",
+                    "mins": 5,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506800
+                },
+                {
+                    "line": "6",
+                    "dest": "Brooklyn Bridge-City Hall",
+                    "toward": "Downtown",
+                    "mins": 7,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506940
+                }
+            ]
+        },
+        {
+            "station": "Prince St",
+            "walkMin": 17,
+            "walkSec": 990,
+            "rows": [
+                {
+                    "line": "R",
+                    "dest": "Forest Hills-71 Av",
+                    "toward": "Uptown",
+                    "mins": 0,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506525
+                },
+                {
+                    "line": "R",
+                    "dest": "Bay Ridge-95 St",
+                    "toward": "Downtown",
+                    "mins": 2,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506645
+                },
+                {
+                    "line": "N",
+                    "dest": "Coney Island-Stillwell Av",
+                    "toward": "Downtown",
+                    "mins": 7,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796506915
+                },
+                {
+                    "line": "R",
+                    "dest": "Forest Hills-71 Av",
+                    "toward": "Uptown",
+                    "mins": 10,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796507125
+                },
+                {
+                    "line": "R",
+                    "dest": "Bay Ridge-95 St",
+                    "toward": "Downtown",
+                    "mins": 12,
+                    "verdict": "miss",
+                    "sched": false,
+                    "arrive": 1796507246
+                },
+                {
+                    "line": "N",
+                    "dest": "Astoria-Ditmars Blvd",
+                    "toward": "Uptown",
+                    "mins": 15,
+                    "verdict": "run",
+                    "sched": false,
+                    "arrive": 1796507436
+                }
+            ]
+        }
+    ]
+}

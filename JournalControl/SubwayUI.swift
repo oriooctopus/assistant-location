@@ -167,6 +167,13 @@ struct TrainRow: View {
                         Glyph(name: "figure.walk", size: density.subFont).foregroundStyle(palette.mut)
                         Text(row.leaveLabel(walkSec: walkSec, now: now)).fontWeight(.semibold).foregroundStyle(palette.color(u))
                     }
+                    // Which way the train runs: a terminal name alone ("Broad St", "Jamaica Center") does not say it
+                    // when both directions of a line interleave on the screen (2026-12-05).
+                    if let toward = row.toward {
+                        Text(toward).fontWeight(.semibold).foregroundStyle(palette.fg)
+                            .padding(.horizontal, 7).padding(.vertical, 1)
+                            .background(palette.chip, in: Capsule())
+                    }
                 }
                 .font(.system(size: density.subFont)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             }

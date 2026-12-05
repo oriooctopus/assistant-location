@@ -26,6 +26,9 @@ struct SubwayState: Codable, Hashable {
         var verdict: String   // "N min spare" | "run" | "miss", vs the walk to the station
         var sched: Bool       // no vehicle position yet: schedule guess, shown as "~N"
         var arrive: Double    // epoch seconds the train reaches the station; the UI derives minutes and leave-by from it
+        /// The platform's MTA direction sign ("Uptown", "Brooklyn", "Manhattan"...). Subway screen states only: the
+        /// server leaves it out of widget/Live Activity states (APNs 4096-byte cap), and older servers never send it.
+        var toward: String? = nil
     }
     var station: String
     var walkMin: Int
