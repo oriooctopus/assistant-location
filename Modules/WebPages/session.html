@@ -1645,6 +1645,20 @@
   function sendHeldVoiceNote(l) {
     startSessionWith(l.snap.project, l.text, [], false, [], l.snap.autoSkill, l.voiceId, l.localId, undefined, false);
   }
+  // A held note nobody touches sends itself once it is this old, so a late
+  // transcript Oliver never got back to still reaches the box instead of
+  // sitting in Voice notes for days (it did: 4-day-old rows, 2026-12-05).
+  // Measured from `at` (the stop, or the moment it was held when the stop
+  // happened in an earlier page life). 30 min is Oliver's number.
+  var HELD_AUTOSEND_MS = 30 * 60 * 1000;
+  /** Sends every held note past HELD_AUTOSEND_MS through the same path as its Send button. Runs at load, on foreground and on a 1-minute tick, since the page only lives while the app is open. */
+  function autoSendStaleHeldNotes() {
+    var all = readVoiceLaunches();
+    Object.keys(all).forEach(function (k) {
+      var l = all[k];
+      if (l.status === 'held' && Date.now() - l.at >= HELD_AUTOSEND_MS) sendHeldVoiceNote(l);
+    });
+  }
   /** The draft is saved (durable) before the clip is acked. */
   function editHeldVoiceNote(l) {
     appendToPrompt(l.text);
@@ -4459,6 +4473,9 @@
   }
   flushQueues();
   pollVoice();
+  autoSendStaleHeldNotes();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) autoSendStaleHeldNotes(); });
+  setInterval(autoSendStaleHeldNotes, 60 * 1000);
 })();
 </script>
 </body>

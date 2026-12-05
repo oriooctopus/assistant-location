@@ -5190,6 +5190,32 @@ test('HELD: Discard acks the clip, removes the row and leaves the prompt alone',
   await context.close();
 });
 
+test('HELD: a held note older than 30 min sends itself on load; a younger one stays held', async () => {
+  const starts = [];
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig({
+    voicePending: { ready: [], failed: [], pending: [], waiting: 0 },
+  })));
+  await context.addInitScript((key) => {
+    const snap = { project: '', prefix: '', attachmentIds: [], pendingIds: [], autoSkill: true, portuguese: false, notify: false };
+    const note = (id, text, ageMin) => ({ localId: 'held-' + id, voiceId: id, snap, status: 'held', text, error: null, at: Date.now() - ageMin * 60000 });
+    window.localStorage.setItem(key, JSON.stringify({ 'held-stale': note('stale', 'stale held note', 31), 'held-fresh': note('fresh', 'fresh held note', 5) }));
+  }, 'gl-session-voice-launches-v1');
+  await routeProjects(context);
+  await routeRecent(context);
+  await context.route(`${API_BASE}/sessions/start`, (route) => { starts.push(JSON.parse(route.request().postData())); return OK_START(route); });
+  const page = await newSessionPage(context);
+  await waitFor(() => starts.length === 1, 'the stale note auto-start');
+  assert.equal(starts[0].prompt, 'stale held note');
+  assert.equal(starts[0].autoSkill, true);
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
+  assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'stale' }]);
+  await page.waitForTimeout(300);
+  assert.equal(starts.length, 1, 'the 5-min-old note must not send');
+  assert.equal(await page.locator('#session-recent-list .gl-row', { hasText: 'fresh held note' }).count(), 1);
+  await context.close();
+});
+
 // A loose dictation queued in THIS page life still appends + acks while fresh (< LATE_VOICE_MS); the same flow 2+ minutes later is held instead.
 for (const late of [false, true]) {
   test(`HELD: a queued Insert-target dictation's transcript ${late ? 'arriving > 2 min after the stop becomes a held Voice notes row' : 'arriving within 2 min is appended to the prompt and acked'}`, async () => {
