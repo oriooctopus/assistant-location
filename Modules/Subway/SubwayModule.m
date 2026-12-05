@@ -1,5 +1,6 @@
 #import "SubwayModule.h"
 
+#import "GLManager.h"
 #import "GLModuleRegistry.h"
 #import "Overland-Swift.h" // GLSubwayScreen (JournalControl/SubwayScreenView.swift)
 
@@ -23,6 +24,16 @@
 }
 
 #pragma mark - GLModule optional hooks
+
+// Keeps the Subway screen's data current before it is opened: on every app activation, and on each point the
+// location tracker records (it runs in the background), throttled inside +prefetch: to one fetch per 2 min.
++ (void)moduleDidFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) { [GLSubwayScreen prefetch:nil]; }];
+    [nc addObserverForName:GLNewDataNotification object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) { [GLSubwayScreen prefetch:[GLManager sharedManager].lastLocation]; }];
+}
 
 // The home-screen widget and the Live Activity both open overland://subway (widgetURL in JournalControl/SubwayWidget.swift).
 + (BOOL)moduleHandleURL:(NSURL *)url {

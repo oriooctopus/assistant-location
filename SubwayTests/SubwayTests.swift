@@ -463,3 +463,15 @@ final class SubwayWidgetRenderTests: XCTestCase {
         try render(widget(.systemSmall, state: shifted, at: s.ts), size: CGSize(width: 170, height: 170), radius: 22, dark: false, name: "real_small_light")
     }
 }
+
+final class SubwayPrefetchTests: XCTestCase {
+    /// The prefetch fires at most once per 2 min, and the screen opens without a fetch on data under 60 s old.
+    func testPrefetchThrottle() {
+        let every = SubwayScreenModel.prefetchEverySec, onOpen = SubwayScreenModel.freshOnOpenSec
+        XCTAssertEqual(every, 120)
+        XCTAssertFalse(SubwayScreenModel.isOlder(fetchedAt: 1000, than: every, now: 1119))
+        XCTAssertTrue(SubwayScreenModel.isOlder(fetchedAt: 1000, than: every, now: 1120))
+        XCTAssertFalse(SubwayScreenModel.isOlder(fetchedAt: 1000, than: onOpen, now: 1059))
+        XCTAssertTrue(SubwayScreenModel.isOlder(fetchedAt: 0, than: onOpen, now: 1000))
+    }
+}

@@ -187,6 +187,10 @@ struct DestinationChoice: Identifiable, Hashable {
 /// has landed, so the spinner means "not confirmed yet" and the screen never shows an unconfirmed state as done.
 @MainActor
 final class SubwayScreenModel: ObservableObject {
+    /// One app-wide model: the prefetch (app activation, tracker location points) fills the same state and cache the
+    /// screen shows, so opening Subway finds it current instead of fetching.
+    static let shared = SubwayScreenModel()
+
     @Published var state: SubwayState?
     @Published var pending: Set<String> = []
     @Published var offlineSince: Double?
@@ -205,8 +209,12 @@ final class SubwayScreenModel: ObservableObject {
     private var lastLocation: CLLocation?
     private var searchTask: Task<Void, Never>?
 
+    static let prefetchEverySec: Double = 120
+    /// Opening the screen on data younger than this shows it without a fetch (the 30 s tick takes over).
+    static let freshOnOpenSec: Double = 60
     private static let cacheKey = "subway.lastState"
     private var fetchedAt: Double = 0
+    private var attemptedAt: Double = 0
 
     init() {
         syncLiveActivityFlag()
@@ -227,6 +235,18 @@ final class SubwayScreenModel: ObservableObject {
     func refreshIfIdle() async {
         guard !loading else { return }
         await refresh()
+    }
+
+    /// Prefetch and screen-open path: fetches only when the data is older than `maxAge` seconds.
+    /// The prefetch passes `sinceAttempt`, so a failing fetch (no signal underground) is not retried on every point.
+    func refreshIfOlder(than maxAge: Double, at loc: CLLocation? = nil, sinceAttempt: Bool = false) async {
+        let since = sinceAttempt ? max(fetchedAt, attemptedAt) : fetchedAt
+        guard !loading, Self.isOlder(fetchedAt: since, than: maxAge, now: Date().timeIntervalSince1970) else { return }
+        await Task { await self.load(at: loc) }.value
+    }
+
+    nonisolated static func isOlder(fetchedAt: Double, than maxAge: Double, now: Double) -> Bool {
+        now - fetchedAt >= maxAge
     }
 
     private func syncLiveActivityFlag() {
@@ -255,13 +275,16 @@ final class SubwayScreenModel: ObservableObject {
         await Task { await self.load() }.value
     }
 
-    private func load() async {
+    /// `given` is a tracker point (background prefetch): used as is, and the Live Activity reconcile is left to the screen.
+    private func load(at given: CLLocation? = nil) async {
         loading = true
+        attemptedAt = Date().timeIntervalSince1970
         defer { loading = false; syncLiveActivityFlag() }
         do {
-            let loc = try await OneShotLocation.current()
+            let loc: CLLocation
+            if let given { loc = given } else { loc = try await OneShotLocation.current() }
             lastLocation = loc
-            if #available(iOS 17.0, *) { await SubwayActivity.reconcile(loc) }
+            if given == nil, #available(iOS 17.0, *) { await SubwayActivity.reconcile(loc) }
             let fresh = try await SubwayAPI.nearby(loc, all: true)
             state = fresh
             fetchedAt = Date().timeIntervalSince1970
@@ -291,7 +314,7 @@ final class SubwayScreenModel: ObservableObject {
 }
 
 struct SubwayScreenView: View {
-    @StateObject private var model = SubwayScreenModel()
+    @ObservedObject private var model = SubwayScreenModel.shared
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -322,11 +345,11 @@ struct SubwayScreenView: View {
         .background(palette.bg.ignoresSafeArea())
         .refreshable { await model.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-            Task { await model.refreshIfIdle() }
+            Task { await model.refreshIfOlder(than: SubwayScreenModel.freshOnOpenSec) }
         }
         // SwiftUI cancels this on disappear, which ends the 30 s loop.
         .task {
-            await model.refreshIfIdle()
+            await model.refreshIfOlder(than: SubwayScreenModel.freshOnOpenSec)
             await model.syncCalendar()
             while true {
                 do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { break }
@@ -338,6 +361,13 @@ struct SubwayScreenView: View {
 
 /// ObjC entry point for Modules/Subway/SubwayModule.m (Swift only reaches Objective-C through an @objc class).
 @objc public final class GLSubwayScreen: NSObject {
+    /// App activation and each tracker point (Modules/Subway/SubwayModule.m). Throttled to one fetch per
+    /// `prefetchEverySec`, so the screen opens on data at most that old without the app polling hard.
+    @MainActor @objc public static func prefetch(_ location: CLLocation?) {
+        Task { await SubwayScreenModel.shared.refreshIfOlder(than: SubwayScreenModel.prefetchEverySec, at: location,
+                                                            sinceAttempt: true) }
+    }
+
     @objc public static func makeViewController() -> UIViewController {
         let host = UIHostingController(rootView: SubwayScreenView())
         host.title = "Subway"
