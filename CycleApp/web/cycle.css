@@ -792,6 +792,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .p2 .vt.cov .vc > span{font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#ffb86b;text-shadow:0 0 8px #ff4a2a}
 .p2 .vform .vsv[hidden]{display:none} /* .save's display:flex beats [hidden]; the main>.save guard misses this nesting */
 .p2 .vform .vl{margin-top:14px}
+.p2.fd .vform{padding-bottom:20px;border-bottom:2px solid #2a2a2a} /* closes Add more like the When row does in Note mode, so Save and the fight Delete do not stack bare */
 .p2 .vform textarea{min-height:72px}
 .p2 .vform .seg + .ta,.p2 .vform .seg + .vsv{margin-top:12px}
 .p2 .vform .ta{margin-top:12px}
