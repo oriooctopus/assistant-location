@@ -4,6 +4,7 @@
 // the pending-chip bookkeeping. Compiled into the Superapp (iOS 15 target), so nothing here may need iOS 16+.
 
 import ActivityKit
+import BackgroundTasks
 import CoreLocation
 import EventKit
 import MapKit
@@ -245,6 +246,20 @@ final class SubwayScreenModel: ObservableObject {
         await Task { await self.load(at: loc) }.value
     }
 
+    /// The phone's last fix when it is recent and street-level, so a refresh is one server round trip; otherwise a
+    /// fresh fix, which can take several seconds.
+    static func quickLocation(now: Date = Date()) async throws -> CLLocation {
+        if let last = CLLocationManager().location, isUsableCachedFix(age: now.timeIntervalSince(last.timestamp),
+                                                                        accuracy: last.horizontalAccuracy) {
+            return last
+        }
+        return try await OneShotLocation.current()
+    }
+
+    nonisolated static func isUsableCachedFix(age: Double, accuracy: Double) -> Bool {
+        age < 300 && accuracy >= 0 && accuracy <= 200
+    }
+
     nonisolated static func isOlder(fetchedAt: Double, than maxAge: Double, now: Double) -> Bool {
         now - fetchedAt >= maxAge
     }
@@ -282,7 +297,7 @@ final class SubwayScreenModel: ObservableObject {
         defer { loading = false; syncLiveActivityFlag() }
         do {
             let loc: CLLocation
-            if let given { loc = given } else { loc = try await OneShotLocation.current() }
+            if let given { loc = given } else { loc = try await Self.quickLocation() }
             lastLocation = loc
             if given == nil, #available(iOS 17.0, *) { await SubwayActivity.reconcile(loc) }
             let fresh = try await SubwayAPI.nearby(loc, all: true)
@@ -366,6 +381,26 @@ struct SubwayScreenView: View {
     @MainActor @objc public static func prefetch(_ location: CLLocation?) {
         Task { await SubwayScreenModel.shared.refreshIfOlder(than: SubwayScreenModel.prefetchEverySec, at: location,
                                                             sinceAttempt: true) }
+    }
+
+    static let refreshTaskId = "com.oliverullman.assistantlocation.subway-refresh"
+
+    /// iOS background app refresh: covers the stretches with no tracker points (sitting still), when iOS allows a run.
+    @objc public static func registerBackgroundRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshTaskId, using: nil) { task in
+            scheduleBackgroundRefresh()
+            let work = Task { @MainActor in
+                await SubwayScreenModel.shared.refreshIfOlder(than: SubwayScreenModel.prefetchEverySec, sinceAttempt: true)
+                task.setTaskCompleted(success: SubwayScreenModel.shared.error == nil)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    @objc public static func scheduleBackgroundRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTaskId)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: SubwayScreenModel.prefetchEverySec)
+        do { try BGTaskScheduler.shared.submit(request) } catch { NSLog("subway: scheduling background refresh failed: %@", "\(error)") }
     }
 
     @objc public static func makeViewController() -> UIViewController {

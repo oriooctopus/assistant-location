@@ -475,3 +475,22 @@ final class SubwayPrefetchTests: XCTestCase {
         XCTAssertTrue(SubwayScreenModel.isOlder(fetchedAt: 0, than: onOpen, now: 1000))
     }
 }
+
+final class SubwayBackgroundRefreshTests: XCTestCase {
+    /// iOS refuses to register a BGTask whose identifier the app's Info.plist does not list (it crashes at launch).
+    func testRefreshTaskIdIsPermittedInAppInfoPlist() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App/Info.plist")
+        let plist = try XCTUnwrap(NSDictionary(contentsOf: url))
+        let ids = try XCTUnwrap(plist["BGTaskSchedulerPermittedIdentifiers"] as? [String])
+        XCTAssertTrue(ids.contains(GLSubwayScreen.refreshTaskId), "\(ids)")
+        XCTAssertTrue((plist["UIBackgroundModes"] as? [String] ?? []).contains("fetch"))
+    }
+
+    func testCachedFixUsedOnlyWhenRecentAndPrecise() {
+        XCTAssertTrue(SubwayScreenModel.isUsableCachedFix(age: 60, accuracy: 30))
+        XCTAssertFalse(SubwayScreenModel.isUsableCachedFix(age: 301, accuracy: 30))
+        XCTAssertFalse(SubwayScreenModel.isUsableCachedFix(age: 60, accuracy: 2000))
+        XCTAssertFalse(SubwayScreenModel.isUsableCachedFix(age: 60, accuracy: -1))
+    }
+}

@@ -26,13 +26,17 @@
 #pragma mark - GLModule optional hooks
 
 // Keeps the Subway screen's data current before it is opened: on every app activation, and on each point the
-// location tracker records (it runs in the background), throttled inside +prefetch: to one fetch per 2 min.
+// location tracker records (it runs in the background), throttled inside +prefetch: to one fetch per 2 min. Sitting
+// still yields no tracker points, so an iOS background app refresh covers those stretches when iOS grants one.
 + (void)moduleDidFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    [GLSubwayScreen registerBackgroundRefresh];
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
                 usingBlock:^(NSNotification *note) { [GLSubwayScreen prefetch:nil]; }];
     [nc addObserverForName:GLNewDataNotification object:nil queue:NSOperationQueue.mainQueue
                 usingBlock:^(NSNotification *note) { [GLSubwayScreen prefetch:[GLManager sharedManager].lastLocation]; }];
+    [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) { [GLSubwayScreen scheduleBackgroundRefresh]; }];
 }
 
 // The home-screen widget and the Live Activity both open overland://subway (widgetURL in JournalControl/SubwayWidget.swift).
