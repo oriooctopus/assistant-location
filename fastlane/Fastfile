@@ -28,6 +28,11 @@ LISTS_ADHOC_PROFILE_NAME = "Lists AdHoc"
 LISTS_WIDGET_ID = "#{LISTS_ID}.widget"
 LISTS_WIDGET_ADHOC_PROFILE_NAME = "Lists Widget AdHoc"
 LISTS_ADHOC_OUTPUT_DIR = "build/adhoc-lists"
+TASKS_CLONE_ID = "com.oliverullman.tasksclone"
+TASKS_CLONE_ADHOC_PROFILE_NAME = "TasksClone AdHoc"
+TASKS_CLONE_WIDGET_ID = "#{TASKS_CLONE_ID}.widget"
+TASKS_CLONE_WIDGET_ADHOC_PROFILE_NAME = "TasksClone Widget AdHoc"
+TASKS_CLONE_ADHOC_OUTPUT_DIR = "build/adhoc-tasks-clone"
 MARKETPLACE_ID = "com.oliverullman.marketplace"
 MARKETPLACE_ADHOC_PROFILE_NAME = "Marketplace AdHoc"
 MARKETPLACE_ADHOC_OUTPUT_DIR = "build/adhoc-marketplace"
@@ -449,6 +454,82 @@ platform :ios do
     )
 
     UI.success("Lists ad hoc ipa: #{lane_context[SharedValues::IPA_OUTPUT_PATH]}")
+  end
+
+  desc "Build the standalone Tasks app (with its widget) as an ad-hoc signed ipa"
+  lane :tasks_clone_adhoc do
+    api_key = asc_api_key
+
+    Spaceship::ConnectAPI.auth(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key: ENV["ASC_KEY_P8"],
+    )
+    # Register the two bundle ids if missing. No capabilities: the app and widget share a keychain
+    # access group (keychain-access-groups), which the ad-hoc profiles allow via J66WVM2DTX.*.
+    [[TASKS_CLONE_ID, "Tasks"], [TASKS_CLONE_WIDGET_ID, "Tasks Widget"]].each do |identifier, name|
+      if Spaceship::ConnectAPI::BundleId.find(identifier)
+        UI.message("Bundle id #{identifier} is already registered")
+      else
+        Spaceship::ConnectAPI::BundleId.create(
+          name: name,
+          identifier: identifier,
+          platform: Spaceship::ConnectAPI::BundleIdPlatform::IOS,
+        )
+        UI.success("Registered bundle id #{identifier}")
+      end
+    end
+
+    [[TASKS_CLONE_ID, TASKS_CLONE_ADHOC_PROFILE_NAME],
+     [TASKS_CLONE_WIDGET_ID, TASKS_CLONE_WIDGET_ADHOC_PROFILE_NAME]].each do |identifier, name|
+      get_provisioning_profile(
+        api_key: api_key,
+        adhoc: true,
+        app_identifier: identifier,
+        provisioning_name: name,
+        team_id: TEAM_ID,
+        force: true,
+      )
+    end
+
+    # The widget's version must equal its host app's.
+    build_number = Time.now.strftime("%Y%m%d%H%M")
+    ["TasksCloneApp/Info.plist", "TasksCloneWidget/Info.plist"].each do |plist|
+      set_info_plist_value(path: plist, key: "CFBundleVersion", value: build_number)
+    end
+
+    # Per-target specifiers, as in `quotes_adhoc`: one xcargs value would apply to both.
+    { "TasksClone" => TASKS_CLONE_ADHOC_PROFILE_NAME,
+      "TasksCloneWidget" => TASKS_CLONE_WIDGET_ADHOC_PROFILE_NAME }.each do |target, profile|
+      update_code_signing_settings(
+        path: "Overland.xcodeproj",
+        targets: [target],
+        use_automatic_signing: false,
+        team_id: TEAM_ID,
+        code_sign_identity: "Apple Distribution",
+        profile_name: profile,
+      )
+    end
+
+    build_app(
+      project: "Overland.xcodeproj",
+      scheme: "TasksClone",
+      export_method: "ad-hoc",
+      output_directory: TASKS_CLONE_ADHOC_OUTPUT_DIR,
+      output_name: "Tasks",
+      export_options: {
+        signingStyle: "manual",
+        provisioningProfiles: {
+          TASKS_CLONE_ID => TASKS_CLONE_ADHOC_PROFILE_NAME,
+          TASKS_CLONE_WIDGET_ID => TASKS_CLONE_WIDGET_ADHOC_PROFILE_NAME,
+        },
+      },
+      xcargs: "CODE_SIGN_STYLE=Manual " \
+              "DEVELOPMENT_TEAM=#{TEAM_ID} " \
+              "CODE_SIGN_IDENTITY='Apple Distribution'",
+    )
+
+    UI.success("Tasks ad hoc ipa: #{lane_context[SharedValues::IPA_OUTPUT_PATH]}")
   end
 
   desc "Build the standalone Marketplace app (push-enabled) as an ad-hoc signed ipa"

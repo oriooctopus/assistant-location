@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Solid indigo ground, full bleed (iOS applies the rounded mask itself). -->
+  <rect width="1024" height="1024" fill="#3D4FD1"/>
+  <!-- A plain white ring with a check mark. -->
+  <circle cx="512" cy="512" r="262" fill="none" stroke="#FFFFFF" stroke-width="64"/>
+  <path d="M388 520 L480 612 L650 424" fill="none" stroke="#FFFFFF" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
