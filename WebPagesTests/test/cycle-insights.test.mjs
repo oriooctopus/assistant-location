@@ -94,6 +94,9 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     assert.match(await o.page.textContent('.thn'), /^\d+s$/);
     await feed(o.page, { t: 'step', k: 'tool', text: 'Reading your texts' });
     await o.page.waitForFunction(() => document.querySelector('.thel').textContent === 'Reading your texts');
+    // One step lists nothing under the header, so the header sits centred: the card's bottom gap matches its top.
+    const gap = await o.page.$eval('.im.thk', (c) => { const b = c.getBoundingClientRect(), h = c.querySelector('.thh').getBoundingClientRect(); return [Math.round(h.top - b.top), Math.round(b.bottom - h.bottom)]; });
+    assert.equal(gap[1], gap[0], 'card padding top/bottom ' + gap);
     await feed(o.page, { t: 'step', k: 'think', text: 'Looking at Aug' });
     assert.equal(await o.page.textContent('.thel'), 'Reading your texts', 'an unfinished sentence is not a headline yet');
     await feed(o.page, { t: 'step', k: 'think', text: 'ust.\nThen the party.' });
