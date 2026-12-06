@@ -108,6 +108,33 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await until(async () => { const m = (await mine()).sort((x, y) => x.position - y.position).map((t) => t.title); return m.join() === 'c,a,b'; }, 'server order');
   });
 
+  it('Move to top in the task menu puts the task first and the server follows', async () => {
+    await add('c', 'b', 'a');
+    await until(async () => (await mine()).length === 3, 'all synced');
+    await rowOf('c').hover();
+    await rowOf('c').locator('.row-act.more').click();
+    await page.click('.menu .mi[data-label="Move to top"]');
+    assert.deepEqual(await open(), ['c', 'a', 'b']);
+    await until(async () => { const m = (await mine()).sort((x, y) => x.position - y.position).map((t) => t.title); return m.join() === 'c,a,b'; }, 'server order');
+  });
+
+  it('dragging the column grip reorders columns', async () => {
+    const other = 'list-' + Math.random().toString(36).slice(2);
+    await serverOps([{ opId: 'mk-' + other, ts: Date.now(), type: 'list.create', id: other, title: 'Other col' }]);
+    await page.reload(); await page.waitForSelector('html[data-ready]'); await page.waitForSelector('.nav-item', { hasText: 'Other col' });
+    await page.evaluate(([a, b]) => localStorage.setItem('tasks.prefs.v1', JSON.stringify({ view: 'lists', shown: [a, b], done: {} })), [listId, other]);
+    await page.reload();
+    await page.waitForSelector('html[data-ready]');
+    await page.waitForSelector('.col[data-col="' + other + '"]');
+    const order = () => page.$$eval('.col', (c) => c.map((x) => x.dataset.col));
+    assert.deepEqual(await order(), [listId, other]);
+    const g = await page.locator('.col').first().locator('.col-grip').boundingBox();
+    const t = await page.locator('.col').nth(1).boundingBox();
+    await page.mouse.move(g.x + 18, g.y + 2); await page.mouse.down();
+    await page.mouse.move(t.x + t.width - 20, g.y + 2, { steps: 8 }); await page.mouse.up();
+    assert.deepEqual(await order(), [other, listId]);
+  });
+
   it('dragging right indents under the task above, dragging left unindents', async () => {
     await add('child', 'parent');
     await until(async () => (await mine()).length === 2, 'synced');

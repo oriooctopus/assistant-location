@@ -126,11 +126,12 @@
     }
     // ---------------- columns ----------------
     function colShell(key, titleEl, body) {
-      return h('div', { class: 'col', 'data-col': key }, h('span', { class: 'col-grip' }), h('div', { class: 'col-head' }, titleEl), h('div', { class: 'col-scroll' }, body));
+      return h('div', { class: 'col', 'data-col': key }, h('span', { class: 'col-grip', 'aria-label': 'Drag column', onpointerdown: function (e) { startColDrag(e, e.currentTarget.parentNode); } }), h('div', { class: 'col-head' }, titleEl), h('div', { class: 'col-scroll' }, body));
     }
     function listColumn(list) {
       var v = C.listView(S(), list), body = [];
-      body.push(ui.adding && ui.adding.listId === list.id && !ui.adding.parentId ? editor() : addRow(list.id));
+      body.push(addRow(list.id));
+      if (ui.adding && ui.adding.listId === list.id && !ui.adding.parentId) body.push(editor());
       var movable = list.sort === 'my';
       if (!v.open.length && !(ui.adding && ui.adding.listId === list.id)) body.push(emptyState(v.done.length > 0));
       v.open.forEach(function (g) {
@@ -155,7 +156,7 @@
       return colShell('starred', h('div', { class: 'col-head-in' }, h('span', { class: 'col-title' }, 'Starred')), body);
     }
     function addRow(listId) {
-      return h('button', { class: 'add-row', 'data-act': 'Add a task', onclick: function () { openEditor(listId, null); } }, icon('addTask'), h('span', null, 'Add a task'));
+      return h('button', { class: 'add-row' + (ui.adding && ui.adding.listId === listId && !ui.adding.parentId ? ' open' : ''), 'data-act': 'Add a task', onclick: function () { openEditor(listId, null); } }, icon('addTask'), h('span', null, 'Add a task'));
     }
     function doneSection(listId, done) {
       var open = !!prefs.done[listId];
@@ -178,7 +179,7 @@
           h('div', { class: 'ttitle' }, t.title),
           t.details ? h('div', { class: 'tdetails' }, t.details) : null,
           t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker(e.currentTarget, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
-            icon('event'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
+            icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
         o.done ? null : h('button', { class: 'row-act more', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
         o.done ? null : h('button', { class: 'star row-act' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO')));
       return el;
@@ -276,7 +277,7 @@
     }
     function taskMenu(at, t, o) {
       var items = [];
-      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', onClick: noop });
+      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', onClick: function () { store.dispatch('task.reorder', { id: t.id, afterId: null }); } });
       items.push({ label: 'Add deadline', icon: 'clock', onClick: noop });
       if (!t.parentId) items.push({ label: 'Add a subtask', icon: 'subArrow', onClick: function () { openEditor(t.listId, t.id); } });
       if (!t.parentId) items.push({ label: 'Indent', onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
@@ -309,10 +310,11 @@
     function saveAdding(keepOpen) {
       var a = ui.adding;
       if (!a || !a.title.trim()) return false;
-      store.dispatch('task.create', { id: C.uuid(), listId: a.listId, parentId: a.parentId || undefined, title: a.title.trim(), details: a.details.trim() || undefined,
+      var id = C.uuid();
+      store.dispatch('task.create', { id: id, listId: a.listId, parentId: a.parentId || undefined, title: a.title.trim(), details: a.details.trim() || undefined,
         dueDate: a.date || undefined, dueTime: a.time || undefined, repeat: a.repeat || undefined, starred: a.starred || undefined, afterId: a.parentId ? undefined : null });
       if (keepOpen) openEditor(a.listId, a.parentId); else ui.adding = null;
-      return true;
+      return id;
     }
     function editor() {
       var a = ui.adding, today = C.today(), tomorrow = C.addDays(today, 1);
@@ -322,20 +324,23 @@
       function quick(label, d) {
         return h('button', { class: 'ed-chip' + (a.date === d ? ' set' : ''), 'data-act': label, onclick: function () { a.date = a.date === d ? null : d; if (!a.date) { a.time = null; a.repeat = null; } ui.focus = { f: 'ed-title' }; render(); } }, label);
       }
-      var el = h('div', { class: 'editor' + (a.parentId ? ' sub' : ''), onfocusout: function (e) {
+      var el = h('div', { class: 'editor edit add' + (a.parentId ? ' sub' : ''), onfocusout: function (e) {
         if (e.relatedTarget && el.contains(e.relatedTarget)) return;
         setTimeout(function () {
           if (!ui.adding || !el.isConnected || el.contains(document.activeElement) || document.querySelector('.datepicker,.dialog,.menu')) return;
           saveAdding(false); ui.adding = null; render();
         }, 0);
       } },
+        h('span', { class: 'drag-handle edit-handle' }, icon('drag')),
         h('span', { class: 'ed-check' }),
         h('input', { class: 'ed-title', 'data-f': 'ed-title', placeholder: 'Title', value: a.title, 'aria-label': 'Title',
-          oninput: function (e) { a.title = e.target.value; },
+          oninput: function (e) { a.title = e.target.value; var k = el.querySelector('.row-act.more'); if (k) k.hidden = !a.title.trim(); },
           onkeydown: function (e) {
             if (e.key === 'Enter') { e.preventDefault(); a.title = e.target.value; saveAdding(true); }
             else if (e.key === 'Escape') { e.stopPropagation(); ui.adding = null; render(); }
           } }),
+        h('button', { class: 'row-act more on', hidden: !a.title.trim(), 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { var at = e.currentTarget.getBoundingClientRect(), id = saveAdding(false); ui.adding = null; if (id) { render(); taskMenu(at, task(id), { listId: a.listId }); } } }, icon('more')),
+        h('button', { class: 'star row-act on-hover' + (a.starred ? ' on' : ''), 'aria-label': a.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { a.starred = !a.starred; ui.focus = { f: 'ed-title' }; render(); } }, icon(a.starred ? 'star' : 'starO')),
         h('div', { class: 'ed-det' }, icon('notes'), h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: a.details, 'aria-label': 'Details',
           oninput: function (e) { a.details = e.target.value; },
           onkeydown: function (e) {
@@ -347,8 +352,7 @@
           a.date && a.date !== today && a.date !== tomorrow ? h('button', { class: 'ed-chip set', 'data-act': 'Date', onclick: function (e) { pick(e.currentTarget); } }, C.dateLabel(a.date, a.time)) : null,
           h('button', { class: 'ed-chip ic-only ed-date' + (a.date ? ' set' : ''), 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (e) { pick(e.currentTarget); } }, icon('clock')),
           h('span', { class: 'grow' }),
-          h('button', { class: 'ed-icon', 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (e) { pick(e.currentTarget); } }, icon('repeat')),
-          h('button', { class: 'ed-icon star' + (a.starred ? ' on' : ''), 'aria-label': a.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { a.starred = !a.starred; ui.focus = { f: 'ed-title' }; render(); } }, icon(a.starred ? 'star' : 'starO'))));
+          a.parentId ? null : h('button', { class: 'ed-icon' + (a.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (e) { pick(e.currentTarget); } }, icon('repeat'))));
       return el;
     }
 
@@ -390,6 +394,32 @@
       var dlg = U.dialog({ cls: 'create-dialog', body: body, title: '', noScrimClose: false });
       draw();
       setTimeout(function () { var i = body.querySelector('.cd-title'); if (i) i.focus(); });
+    }
+
+    // ---------------- column drag reorder ----------------
+    function startColDrag(e, colEl) {
+      if (e.button !== 0 || prefs.view !== 'lists') return;
+      e.preventDefault();
+      var id = colEl.dataset.col, cols = Array.prototype.slice.call(app.querySelectorAll('.col')).filter(function (c) { return c !== colEl; });
+      var rects = cols.map(function (c) { var b = c.getBoundingClientRect(); return { id: c.dataset.col, mid: (b.left + b.right) / 2 }; });
+      var x0 = e.clientX, moved = false, idx = 0;
+      colEl.classList.add('col-dragging');
+      function move(ev) {
+        var dx = ev.clientX - x0; if (!moved && Math.abs(dx) < 5) return; moved = true;
+        colEl.style.transform = 'translateX(' + dx + 'px)';
+        var cx = colEl.getBoundingClientRect().left + colEl.offsetWidth / 2; idx = 0; while (idx < rects.length && rects[idx].mid < cx) idx++;
+      }
+      function up() {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        colEl.classList.remove('col-dragging'); colEl.style.transform = '';
+        if (!moved) return;
+        var order = rects.map(function (r) { return r.id; }); order.splice(idx, 0, id);
+        if (order.join() === prefs.shown.join()) return;
+        prefs.shown = order; savePrefs();
+        store.dispatch('list.reorder', { id: id, afterId: idx ? order[idx - 1] : null });
+        render();
+      }
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
     }
 
     // ---------------- drag reorder / indent ----------------
@@ -510,7 +540,7 @@
             : [quick('Today', today), quick('Tomorrow', tomorrow),
                h('button', { class: 'ed-chip ic-only ed-date', 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('clock'))],
           h('span', { class: 'grow' }),
-          h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))));
+          o.sub ? null : h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))));
       return el;
     }
     function histText(c) {

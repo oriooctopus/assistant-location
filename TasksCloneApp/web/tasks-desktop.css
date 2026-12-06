@@ -93,7 +93,7 @@ body.dt .desktop .add-row:hover { background: var(--dt-hover); }
 body.dt .desktop .group-head { padding: 12px 16px 4px; font: 500 12px/16px var(--font); color: var(--dt-icon); }
 body.dt .desktop .trow { padding: 6px 4px 6px 12px; min-height: 32px; gap: 0; align-items: flex-start; font: 400 14px/20px var(--font); margin: 0; }
 body.dt .desktop .trow:hover, body.dt .desktop .trow:focus-visible, body.dt .desktop .trow:focus-within { background: var(--dt-hover); }
-body.dt .desktop .trow.sub { padding-left: 36px; }
+body.dt .desktop .trow.sub { padding-left: 46px; }
 body.dt .desktop .check { width: 28px; height: 28px; margin: -4px 12px -4px 0; }
 body.dt .desktop .check::before { width: 18px; height: 18px; border: 1.6px solid var(--dt-icon); }
 body.dt .desktop .check .ic, body.dt .desktop .check svg { width: 14px; height: 14px; margin: 3px; }
@@ -103,8 +103,8 @@ body.dt .desktop .check.on, body.dt .desktop .trow.completing .check { color: va
 body.dt .desktop .tmain { padding: 0; min-width: 0; flex: 1; }
 body.dt .desktop .ttitle { font: 400 14px/20px var(--font); color: var(--dt-text); min-height: 20px; }
 body.dt .desktop .trow.done .ttitle, body.dt .desktop .trow.completing .ttitle { color: var(--dt-icon); }
-body.dt .desktop .tdetails { font: 400 12px/16px var(--font); letter-spacing: .26px; color: var(--dt-icon); margin: 0; padding: 0 0 2px; -webkit-line-clamp: 2; }
-body.dt .desktop .chip { height: 24px; margin: 4px 0 2px; padding: 0 8px 0 4px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); gap: 4px; }
+body.dt .desktop .tdetails { font: 400 12px/16px var(--font); letter-spacing: .26px; color: var(--dt-icon); margin: -1px 0 0; padding: 0 0 2px; -webkit-line-clamp: 2; }
+body.dt .desktop .chip { height: 24px; margin: 6px 0 3px -2px; padding: 0 10px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); gap: 4px; }
 body.dt .desktop .chip.overdue { color: #b3261e; border-color: #b3261e; }
 body.dt .desktop .row-act { width: 28px; height: 28px; margin: -4px 0 0 0; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--dt-icon); flex: none; opacity: 0; }
 body.dt .desktop .row-act .ic, body.dt .desktop .row-act svg { width: 20px; height: 20px; }
@@ -143,7 +143,7 @@ body.dt .desktop .editor .star.on { color: var(--dt-primary); }
 body.dt .desktop .editor.sub { margin-left: 8px; padding-left: 28px; }
 ::placeholder { color: var(--dt-icon); }
 /* ---- menus ---- */
-body.dt .menu { background: var(--dt-menu); border-radius: 8px; padding: 8px 0; min-width: 256px; max-height: none; font: 400 14px/20px var(--font); color: var(--dt-text);
+body.dt .menu { background: var(--dt-menu); border-radius: 8px; padding: 8px 0; min-width: 256px; max-height: calc(100vh - 16px); font: 400 14px/20px var(--font); color: var(--dt-text);
   box-shadow: 0 8px 10px 1px rgba(0,0,0,.14), 0 3px 14px 2px rgba(0,0,0,.12), 0 5px 5px -3px rgba(0,0,0,.2); }
 body.dt .menu.time-menu { width: 160px; min-width: 0; max-height: 240px; }
 body.dt .mi { height: 32px; padding: 0 16px 0 24px; gap: 0; font-size: 14px; color: var(--dt-text); }
@@ -191,7 +191,9 @@ body.dt .cd-save { padding: 0 24px; }
 body.dt .cd-save:disabled { background: var(--dt-field); color: var(--dt-icon); box-shadow: none; cursor: default; }
 body.dt .desktop .editor .ed-chip.set, body.dt .desktop .editor .ed-chip:hover { background: var(--dt-tonal); border-color: transparent; color: var(--dt-tonal-ink); }
 body.dt .desktop .trow { position: relative; }
-body.dt .desktop .trow .row-act { position: absolute; top: 2px; }
+body.dt .desktop .trow .row-act { position: absolute; top: 2px; margin: 0; }
+body.dt .desktop .trow:hover .drag-handle { opacity: 0; }
+body.dt .desktop .trow .drag-handle:hover { opacity: 1; }
 body.dt .desktop .trow .row-act.more { right: 42px; }
 body.dt .desktop .trow .star { right: 10px; margin: 0; }
 body.dt .desktop .tmain { padding-right: 42px; }
@@ -220,8 +222,9 @@ body.dt .desktop .editor.edit:hover .row-act.more { right: 42px; }
 body.dt .desktop .editor.edit .star { right: 10px; margin: 0; width: 28px; height: 28px; color: var(--dt-icon); opacity: 0; }
 body.dt .desktop .editor.edit:hover .star, body.dt .desktop .editor.edit .star.on { opacity: 1; }
 body.dt .desktop .editor.edit .star.on { color: var(--dt-primary); }
-body.dt .desktop .editor.edit .edit-handle { opacity: 1; position: absolute; left: 2px; overflow: visible; top: 50%; margin-top: -10px; width: 12px; height: 20px; color: #c4c7c5; display: flex; }
-body.dt .desktop .editor.edit .edit-handle svg { width: 16px; height: 16px; }
+body.dt .desktop .editor.edit .edit-handle { opacity: 1; position: absolute; left: 0; top: 50%; margin-top: -16px; width: 24px; height: 32px; color: #bdc1c6; display: flex; align-items: center; justify-content: center; overflow: visible; }
+body.dt .desktop .editor.edit .edit-handle svg { width: 20px; height: 20px; }
+
 body.dt .desktop .editor.edit .ed-icon.on { color: var(--dt-primary); }
 body.dt .desktop .ttitle:last-child { margin-bottom: -2px; }
 body.dt .desktop .editor.edit .date-chip { display: inline-flex; align-items: center; padding: 0; background: rgba(68,71,70,.12); border-color: var(--dt-sep); color: #444746; gap: 0; }
@@ -230,3 +233,18 @@ body.dt .desktop .editor.edit .date-chip .dc-main { padding: 0 4px 0 10px; gap: 
 body.dt .desktop .editor.edit .date-chip .dc-x { padding: 0 8px 0 2px; border-radius: 0 12px 12px 0; }
 body.dt .desktop .editor.edit .date-chip .ic, body.dt .desktop .editor.edit .date-chip svg { width: 16px; height: 16px; }
 body.dt .desktop .editor.edit .ed-chip.date-chip:hover { background: rgba(68,71,70,.18); color: #444746; border-color: var(--dt-sep); }
+
+/* subtask editors: everything shifts right by the 34px subtask indent; no repeat control */
+body.dt .desktop .editor.edit.sub { margin: 0; padding-left: 0; }
+body.dt .desktop .editor.edit.sub .edit-handle { left: 34px; }
+body.dt .desktop .editor.edit.sub .ed-check { left: 46px; }
+body.dt .desktop .editor.edit.sub .ed-title { margin-left: 86px; width: 162px; }
+body.dt .desktop .editor.edit.sub .ed-det { margin-left: 86px; }
+body.dt .desktop .editor.edit.sub .ed-details { width: 164px; }
+body.dt .desktop .editor.edit.sub .ed-row { margin-left: 84px; }
+body.dt .desktop .add-row.open { background: var(--dt-tonal); }
+
+body.dt .desktop .col-grip { cursor: grab; touch-action: none; height: 4px; }
+body.dt .desktop .col-grip::after { content: ""; position: absolute; inset: -6px -8px; }
+body.dt .desktop .col.col-dragging { position: relative; z-index: 5; opacity: .85; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+body.dt .desktop .col.col-dragging .col-grip { opacity: 1; }
