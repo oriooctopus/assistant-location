@@ -1,0 +1,277 @@
+// Desktop UI against a real tasks server (temporary database) in headless chromium: optimistic writes,
+// the durable outbox (offline, reload with a queued write, retry), undo, drag, dialogs, history, themes.
+// Skipped unless the server and playwright are found (see tasks-clone-env.mjs).
+import { describe, it as nodeIt, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { CAN_RUN, BASE, startServer, launch, serverState, serverOps, until } from './tasks-clone-env.mjs';
+
+// A hung wait fails one test in 20s instead of eating the whole file's budget.
+const it = (name, fn) => nodeIt(name, { timeout: 20000 }, fn);
+
+describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server and playwright' }, () => {
+  let srv, browser, ctx, page, listId;
+  before(async () => { srv = await startServer(); browser = await launch(); });
+  after(async () => { await ctx?.close(); await browser?.close(); srv?.stop(); });
+
+  // Each test: a fresh browser profile (empty IndexedDB) and its own list on the shared server.
+  beforeEach(async (t) => {
+    await ctx?.close();
+    ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    page = await ctx.newPage();
+    page.on('pageerror', (e) => { throw e; });
+    listId = 'list-' + Math.random().toString(36).slice(2);
+    await serverOps([{ opId: 'mk-' + listId, ts: Date.now(), type: 'list.create', id: listId, title: 'L ' + t.name.slice(0, 20) }]);
+    // First load mirrors the server (prefs are pruned to known lists), then pin the view to this test's list.
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.col');
+    await page.evaluate((id) => localStorage.setItem('tasks.prefs.v1', JSON.stringify({ view: 'lists', shown: [id], done: {} })), listId);
+    await page.reload();
+    await page.waitForSelector('html[data-ready]');
+    await page.waitForSelector('.col[data-col="' + listId + '"]');
+  });
+
+  const open = () => page.$$eval('.trow.open .ttitle', (e) => e.map((x) => x.textContent));
+  const add = async (...titles) => {
+    await page.click('.col .add-row');
+    for (const t of titles) { await page.keyboard.type(t); await page.keyboard.press('Enter'); }
+    await page.keyboard.press('Escape');
+  };
+  const mine = async () => (await serverState()).tasks.filter((t) => t.listId === listId);
+  const idle = () => page.evaluate(() => window.TasksStore.idle());
+  const slowNetwork = (ms) => page.route('**/api/sync', async (r) => { await new Promise((x) => setTimeout(x, ms)); await r.continue(); });
+  const rowOf = (title) => page.locator('.trow', { has: page.locator('.ttitle', { hasText: new RegExp('^' + title + '$') }) });
+
+  it('add shows the task before the server answers, then the server has it', async () => {
+    await slowNetwork(1500);
+    const t0 = Date.now();
+    await add('Buy milk');
+    assert.deepEqual(await open(), ['Buy milk']);
+    assert.ok(Date.now() - t0 < 1200, 'row rendered while the request was still held');
+    assert.equal((await mine()).length, 0);
+    const got = await until(async () => { const m = await mine(); return m.length === 1 && m; }, 'server task');
+    assert.equal(got[0].title, 'Buy milk');
+    assert.equal(await page.locator('.retry').count(), 0);
+  });
+
+  it('new tasks go to the top; Enter keeps the editor open for the next one', async () => {
+    await add('one', 'two');
+    assert.deepEqual(await open(), ['two', 'one']);
+  });
+
+  it('complete changes the row on the same frame, moves it to Completed, and Undo brings it back', async () => {
+    await add('Finish report');
+    await slowNetwork(1500);
+    const sync = await page.evaluate(() => {
+      const row = document.querySelector('.trow.open');
+      row.querySelector('.check').click();
+      return row.classList.contains('completing') && window.TasksStore.state() && Object.values(window.TasksStore.state().tasks).some((t) => t.completed);
+    });
+    assert.equal(sync, true, 'row styled and store updated in the click handler itself');
+    await page.waitForFunction(() => !document.querySelector('.trow.open'));
+    assert.equal(await page.textContent('.done-title'), 'Completed (1)');
+    await page.click('.snack-act');
+    assert.deepEqual(await open(), ['Finish report']);
+    assert.equal(await page.locator('.done-title').count(), 0);
+    await until(async () => (await mine()).every((t) => !t.completed), 'server uncompleted');
+  });
+
+  it('completing a repeating task shows the next instance at once and the server agrees on its date', async () => {
+    await page.click('.col .add-row');
+    await page.keyboard.type('Water plants');
+    await page.click('.ed-date');
+    await page.click('.dp-row[data-row=repeat]');
+    await page.selectOption('.repeat-dialog select', 'daily');
+    await page.click('.repeat-dialog [data-act=Done]');
+    await page.click('.datepicker [data-act=OK]');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
+    const due = await page.evaluate((id) => Object.values(window.TasksStore.state().tasks).find((t) => t.listId === id).dueDate, listId);
+    await page.click('.trow .check');
+    await page.waitForFunction(() => document.querySelectorAll('.trow.open').length === 1 && !document.querySelector('.trow.completing') && document.querySelector('.trow.open .ttitle'));
+    const local = await page.evaluate((id) => Object.values(window.TasksStore.state().tasks).find((t) => t.listId === id && !t.completed).dueDate, listId);
+    assert.notEqual(local, due);
+    await until(async () => { const m = await mine(); return m.length === 2 && m.every((t) => t.dueDate); }, 'server spawn');
+    const open = (await mine()).find((t) => !t.completed);
+    assert.equal(open.dueDate, local);
+  });
+
+  it('drag handle reorders on screen at once and the server order follows', async () => {
+    await add('c', 'b', 'a');
+    assert.deepEqual(await open(), ['a', 'b', 'c']);
+    await until(async () => (await mine()).length === 3, 'all synced');
+    const row = rowOf('c'); const first = rowOf('a');
+    await row.hover();
+    const h = (await row.locator('.drag-handle').boundingBox());
+    const target = await first.boundingBox();
+    await page.mouse.move(h.x + 8, h.y + 10); await page.mouse.down();
+    await page.mouse.move(h.x + 8, target.y + 4, { steps: 6 }); await page.mouse.up();
+    assert.deepEqual(await open(), ['c', 'a', 'b']);
+    await until(async () => { const m = (await mine()).sort((x, y) => x.position - y.position).map((t) => t.title); return m.join() === 'c,a,b'; }, 'server order');
+  });
+
+  it('dragging right indents under the task above, dragging left unindents', async () => {
+    await add('child', 'parent');
+    await until(async () => (await mine()).length === 2, 'synced');
+    const h = await rowOf('child').hover().then(() => rowOf('child').locator('.drag-handle').boundingBox());
+    await page.mouse.move(h.x + 8, h.y + 10); await page.mouse.down();
+    await page.mouse.move(h.x + 60, h.y + 10, { steps: 5 }); await page.mouse.up();
+    assert.equal(await page.locator('.trow.sub').count(), 1);
+    await until(async () => { const m = await mine(); const c = m.find((t) => t.title === 'child'); return c && c.parentId === m.find((t) => t.title === 'parent').id; }, 'server indent');
+    const h2 = await rowOf('child').hover().then(() => rowOf('child').locator('.drag-handle').boundingBox());
+    await page.mouse.move(h2.x + 8, h2.y + 10); await page.mouse.down();
+    await page.mouse.move(h2.x - 50, h2.y + 10, { steps: 5 }); await page.mouse.up();
+    assert.equal(await page.locator('.trow.sub').count(), 0);
+    await until(async () => (await mine()).every((t) => t.parentId === null), 'server outdent');
+  });
+
+  it('offline add keeps the task, shows Retry, and reconnecting drains the outbox to the server', async () => {
+    await ctx.setOffline(true);
+    await add('Written offline');
+    assert.deepEqual(await open(), ['Written offline']);
+    await page.waitForSelector('.retry');
+    assert.equal((await mine()).length, 0);
+    await ctx.setOffline(false);
+    await until(async () => (await mine()).length === 1, 'drained after online');
+    await page.waitForFunction(() => !document.querySelector('.retry'));
+    assert.deepEqual(await open(), ['Written offline']);
+  });
+
+  it('Retry button drains a failed write without any other trigger', async () => {
+    await page.route('**/api/sync', (r) => r.abort());
+    await add('Needs retry');
+    await page.waitForSelector('.retry');
+    await page.unroute('**/api/sync');
+    await page.click('.retry');
+    await until(async () => (await mine()).length === 1, 'server task after retry');
+  });
+
+  it('a queued write survives a reload while the server is unreachable, then syncs', async () => {
+    await page.route('**/api/sync', (r) => r.abort());
+    await add('Survives reload');
+    await idle();
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.deepEqual(await open(), ['Survives reload']);
+    assert.equal((await mine()).length, 0);
+    await page.unroute('**/api/sync');
+    await page.waitForSelector('.retry'); await page.click('.retry');
+    await until(async () => (await mine()).length === 1, 'server task after reload');
+  });
+
+  it('the shell opens with the server unreachable (service worker cache) and shows mirrored tasks', async () => {
+    await add('Cached task');
+    await until(async () => (await mine()).length === 1, 'synced');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    await ctx.setOffline(true);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.deepEqual(await open(), ['Cached task']);
+  });
+
+  it('delete shows Undo, which restores the task on the server too', async () => {
+    await add('Doomed');
+    await until(async () => (await mine()).length === 1, 'synced');
+    await rowOf('Doomed').click({ button: 'right' });
+    await page.click('.mi[data-label=Delete]');
+    assert.deepEqual(await open(), []);
+    await page.click('.snack-act');
+    assert.deepEqual(await open(), ['Doomed']);
+    await until(async () => (await mine()).length === 1, 'restored');
+  });
+
+  it('details dialog edits fields, adds a subtask, and History lists the server change log', async () => {
+    await add('Original');
+    await until(async () => (await mine()).length === 1, 'synced');
+    await rowOf('Original').click();
+    await page.fill('.d-title', 'Renamed');
+    await page.fill('.d-details', 'some notes');
+    await page.fill('.d-sub-input', 'sub one'); await page.press('.d-sub-input', 'Enter');
+    await page.click('.detail [data-act=History]');
+    await until(async () => (await mine()).some((t) => t.title === 'Renamed' && t.details === 'some notes'), 'edits synced');
+    await page.click('.detail [data-act=History]');
+    await page.waitForSelector('.hist-row[data-field=title]');
+    // a later store change redraws the dialog; the open history must survive it
+    await page.fill('.d-sub-input', 'sub two'); await page.press('.d-sub-input', 'Enter');
+    await page.waitForSelector('.d-sub:has-text("sub two")');
+    await page.waitForSelector('.hist-row', { timeout: 3000 }); // still shown after the redraw
+    assert.ok(await page.locator('.hist-row[data-field="*created"]').count());
+    assert.match(await page.textContent('.hist-row[data-field=title] .hist-what'), /Original → Renamed|title: "Original" → "Renamed"/);
+    await page.click('.detail [data-act=Done]');
+    assert.deepEqual(await open(), ['Renamed', 'sub one', 'sub two']);
+    assert.equal(await page.locator('.trow.sub').count(), 2);
+  });
+
+  it('details dialog Delete removes the task and its server row', async () => {
+    await add('Remove me');
+    await until(async () => (await mine()).length === 1, 'synced');
+    await rowOf('Remove me').click();
+    await page.click('.detail [data-act=Delete]');
+    assert.deepEqual(await open(), []);
+    await until(async () => (await mine()).length === 0, 'server delete');
+  });
+
+  it('list menu: sort by title reorders, delete completed asks first and clears', async () => {
+    await add('b', 'a', 'c');
+    await page.click('.col [aria-label="List options"]');
+    await page.click('.mi[data-label="Sort by"]'); await page.click('.mi[data-label=Title]');
+    assert.deepEqual(await open(), ['a', 'b', 'c']);
+    assert.equal(await page.locator('.drag-handle').count(), 0, 'no drag handles outside My order');
+    await page.click('.trow .check'); await page.waitForFunction(() => !document.querySelector('.trow.completing'));
+    await page.click('.done-head');
+    assert.equal(await page.locator('.trow.done').count(), 1);
+    await page.click('.col [aria-label="List options"]'); await page.click('.mi[data-label="Delete all completed tasks"]');
+    await page.click('.dialog [data-act=Delete]');
+    assert.equal(await page.locator('.trow.done').count(), 0);
+    await until(async () => (await mine()).length === 2, 'server cleared');
+    assert.equal((await serverState()).lists.find((l) => l.id === listId).sort, 'title');
+  });
+
+  it('create new list from the nav shows it as a column and rename works inline', async () => {
+    await page.click('.new-list');
+    await page.fill('.dialog input', 'Groceries'); await page.click('.dialog [data-act=Done]');
+    await page.waitForSelector('.col-title:text("Groceries")');
+    await page.click('.col:has(.col-title:text("Groceries")) [aria-label="List options"]'); await page.click('.mi[data-label="Rename list"]');
+    await page.fill('.rename', 'Food'); await page.press('.rename', 'Enter');
+    await page.waitForSelector('.col-title:text("Food")');
+    await until(async () => (await serverState()).lists.some((l) => l.title === 'Food'), 'list on server');
+    assert.equal(await page.locator('.col').count(), 2);
+  });
+
+  it('date picker sets date and time on a task; Starred view lists starred tasks', async () => {
+    await add('Dated');
+    await rowOf('Dated').locator('.star').click();
+    await rowOf('Dated').click();
+    await page.click('.detail .chip.big');
+    await page.click('.dp-day.today');
+    await page.click('.dp-row[data-row=time]'); await page.click('.time-menu .mi[data-label="9:30 AM"]');
+    await page.click('.datepicker [data-act=OK]');
+    await page.click('.detail [data-act=Done]');
+    assert.match(await page.textContent('.chip'), /Today, 9:30 AM/);
+    await until(async () => (await mine()).some((t) => t.dueTime === '09:30' && t.starred), 'server has date+star');
+    await page.click('[data-nav=starred]');
+    assert.deepEqual(await open(), ['Dated']);
+  });
+
+  it('dark system theme switches the surface colors', async () => {
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await page.emulateMedia({ colorScheme: 'light' }); const light = await bg();
+    await page.emulateMedia({ colorScheme: 'dark' }); const dark = await bg();
+    assert.equal(light, 'rgb(255, 255, 255)');
+    assert.notEqual(dark, light);
+  });
+
+  it('a store change while typing in the add editor keeps the editor open and focused', async () => {
+    await page.click('.col .add-row');
+    await page.keyboard.type('half');
+    await page.evaluate((id) => window.TasksStore.dispatch('list.update', { id, fields: { title: 'Renamed list' } }), listId);
+    await page.waitForSelector('.col-title:text("Renamed list")');
+    await page.waitForTimeout(100);
+    await page.keyboard.type('way');
+    assert.equal(await page.inputValue('.ed-title'), 'halfway');
+  });
+
+  it('keyboard: c opens the add editor, Escape closes it', async () => {
+    await page.keyboard.press('c');
+    await page.waitForSelector('.editor .ed-title:focus');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.editor').count(), 0);
+  });
+});

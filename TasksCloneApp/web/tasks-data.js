@@ -1,0 +1,140 @@
+// Tasks data layer: IndexedDB mirror of the server rows + a durable outbox of ops.
+// Every dispatch applies to the in-memory view synchronously (the UI reads it on the same
+// frame), then persists the op and syncs in the background. The view is always
+// server rows (`base`) with the queued outbox ops replayed on top.
+(function (root) {
+  'use strict';
+  var C = root.TasksCore;
+  var BATCH = 500;
+
+  function idb(req) {
+    return new Promise(function (res, rej) { req.onsuccess = function () { res(req.result); }; req.onerror = function () { rej(req.error); }; });
+  }
+  function txDone(tx) {
+    return new Promise(function (res, rej) { tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; tx.onabort = function () { rej(tx.error); }; });
+  }
+  function openDb(name) {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open(name, 1);
+      r.onupgradeneeded = function () {
+        var d = r.result;
+        d.createObjectStore('kv'); d.createObjectStore('lists', { keyPath: 'id' });
+        d.createObjectStore('tasks', { keyPath: 'id' }); d.createObjectStore('outbox', { keyPath: 'q' });
+      };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+
+  function create(cfg) {
+    var db, base = C.newState(), view = C.newState(), outbox = [], cursor = 0, qn = 0;
+    var listeners = [], synced = false, syncing = null, lastError = null, rejects = [], wq = Promise.resolve(), timer = null;
+    var url = function (p) { return (cfg.baseUrl || '.') + '/' + p; };
+    var headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token };
+    var fetcher = cfg.fetch || function (u, o) { return root.fetch(u, o); };
+
+    function emit() { listeners.forEach(function (f) { f(); }); }
+    function persist(fn) {
+      wq = wq.then(fn);
+      return wq;
+    }
+    function rebuild() {
+      view = C.copyState(base);
+      outbox.forEach(function (op) { C.applyOp(view, op); });
+    }
+    function status() { return { synced: synced, pending: outbox.length, syncing: !!syncing, error: lastError, rejects: rejects }; }
+
+    async function load() {
+      db = await openDb(cfg.dbName || 'tasks-clone');
+      var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox'], 'readonly');
+      var got = await Promise.all([idb(tx.objectStore('kv').get('cursor')), idb(tx.objectStore('lists').getAll()),
+        idb(tx.objectStore('tasks').getAll()), idb(tx.objectStore('outbox').getAll())]);
+      cursor = got[0] || 0;
+      got[1].forEach(function (l) { base.lists[l.id] = l; });
+      got[2].forEach(function (t) { base.tasks[t.id] = t; });
+      outbox = got[3].sort(function (a, b) { return a.q - b.q; });
+      qn = outbox.length ? outbox[outbox.length - 1].q + 1 : 0;
+      rebuild();
+    }
+
+    // The tap path: applies to the view and notifies subscribers synchronously.
+    function dispatch(type, fields) {
+      var op = C.makeOp(type, fields);
+      C.applyOp(view, op);
+      var rec = Object.assign({ q: qn++ }, op);
+      outbox.push(rec);
+      persist(function () { var tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').put(rec); return txDone(tx); });
+      emit();
+      sync();
+      return op;
+    }
+
+    async function post(ops) {
+      var r = await fetcher(url('api/sync'), { method: 'POST', headers: headers, body: JSON.stringify({ since: cursor, ops: ops }) });
+      if (!r.ok) throw new Error('sync ' + r.status);
+      return r.json();
+    }
+
+    function sync() {
+      if (syncing) return syncing;
+      syncing = (async function () {
+        try {
+          for (;;) {
+            await wq;
+            var sent = outbox.slice(0, BATCH);
+            var j;
+            try { j = await post(sent.map(function (o) { var c = Object.assign({}, o); delete c.q; return c; })); }
+            catch (e) { lastError = e.message || String(e); emit(); return; }
+            lastError = null; synced = true;
+            j.results.forEach(function (r, i) {
+              if (r.status === 'rejected') rejects.push({ type: sent[i].type, error: r.error });
+            });
+            outbox = outbox.filter(function (o) { return sent.indexOf(o) < 0; });
+            j.lists.forEach(function (l) { base.lists[l.id] = l; });
+            j.tasks.forEach(function (t) { base.tasks[t.id] = t; });
+            cursor = j.cursor;
+            await persist(function () {
+              var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox'], 'readwrite');
+              sent.forEach(function (o) { tx.objectStore('outbox').delete(o.q); });
+              j.lists.forEach(function (l) { tx.objectStore('lists').put(l); });
+              j.tasks.forEach(function (t) { tx.objectStore('tasks').put(t); });
+              tx.objectStore('kv').put(cursor, 'cursor');
+              return txDone(tx);
+            });
+            rebuild(); emit();
+            if (!outbox.length) return;
+          }
+        } finally { syncing = null; emit(); }
+      })();
+      emit();
+      return syncing;
+    }
+
+    async function history(type, id) {
+      var r = await fetcher(url('api/history?type=' + type + '&id=' + encodeURIComponent(id)), { headers: headers });
+      if (!r.ok) throw new Error('history ' + r.status);
+      return (await r.json()).changes;
+    }
+
+    function start() {
+      var kick = function () { if (document.visibilityState !== 'hidden') sync(); };
+      root.addEventListener('online', kick);
+      document.addEventListener('visibilitychange', kick);
+      root.addEventListener('pageshow', kick);
+      timer = setInterval(kick, 20000);
+      sync();
+    }
+
+    return {
+      ready: load, start: start, dispatch: dispatch, sync: sync, history: history,
+      state: function () { return view; },
+      status: status,
+      dismissRejects: function () { rejects = []; emit(); },
+      subscribe: function (f) { listeners.push(f); },
+      idle: function () { return wq; },
+      stop: function () { clearInterval(timer); }
+    };
+  }
+
+  root.TasksData = { create: create };
+})(typeof window !== 'undefined' ? window : globalThis);
