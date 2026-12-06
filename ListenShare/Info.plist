@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Listen</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<!-- Must match the containing Listen app (ListenApp/Info.plist); the Listen
+	     fastlane lanes rewrite the CFBundleVersion values together. -->
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>NSExtensionActivationRule</key>
+			<!-- Offers the sheet for a web URL (public.url that is not a file URL) or for plain text (the YouTube app
+			     shares "title + link" as text; a predicate cannot look inside the text, so a text share with no link
+			     opens the sheet and says so). iOS evaluates this against an object whose only key is extensionItems,
+			     hence the outer SUBQUERY that binds $extensionItem. GLListenShareActivationRuleTests evaluates this
+			     exact string in that shape. The extension imports only the first link it finds. -->
+			<string>SUBQUERY(extensionItems, $extensionItem, SUBQUERY($extensionItem.attachments, $attachment, NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url") AND ((ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url") OR (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"))).@count &gt;= 1).@count &gt;= 1</string>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.share-services</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>ListenShareViewController</string>
+	</dict>
+</dict>
+</plist>

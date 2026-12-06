@@ -6,6 +6,6 @@
 # Needs full git history (checkout with fetch-depth: 0). This list is the ONE place that decides what counts as native.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-stamp="$(git log -1 --format=%ct -- ListenApp ListenControl Shared/GLLog.h Shared/GLOfflineShell.h Shared/GLOfflineShell.m Overland.xcodeproj/project.pbxproj scripts/add_listen_app.rb scripts/add_listen_control_ext.rb scripts/add_listen_icon.rb fastlane)"
+stamp="$(git log -1 --format=%ct -- ListenApp ListenControl ListenShare Shared/GLLog.h Shared/GLOfflineShell.h Shared/GLOfflineShell.m Overland.xcodeproj/project.pbxproj scripts/add_listen_app.rb scripts/add_listen_control_ext.rb scripts/add_listen_share_ext.rb scripts/add_listen_icon.rb fastlane)"
 test -n "$stamp" || { echo "listen-native-version: no native commit found (shallow clone?)" >&2; exit 1; }
 echo "$stamp"

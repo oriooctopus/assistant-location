@@ -110,6 +110,8 @@ test.add_file_references([group.new_reference("ListenApp/ListenSpeakPhrases.m")]
 test.add_file_references([group.new_reference("ListenApp/ListenDownloads.m")])
 # ListenLinks.m: pure link-routing decision (external vs in-app) for the Listen web view.
 test.add_file_references([group.new_reference("ListenApp/ListenLinks.m")])
+# ListenShareCore.m: the Listen share extension's URL extraction and request construction (plain Foundation).
+test.add_file_references([group.new_reference("ListenShare/ListenShareCore.m")])
 # MarketplaceOutbox.m (MarketplaceApp/): plain Foundation reply queue of the Marketplace app.
 test.add_file_references([group.new_reference("MarketplaceApp/MarketplaceOutbox.m")])
 # GLLegacyQuotesPurge.m (Modules/, synced group): purge of pre-split Quotes notifications.
@@ -217,7 +219,7 @@ test.build_configurations.each do |c|
   # "QuotesModels.h"/"QuotesRuleEngine.h"/"QuotesImportParser.h" flat.
   # "Modules" itself for GLDefaultTabArbiterTests.m's "GLDefaultTabArbiter.h".
   # "Modules/WebBridge" for GLWebBackSwipeTests.m's "GLWebBackSwipe.h".
-  c.build_settings["HEADER_SEARCH_PATHS"] = ["$(inherited)", "$(SRCROOT)/App", "$(SRCROOT)/Shared", "$(SRCROOT)/Modules/Todos", "$(SRCROOT)/Modules/Esme", "$(SRCROOT)/QuotesApp/Sources", "$(SRCROOT)/ListenApp","$(SRCROOT)/Modules", "$(SRCROOT)/Modules/WebBridge", "$(SRCROOT)/Modules/CrashReporter", "$(SRCROOT)/Modules/Growth", "$(SRCROOT)/CycleApp", "$(SRCROOT)/CycleNSE"]
+  c.build_settings["HEADER_SEARCH_PATHS"] = ["$(inherited)", "$(SRCROOT)/App", "$(SRCROOT)/Shared", "$(SRCROOT)/Modules/Todos", "$(SRCROOT)/Modules/Esme", "$(SRCROOT)/QuotesApp/Sources", "$(SRCROOT)/ListenApp", "$(SRCROOT)/ListenShare","$(SRCROOT)/Modules", "$(SRCROOT)/Modules/WebBridge", "$(SRCROOT)/Modules/CrashReporter", "$(SRCROOT)/Modules/Growth", "$(SRCROOT)/CycleApp", "$(SRCROOT)/CycleNSE"]
   # Deliberately no TEST_HOST / BUNDLE_LOADER: a standalone "logic test"
   # bundle needs no host app to launch, and no dependency edge onto
   # Overland -- which matters because a dependency edge would make the
