@@ -1496,7 +1496,8 @@ function ventCard(v) {
 // settings for a vent he had not started (2026-12-06). It stays open while a draft has text, so a reload mid-vent shows the draft.
 function ventSection(mk) {
   var vents = fightVents(mk.id), who = ui.d.vwho || 'tap', wait = ui.d.vwait || '0';
-  if (!ui.d.vopen && !val('vent').trim()) return '<section class="list vent"><p class="lab">Vent</p>' + vents.map(ventCard).join('') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
+  // Folded with no vents yet: the button alone, since a "Vent" label over a "Vent" button reads twice.
+  if (!ui.d.vopen && !val('vent').trim()) return '<section class="list vent">' + (vents.length ? '<p class="lab">Vent</p>' + vents.map(ventCard).join('') : '') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
   var form = '<p class="lab vl">Who</p>' + seg(VENT_WHO, who, 'vwho', 'ty') + (who === 'me' ? '' : '<p class="lab vl">Unlock</p>' + seg(VENT_DELAY, wait, 'vwait', 'ty')) +
     '<p class="lab vl">Follow up</p>' + seg(VENT_FU, ui.d.vfu || '24', 'vfu', 'ty') +
     micTa('vent', 'nt', '', 'ventsave') + '<div class="save vsv" data-a="ventsave"' + (val('vent').trim() ? '' : ' hidden') + '>Save</div>';
