@@ -72,6 +72,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   const stored = (page) => page.evaluate(() => ({ sh: JSON.parse(localStorage.getItem('cycle:shared.u-me')), pv: JSON.parse(localStorage.getItem('cycle:priv.u-me')) }));
   const cards = (page) => page.$$eval('.vent .vt', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
   async function write(page, text, who, wait) {
+    if (await page.locator('[data-a="ventopen"]').count()) await page.click('[data-a="ventopen"]'); // a save folds the composer back
     if (who) await page.click(`[data-a="vwho:${who}"]`);
     if (wait) await page.click(`[data-a="vwait:${wait}"]`);
     await page.fill('textarea[data-d="vent"]', text);
@@ -80,8 +81,30 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   // The debounced persist writes localStorage a beat after the click.
   const settled = (page, fn, arg) => page.waitForFunction(fn, arg);
 
+  test('the composer is folded behind a Vent button: tap opens it, a save folds it, a draft keeps it open across a reload', async () => {
+    const { context, page } = await open();
+    assert.equal(await page.locator('[data-a^="vwho:"], [data-a^="vfu:"], textarea[data-d="vent"]').count(), 0, 'no settings or box before Vent is tapped');
+    await page.click('[data-a="ventopen"]');
+    assert.equal(await page.locator('[data-a="ventopen"]').count(), 0);
+    assert.equal(await page.locator('[data-a^="vfu:"]').count(), 3);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.d), 'vent', 'the box takes focus');
+    await page.fill('textarea[data-d="vent"]', 'one');
+    await page.click('[data-a="ventsave"]');
+    assert.equal(await page.locator('textarea[data-d="vent"]').count(), 0, 'saved: folded again');
+    assert.equal(await page.locator('[data-a="ventopen"]').count(), 1);
+    await page.click('[data-a="ventopen"]');
+    await page.fill('textarea[data-d="vent"]', 'half written');
+    await page.waitForTimeout(600); // draft persist is debounced
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    await page.click('[data-a="tab:progress"]'); await page.click('[data-a="go:points"]');
+    await page.click('.ln[data-a="openfight:fp"]');
+    assert.equal(await page.inputValue('textarea[data-d="vent"]'), 'half written', 'a draft keeps the composer open');
+    await context.close();
+  });
+
   test('writing a vent each way: Just me never enters the outbox or shared rows', async () => {
     const { context, page } = await open();
+    await page.click('[data-a="ventopen"]');
     // Attribute alone is not enough: .save{display:flex} once beat [hidden] and left Save drawn under an empty box.
     assert.equal(await page.locator('[data-a="ventsave"]').isVisible(), false, 'Save not drawn while the box is empty');
     await page.fill('textarea[data-d="vent"]', 'x');
@@ -110,7 +133,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.match(c[0], /private rant/); assert.match(c[0], /Just me/);
     assert.match(c[1], /Opens .*\d:\d\d (am|pm).*tap rant/);
     assert.match(c[2], /Open.*open rant/);
-    assert.equal(await page.inputValue('textarea[data-d="vent"]'), '', 'box cleared after save');
+    assert.equal(await page.locator('textarea[data-d="vent"]').count(), 0, 'composer folded after save');
     // Ember canvas: every render() rebuilt the section, so exactly one canvas must exist (no stacked leftovers) and it must not eat taps.
     assert.equal(await page.locator('.vent canvas.em').count(), 1, 'one ember canvas after many re-renders');
     assert.equal(await page.$eval('.vent canvas.em', (e) => getComputedStyle(e).pointerEvents), 'none');
@@ -184,11 +207,14 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   test('composer: Follow up defaults to 24h; a saved vent gets a private-tier follow-up, and a shared one sends nothing of it', async () => {
     const { context, page } = await open();
+    await page.click('[data-a="ventopen"]');
     assert.deepEqual(await page.$$eval('[data-a^="vfu:"]', (els) => els.map((e) => e.textContent)), ['12h', '24h', 'Off']);
     assert.equal(await page.$eval('[data-a="vfu:24"]', (e) => e.classList.contains('on')), true, 'defaults to 24h');
     await write(page, 'shared rant', 'tap', '0'); // 24h default
+    await page.click('[data-a="ventopen"]');
     await page.click('[data-a="vfu:12"]');
     await write(page, 'private rant', 'me');
+    await page.click('[data-a="ventopen"]');
     await page.click('[data-a="vfu:0"]');
     await write(page, 'quiet rant', 'open', '0');
     await settled(page, () => Object.keys(JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.fight_vents).length === 2 && JSON.parse(localStorage.getItem('cycle:priv.u-me')).vents.length === 1);
@@ -245,7 +271,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(d.outcome, 'still'); assert.equal(d.text, 'calmer now'); assert.ok(Math.abs(Date.parse(d.at) - Date.now()) < 60e3);
     assert.equal((await stored(page)).sh.outbox.length, 0, 'nothing queued for the partner');
     await reopen(page);
-    assert.match(await page.textContent('.vfu'), /^Still there · \d+ NovRedocalmer now$/);
+    assert.match(await page.textContent('.vfu'), /^Still there · \d+ [A-Z][a-z]{2}Redocalmer now$/);
     assert.equal(await page.locator('.vfu.dueq').count(), 0);
     await page.click('[data-a="vfredo:m1"]');
     assert.equal(await page.textContent('.sheetlayer h3'), 'Redo follow up?');

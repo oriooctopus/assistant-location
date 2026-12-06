@@ -1492,8 +1492,11 @@ function ventCard(v) {
   var del = mine ? '<span class="ibs"><span class="ib" role="button" aria-label="Delete vent" data-a="ventdel:' + v.id + '">' + ic('trash') + '</span></span>' : '';
   return '<div class="vt" data-v="' + v.id + '"><p class="meta nm"><span>' + (mine ? 'You' : pnx(nameOf(v.author_id))) + ' &middot; ' + ventStamp(C.ms(v.created_at)) + (mine ? ' &middot; <i class="vtag">' + ventTag(v) + '</i>' : '') + ns('fight_vents', v.id).replace('<span', ' <span') + '</span>' + del + '</p><p>' + esc(v.body) + '</p>' + (mine ? ventFollowHtml(v) : '') + '<div class="edge"></div></div>';
 }
+// The composer (Who, Unlock, Follow up, box) stays folded behind a Vent button: drawn open it filled the fight screen with
+// settings for a vent he had not started (2026-12-06). It stays open while a draft has text, so a reload mid-vent shows the draft.
 function ventSection(mk) {
   var vents = fightVents(mk.id), who = ui.d.vwho || 'tap', wait = ui.d.vwait || '0';
+  if (!ui.d.vopen && !val('vent').trim()) return '<section class="list vent"><p class="lab">Vent</p>' + vents.map(ventCard).join('') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
   var form = '<p class="lab vl">Who</p>' + seg(VENT_WHO, who, 'vwho', 'ty') + (who === 'me' ? '' : '<p class="lab vl">Unlock</p>' + seg(VENT_DELAY, wait, 'vwait', 'ty')) +
     '<p class="lab vl">Follow up</p>' + seg(VENT_FU, ui.d.vfu || '24', 'vfu', 'ty') +
     micTa('vent', 'nt', '', 'ventsave') + '<div class="save vsv" data-a="ventsave"' + (val('vent').trim() ? '' : ' hidden') + '>Save</div>';
@@ -1520,7 +1523,7 @@ function saveVent() {
   // The follow-up lives only in the private tier, for shared vents too: nothing about it is in the fight_vents row above.
   if (fuH) { S.priv.ventFollow[id] = { at: new Date(Date.parse(created) + fuH * 3600000).toISOString(), hours: fuH, done: null }; St.savePriv(); }
   St.reschedule();
-  draftSent(); ui.d.vent = ''; render();
+  draftSent(); ui.d.vent = ''; delete ui.d.vopen; render(); // saved: fold the composer back behind the Vent button
 }
 // ---- I'm upset ---------------------------------------------------------------------------------------------
 // A private four-step flow (Dump, Reminders, Turn it, Where it goes) that lives only in S.priv.upsets: never St.insert, never
@@ -5419,6 +5422,7 @@ var ACT = {
   }),
   vwho: function (v) { ui.d.vwho = v; render(); },
   vwait: function (v) { ui.d.vwait = v; render(); },
+  ventopen: function () { ui.d.vopen = 1; render(); var t = document.querySelector('textarea[data-d="vent"]'); if (t) t.focus(); },
   ventsave: guard(saveVent),
   vfu: function (v) { ui.d.vfu = v; render(); },
   vfo: function (a) { var p = a.split(':'); ui.d['vfo-' + p[0]] = p[1]; render(); },
