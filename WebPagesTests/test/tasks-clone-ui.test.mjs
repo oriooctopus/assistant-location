@@ -211,7 +211,7 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
   it('list menu: sort by title reorders, delete completed asks first and clears', async () => {
     await add('b', 'a', 'c');
     await page.click('.col [aria-label="List options"]');
-    await page.click('.mi[data-label="Sort by"]'); await page.click('.mi[data-label=Title]');
+    await page.click('.mi[data-label=Title]');
     assert.deepEqual(await open(), ['a', 'b', 'c']);
     assert.equal(await page.locator('.drag-handle').count(), 0, 'no drag handles outside My order');
     await page.click('.trow .check'); await page.waitForFunction(() => !document.querySelector('.trow.completing'));
@@ -229,10 +229,38 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.fill('.dialog input', 'Groceries'); await page.click('.dialog [data-act=Done]');
     await page.waitForSelector('.col-title:text("Groceries")');
     await page.click('.col:has(.col-title:text("Groceries")) [aria-label="List options"]'); await page.click('.mi[data-label="Rename list"]');
-    await page.fill('.rename', 'Food'); await page.press('.rename', 'Enter');
+    await page.fill('.dialog input', 'Food'); await page.click('.dialog [data-act=Done]');
     await page.waitForSelector('.col-title:text("Food")');
     await until(async () => (await serverState()).lists.some((l) => l.title === 'Food'), 'list on server');
     assert.equal(await page.locator('.col').count(), 2);
+  });
+
+  it('Create opens the task dialog: Save is disabled until a title, then adds the task to the chosen list', async () => {
+    await page.click('.create');
+    await page.waitForSelector('.create-dialog .cd-title');
+    assert.equal(await page.locator('.cd-save').isDisabled(), true);
+    await page.fill('.cd-title', 'From dialog'); await page.fill('.cd-details', 'dlg notes');
+    await page.selectOption('.cd select', listId);
+    await page.click('.cd-save');
+    await page.waitForSelector('.trow:has-text("From dialog")');
+    await until(async () => (await mine()).some((t) => t.title === 'From dialog' && t.details === 'dlg notes'), 'dialog task on server');
+  });
+
+  it('row kebab opens the task menu without opening the editor; inert items do nothing; a list entry moves the task', async () => {
+    await add('Kebab');
+    const other = 'list-' + Math.random().toString(36).slice(2);
+    await serverOps([{ opId: 'mk-' + other, ts: Date.now(), type: 'list.create', id: other, title: 'Other dest' }]);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    await rowOf('Kebab').hover();
+    await rowOf('Kebab').locator('.row-act.more').click();
+    await page.waitForSelector('.menu .mi[data-label="Add attachment"]');
+    assert.equal(await page.locator('.dialog').count(), 0, 'kebab must not open the details dialog');
+    await page.click('.menu .mi[data-label="Add deadline"]');
+    assert.equal(await page.locator('.menu').count(), 0);
+    assert.equal(await rowOf('Kebab').count(), 1, 'inert item leaves the task alone');
+    await rowOf('Kebab').hover(); await rowOf('Kebab').locator('.row-act.more').click();
+    await page.click('.menu .mi[data-label="Other dest"]');
+    await until(async () => (await serverState()).tasks.some((t) => t.title === 'Kebab' && t.listId === other), 'task moved on server');
   });
 
   it('date picker sets date and time on a task; Starred view lists starred tasks', async () => {
@@ -254,7 +282,7 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.emulateMedia({ colorScheme: 'light' }); const light = await bg();
     await page.emulateMedia({ colorScheme: 'dark' }); const dark = await bg();
-    assert.equal(light, 'rgb(255, 255, 255)');
+    assert.equal(light, 'rgb(248, 250, 253)');
     assert.notEqual(dark, light);
   });
 

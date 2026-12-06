@@ -17,7 +17,7 @@
     function loadPrefs() {
       var p = {};
       try { p = JSON.parse(localStorage.getItem('tasks.prefs.v1') || '{}'); } catch (e) { p = {}; }
-      return { navOpen: p.navOpen !== false, shown: p.shown || [], view: p.view || 'lists', done: p.done || {} };
+      return { navOpen: p.navOpen !== false, listsOpen: p.listsOpen !== false, shown: p.shown || [], view: p.view || 'lists', done: p.done || {} };
     }
     function savePrefs() { localStorage.setItem('tasks.prefs.v1', JSON.stringify(prefs)); }
     function S() { return store.state(); }
@@ -34,6 +34,7 @@
       var lists = C.liveLists(S());
       prefs.shown = prefs.shown.filter(function (id) { return C.listLive(S(), id); });
       if (!prefs.shown.length && lists.length && prefs.view === 'lists') prefs.shown = [lists[0].id];
+      document.body.classList.add('dt');
       app.className = 'app desktop' + (prefs.navOpen ? '' : ' nav-closed');
       app.replaceChildren(header(), h('div', { class: 'body' }, nav(lists), main(lists)));
       restoreScroll(scroll); restoreFocus(keep);
@@ -66,31 +67,40 @@
       if (k.start !== undefined && k.start !== null && el.setSelectionRange) { try { el.setSelectionRange(k.start, k.end); } catch (e) { /* non-text input */ } }
     }
 
+    // The clone's own mark (blue disc + check) sits where the reference has its product logo: 40px box at x=64.
+    var LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="#1a73e8"/><path d="M12.5 20.5l5 5 10-10.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     function header() {
       var st = store.status();
       return h('div', { class: 'header' },
-        h('button', { class: 'icon-btn', 'aria-label': 'Main menu', onclick: function () { prefs.navOpen = !prefs.navOpen; savePrefs(); render(); } }, icon('menu')),
-        h('div', { class: 'brand' }, h('span', { class: 'logo' }, icon('check')), h('span', { class: 'brand-name' }, 'Tasks')),
+        h('button', { class: 'icon-btn menu-btn', 'aria-label': 'Main menu', onclick: function () { prefs.navOpen = !prefs.navOpen; savePrefs(); render(); } }, icon('menu')),
+        h('div', { class: 'brand' }, h('span', { class: 'logo', html: LOGO }), h('span', { class: 'brand-name' }, 'Tasks')),
         h('span', { class: 'grow' }),
-        st.error ? h('button', { class: 'retry', 'data-act': 'Retry', onclick: function () { store.sync(); } }, icon('sync'), h('span', null, 'Retry')) : null,
-        st.syncing && !st.error && st.pending ? h('span', { class: 'syncing', 'aria-label': 'Syncing' }) : null);
+        // Retry/syncing live inside the absolutely positioned right cluster, otherwise that cluster overlays them and swallows clicks.
+        h('div', { class: 'hdr-right' },
+          st.error ? h('button', { class: 'retry', 'data-act': 'Retry', onclick: function () { store.sync(); } }, icon('sync'), h('span', null, 'Retry')) : null,
+          st.syncing && !st.error && st.pending ? h('span', { class: 'syncing', 'aria-label': 'Syncing' }) : null,
+          h('button', { class: 'hdr-btn', 'aria-label': 'Support menu' }, icon('help')), h('button', { class: 'hdr-btn', 'aria-label': 'Apps' }, icon('apps')),
+          h('span', { class: 'avatar', 'aria-label': 'Account' }, icon('person'))));
     }
 
     function nav(lists) {
-      var allActive = prefs.view === 'all', starActive = prefs.view === 'starred';
+      // "All tasks" is not a separate view: like the reference it shows every list as a column, so it is active exactly when all lists are shown.
+      var allActive = prefs.view === 'lists' && lists.length > 0 && lists.every(function (l) { return prefs.shown.indexOf(l.id) >= 0; }), starActive = prefs.view === 'starred';
       return h('div', { class: 'nav' },
-        h('button', { class: 'create', 'data-act': 'Create', onclick: function () { createTask(); } }, icon('add'), h('span', null, 'Create')),
-        h('div', { class: 'nav-item' + (allActive ? ' active' : ''), 'data-nav': 'all', tabindex: '0', onclick: function () { prefs.view = 'all'; savePrefs(); render(); } }, icon('check'), h('span', null, 'All tasks')),
+        h('button', { class: 'create', 'data-act': 'Create', onclick: function () { createTaskDialog(); } }, icon('add'), h('span', null, 'Create')),
+        h('div', { class: 'nav-item' + (allActive ? ' active' : ''), 'data-nav': 'all', tabindex: '0', onclick: function () { prefs.view = 'lists'; prefs.shown = lists.map(function (l) { return l.id; }); savePrefs(); render(); } }, icon('taskAlt'), h('span', null, 'All tasks')),
         h('div', { class: 'nav-item' + (starActive ? ' active' : ''), 'data-nav': 'starred', tabindex: '0', onclick: function () { prefs.view = 'starred'; savePrefs(); render(); } }, icon('starO'), h('span', null, 'Starred')),
-        h('div', { class: 'nav-section' }, 'Lists'),
-        h('div', { class: 'nav-lists' }, lists.map(function (l) {
+        h('div', { class: 'nav-section' }, h('span', null, 'Lists'), h('span', { class: 'grow' }),
+          h('button', { class: 'icon-btn', 'aria-label': 'Toggle collapsing lists', 'data-act': 'Toggle lists', onclick: function () { prefs.listsOpen = !prefs.listsOpen; savePrefs(); render(); } }, icon(prefs.listsOpen ? 'expandLess' : 'dropDown'))),
+        h('div', { class: 'nav-lists' }, prefs.listsOpen ? lists.map(function (l) {
           var on = prefs.view === 'lists' && prefs.shown.indexOf(l.id) >= 0;
+          var n = C.listView(S(), l).open.length;
           return h('div', { class: 'nav-list', 'data-list': l.id, tabindex: '0', onclick: function () { toggleList(l.id); },
             oncontextmenu: function (e) { e.preventDefault(); listMenu({ x: e.clientX, y: e.clientY }, l); } },
             h('span', { class: 'cbox' + (on ? ' on' : ''), role: 'checkbox', 'aria-checked': on ? 'true' : 'false', 'aria-label': l.title }, on ? icon('check') : null),
-            h('span', { class: 'nav-list-title' }, l.title));
-        })),
-        h('div', { class: 'nav-item new-list', 'data-act': 'Create new list', tabindex: '0', onclick: createListDialog }, icon('add'), h('span', null, 'Create new list')));
+            h('span', { class: 'nav-list-title' }, l.title), h('span', { class: 'grow' }), n ? h('span', { class: 'nav-count' }, String(n)) : null);
+        }) : null,
+        h('div', { class: 'nav-item new-list', 'data-act': 'Create new list', tabindex: '0', onclick: createListDialog }, icon('add'), h('span', null, 'Create new list'))));
     }
     function toggleList(id) {
       if (prefs.view !== 'lists') { prefs.view = 'lists'; if (prefs.shown.indexOf(id) < 0) prefs.shown.push(id); }
@@ -103,20 +113,26 @@
 
     function main(lists) {
       var cols = [];
-      if (prefs.view === 'all') cols.push(allColumn(lists));
-      else if (prefs.view === 'starred') cols.push(starredColumn());
+      if (prefs.view === 'starred') cols.push(starredColumn());
       else prefs.shown.forEach(function (id) { cols.push(listColumn(S().lists[id])); });
       return h('div', { class: 'main' }, cols);
     }
 
+    // Own artwork for the empty state, same composition as the reference (tick disc and pill above a blue sheet, yellow dot).
+    var EMPTY_ART = '<svg viewBox="0 0 160 124" aria-hidden="true"><circle cx="31" cy="23" r="17" fill="#fbdcd9"/><path d="M24 23l5 5 9-10" fill="none" stroke="#c0392b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/><rect x="58" y="14" width="46" height="16" rx="8" fill="#b9ebc9"/><path d="M64 22h34" stroke="#3a7a52" stroke-width="2" stroke-linecap="round" opacity=".6"/><circle cx="14" cy="50" r="11" fill="#f9bb04"/><path d="M12 108V68c18-6 30 0 42 6 8-30 22-44 32-40 8 4 6 40 20 58H12z" fill="#c2e7ff"/><path d="M4 108h132M12 108c6-20 18-30 30-30m18 30c4-30 14-62 28-62" fill="none" stroke="#1f1f1f" stroke-width="1.4"/><path d="M110 46l24 4-4 36-24-4z" fill="#fff" stroke="#1f1f1f" stroke-width="1.4"/></svg>';
+    function emptyState(done) {
+      return h('div', { class: 'empty' }, h('span', { html: EMPTY_ART }), h('div', { class: 'empty-title' }, done ? 'All tasks complete' : 'No tasks yet'),
+        h('div', { class: 'empty-sub' }, done ? 'Nice work!' : 'Add your to-dos and keep track of them across Google Workspace'));
+    }
     // ---------------- columns ----------------
     function colShell(key, titleEl, body) {
-      return h('div', { class: 'col', 'data-col': key }, h('div', { class: 'col-head' }, titleEl), h('div', { class: 'col-scroll' }, body));
+      return h('div', { class: 'col', 'data-col': key }, h('span', { class: 'col-grip' }), h('div', { class: 'col-head' }, titleEl), h('div', { class: 'col-scroll' }, body));
     }
     function listColumn(list) {
       var v = C.listView(S(), list), body = [];
       body.push(ui.adding && ui.adding.listId === list.id && !ui.adding.parentId ? editor() : addRow(list.id));
       var movable = list.sort === 'my';
+      if (!v.open.length && !(ui.adding && ui.adding.listId === list.id)) body.push(emptyState(v.done.length > 0));
       v.open.forEach(function (g) {
         body.push(row(g.task, { movable: movable, listId: list.id }));
         g.subs.forEach(function (s) { body.push(row(s, { sub: true, movable: movable, listId: list.id })); });
@@ -134,19 +150,6 @@
       if (ui.renaming === list.id) setTimeout(function () { var i = col.querySelector('.rename'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
       return col;
     }
-    function allColumn(lists) {
-      var body = [];
-      lists.forEach(function (l) {
-        var v = C.listView(S(), l);
-        if (!v.open.length) return;
-        body.push(h('div', { class: 'group-head' }, l.title));
-        v.open.forEach(function (g) {
-          body.push(row(g.task, { listId: l.id }));
-          g.subs.forEach(function (s) { body.push(row(s, { sub: true, listId: l.id })); });
-        });
-      });
-      return colShell('all', h('div', { class: 'col-head-in' }, h('span', { class: 'col-title' }, 'All tasks')), body);
-    }
     function starredColumn() {
       var body = C.starredView(S()).map(function (t) { return row(t, { listId: t.listId, flat: true }); });
       return colShell('starred', h('div', { class: 'col-head-in' }, h('span', { class: 'col-title' }, 'Starred')), body);
@@ -157,7 +160,7 @@
     function doneSection(listId, done) {
       var open = !!prefs.done[listId];
       var out = [h('div', { class: 'done-head', 'data-act': 'Completed', tabindex: '0', onclick: function () { prefs.done[listId] = !open; savePrefs(); render(); } },
-        h('span', { class: 'done-title' }, 'Completed (' + done.length + ')'), icon(open ? 'down' : 'right', 'chev'))];
+        h('span', { class: 'done-title' }, 'Completed (' + done.length + ')'), icon(open ? 'caretDown' : 'caretRight', 'chev'))];
       if (open) done.forEach(function (t) { out.push(row(t, { done: true, listId: listId, sub: !!t.parentId })); });
       return h('div', { class: 'done' }, out);
     }
@@ -165,8 +168,8 @@
     // ---------------- task row ----------------
     function row(t, o) {
       var el = h('div', { class: 'trow' + (o.sub ? ' sub' : '') + (o.done ? ' done' : ' open') + (t.starred ? ' starred' : ''), 'data-id': t.id, 'data-parent': t.parentId || '', tabindex: '0',
-        onclick: function (e) { if (!e.target.closest('.check,.star,.chip,.drag-handle')) openDetail(t.id); },
-        oncontextmenu: function (e) { e.preventDefault(); taskMenu({ x: e.clientX, y: e.clientY }, t); },
+        onclick: function (e) { if (!e.target.closest('.check,.star,.chip,.drag-handle,.row-act')) openDetail(t.id); },
+        oncontextmenu: function (e) { e.preventDefault(); taskMenu({ x: e.clientX, y: e.clientY }, t, o); },
         onkeydown: function (e) { rowKey(e, t, o); } },
         o.movable ? h('span', { class: 'drag-handle', 'aria-label': 'Drag', onpointerdown: function (e) { startDrag(e, el, t); } }, icon('drag')) : null,
         h('button', { class: 'check' + (o.done ? ' on' : ''), 'aria-label': o.done ? 'Mark incomplete' : 'Mark completed', 'data-act': 'complete', onclick: function () { o.done ? uncomplete(t) : complete(t, el); } }, icon('check')),
@@ -175,7 +178,8 @@
           t.details ? h('div', { class: 'tdetails' }, t.details) : null,
           t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker(e.currentTarget, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
             icon('event'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
-        o.done ? null : h('button', { class: 'star' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO')));
+        o.done ? null : h('button', { class: 'row-act more', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
+        o.done ? null : h('button', { class: 'star row-act' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO')));
       return el;
     }
     function rowKey(e, t, o) {
@@ -226,7 +230,7 @@
     }
     function createListDialog() {
       var input = h('input', { class: 'field', placeholder: 'Enter title', 'aria-label': 'List title', onkeydown: function (e) { if (e.key === 'Enter') d.el.querySelector('[data-act=Done]').click(); } });
-      var d = U.dialog({ title: 'Create new list', body: h('div', { class: 'dlg-body' }, input), actions: [
+      var d = U.dialog({ title: 'Create new list', cls: 'list-dialog', body: h('div', { class: 'dlg-body' }, input), actions: [
         { label: 'Cancel', onClick: function () {} },
         { label: 'Done', primary: true, onClick: function () {
           var v = input.value.trim(); if (!v) return false;
@@ -237,7 +241,7 @@
       setTimeout(function () { input.focus(); });
     }
     function deleteListDialog(l) {
-      U.dialog({ title: 'Delete this list?', body: h('div', { class: 'dlg-body' }, '"' + l.title + '" and its tasks will be deleted.'), actions: [
+      U.dialog({ title: 'Delete this list?', cls: 'confirm-dialog', body: h('div', { class: 'dlg-body' }, 'All tasks in this list will be permanently deleted.'), actions: [
         { label: 'Cancel', onClick: function () {} },
         { label: 'Delete', primary: true, onClick: function () {
           store.dispatch('list.delete', { id: l.id });
@@ -245,37 +249,52 @@
         } }] });
     }
     function clearCompletedDialog(l) {
-      U.dialog({ title: 'Delete all completed tasks?', body: h('div', { class: 'dlg-body' }, 'Completed tasks in "' + l.title + '" will be deleted.'), actions: [
+      U.dialog({ title: 'Delete all completed tasks?', cls: 'confirm-dialog', body: h('div', { class: 'dlg-body' }, 'Completed tasks in "' + l.title + '" will be deleted.'), actions: [
         { label: 'Cancel', onClick: function () {} },
         { label: 'Delete', primary: true, onClick: function () { store.dispatch('list.clearCompleted', { listId: l.id }); } }] });
     }
 
     // ---------------- menus ----------------
+    // Menu items rendered exactly as in the reference but with no behaviour yet: noop is a deliberate follow-up (Deadline sort,
+    // Print list, Clean up old tasks, Move to top, Add deadline, Add attachment).
+    function noop() {}
     function listMenu(at, l) {
       var lists = C.liveLists(S());
+      var sortItem = function (k, label) { return { label: label || SORT_LABELS[k], checked: l.sort === k, onClick: k ? function () { store.dispatch('list.update', { id: l.id, fields: { sort: k } }); } : noop }; };
       U.menu(at, [
-        { label: 'Sort by', sub: Object.keys(SORT_LABELS).map(function (k) {
-          return { label: SORT_LABELS[k], checked: l.sort === k, onClick: function () { store.dispatch('list.update', { id: l.id, fields: { sort: k } }); } };
-        }) },
+        { head: 'Sort by' }, sortItem('my'), sortItem('date'), sortItem(null, 'Deadline'), sortItem('starred'), sortItem('title'),
         { sep: true },
-        { label: 'Rename list', onClick: function () { ui.renaming = l.id; if (prefs.shown.indexOf(l.id) < 0 || prefs.view !== 'lists') { prefs.view = 'lists'; prefs.shown.push(l.id); } render(); } },
+        { label: 'Rename list', onClick: function () { renameListDialog(l); } },
         { label: 'Delete list', disabled: lists.length < 2, onClick: function () { deleteListDialog(l); } },
         { sep: true },
-        { label: 'Delete all completed tasks', onClick: function () { clearCompletedDialog(l); } }
+        { label: 'Print list', onClick: noop },
+        { label: 'Delete all completed tasks', onClick: function () { clearCompletedDialog(l); } },
+        { label: 'Clean up old tasks', disabled: true, onClick: noop }
       ], { alignRight: true });
     }
-    function taskMenu(at, t) {
-      var others = C.liveLists(S()).filter(function (l) { return l.id !== t.listId; });
+    function taskMenu(at, t, o) {
       var items = [];
-      if (!t.parentId) items.push({ label: 'Add a subtask', onClick: function () { openEditor(t.listId, t.id); } });
+      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', onClick: noop });
+      items.push({ label: 'Add deadline', icon: 'clock', onClick: noop });
+      if (!t.parentId) items.push({ label: 'Add a subtask', icon: 'subArrow', onClick: function () { openEditor(t.listId, t.id); } });
       if (!t.parentId) items.push({ label: 'Indent', onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
       else items.push({ label: 'Unindent', onClick: function () { store.dispatch('task.outdent', { id: t.id }); } });
-      items.push({ label: t.starred ? 'Remove star' : 'Add star', onClick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } });
-      if (!t.parentId && others.length) items.push({ label: 'Move to another list', sub: others.map(function (l) {
-        return { label: l.title, onClick: function () { store.dispatch('task.move', { id: t.id, listId: l.id }); } };
-      }) });
-      items.push({ sep: true }, { label: 'Delete', danger: true, onClick: function () { del(t); } });
-      U.menu(at, items);
+      items.push({ label: 'Add attachment', icon: 'attach', onClick: noop });
+      items.push({ label: 'Delete', icon: 'del', onClick: function () { del(t); } });
+      // The reference lists every list under the actions, the current one highlighted: picking one moves the task.
+      if (!t.parentId) { items.push({ sep: true }); C.liveLists(S()).forEach(function (l) {
+        items.push({ label: l.title, selected: l.id === t.listId, onClick: function () { if (l.id !== t.listId) store.dispatch('task.move', { id: t.id, listId: l.id }); } });
+      }); }
+      U.menu(at, items, { alignRight: true });
+    }
+
+    // Rename is a modal in the reference (Cancel / Done), not an inline title edit.
+    function renameListDialog(l) {
+      var input = h('input', { class: 'field', 'aria-label': 'List title', value: l.title, onkeydown: function (e) { if (e.key === 'Enter') d.el.querySelector('[data-act=Done]').click(); } });
+      var d = U.dialog({ title: 'Rename list', cls: 'list-dialog', body: h('div', { class: 'dlg-body' }, input), actions: [
+        { label: 'Cancel', onClick: function () {} },
+        { label: 'Done', primary: true, onClick: function () { var v = input.value.trim(); if (!v) return false; if (v !== l.title) store.dispatch('list.update', { id: l.id, fields: { title: v } }); } }] });
+      setTimeout(function () { input.focus(); input.select(); });
     }
 
     // ---------------- inline add editor ----------------
@@ -293,7 +312,13 @@
       return true;
     }
     function editor() {
-      var a = ui.adding;
+      var a = ui.adding, today = C.today(), tomorrow = C.addDays(today, 1);
+      function pick(anchor) {
+        U.datePicker(anchor, { date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; ui.focus = { f: 'ed-title' }; render(); });
+      }
+      function quick(label, d) {
+        return h('button', { class: 'ed-chip' + (a.date === d ? ' set' : ''), 'data-act': label, onclick: function () { a.date = a.date === d ? null : d; if (!a.date) { a.time = null; a.repeat = null; } ui.focus = { f: 'ed-title' }; render(); } }, label);
+      }
       var el = h('div', { class: 'editor' + (a.parentId ? ' sub' : ''), onfocusout: function (e) {
         if (e.relatedTarget && el.contains(e.relatedTarget)) return;
         setTimeout(function () {
@@ -301,25 +326,67 @@
           saveAdding(false); ui.adding = null; render();
         }, 0);
       } },
+        h('span', { class: 'ed-check' }),
         h('input', { class: 'ed-title', 'data-f': 'ed-title', placeholder: 'Title', value: a.title, 'aria-label': 'Title',
           oninput: function (e) { a.title = e.target.value; },
           onkeydown: function (e) {
             if (e.key === 'Enter') { e.preventDefault(); a.title = e.target.value; saveAdding(true); }
             else if (e.key === 'Escape') { e.stopPropagation(); ui.adding = null; render(); }
           } }),
-        h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: a.details, 'aria-label': 'Details',
+        h('div', { class: 'ed-det' }, icon('notes'), h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: a.details, 'aria-label': 'Details',
           oninput: function (e) { a.details = e.target.value; },
           onkeydown: function (e) {
             if (e.key === 'Enter') { e.preventDefault(); a.details = e.target.value; saveAdding(true); }
             else if (e.key === 'Escape') { e.stopPropagation(); ui.adding = null; render(); }
-          } }),
+          } })),
         h('div', { class: 'ed-row' },
-          h('button', { class: 'chip ed-date' + (a.date ? ' set' : ''), 'data-act': 'Date/time', onclick: function (e) {
-            U.datePicker(e.currentTarget, { date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; ui.focus = { f: 'ed-title' }; render(); });
-          } }, icon('event'), h('span', null, a.date ? C.dateLabel(a.date, a.time) : 'Date/time'), a.repeat ? icon('repeat') : null),
+          quick('Today', today), quick('Tomorrow', tomorrow),
+          a.date && a.date !== today && a.date !== tomorrow ? h('button', { class: 'ed-chip set', 'data-act': 'Date', onclick: function (e) { pick(e.currentTarget); } }, C.dateLabel(a.date, a.time)) : null,
+          h('button', { class: 'ed-chip ic-only ed-date' + (a.date ? ' set' : ''), 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (e) { pick(e.currentTarget); } }, icon('clock')),
           h('span', { class: 'grow' }),
-          h('button', { class: 'star' + (a.starred ? ' on' : ''), 'aria-label': a.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { a.starred = !a.starred; ui.focus = { f: 'ed-title' }; render(); } }, icon(a.starred ? 'star' : 'starO'))));
+          h('button', { class: 'ed-icon', 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (e) { pick(e.currentTarget); } }, icon('repeat')),
+          h('button', { class: 'ed-icon star' + (a.starred ? ' on' : ''), 'aria-label': a.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { a.starred = !a.starred; ui.focus = { f: 'ed-title' }; render(); } }, icon(a.starred ? 'star' : 'starO'))));
       return el;
+    }
+
+    // Create button: the reference opens a modal form (title, date and time, all-day, repeat, description, list) rather than an inline row.
+    function createTaskDialog() {
+      var lists = C.liveLists(S());
+      if (!lists.length) return;
+      var st = { title: '', date: C.today(), time: null, repeat: null, allDay: false, details: '', listId: prefs.view === 'lists' && prefs.shown[0] || lists[0].id };
+      var now = new Date(), m = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 30) * 30; if (m >= 1440) m = 1410;
+      st.time = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+      var body = h('div', { class: 'cd' }), save;
+      function draw() {
+        var hadFocus = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+        body.innerHTML = '';
+        var title = h('input', { class: 'cd-title', 'data-f': 'cd-title', placeholder: 'Add title', 'aria-label': 'Title', value: st.title, oninput: function (e) { st.title = e.target.value; sync(); },
+          onkeydown: function (e) { if (e.key === 'Enter' && st.title.trim()) save.click(); } });
+        body.appendChild(h('button', { class: 'cd-close icon-btn', 'aria-label': 'Close', onclick: function () { dlg.close(true); } }, icon('close')));
+        body.appendChild(title);
+        var dateBtn = h('button', { class: 'cd-chip', 'data-act': 'Date', onclick: function (e) { pickDate(e.currentTarget); } }, st.date ? C.dateLabel(st.date, null) : 'Add date');
+        body.appendChild(h('div', { class: 'cd-row' }, icon('clock'), dateBtn, st.allDay || !st.date ? null : h('button', { class: 'cd-chip', 'data-act': 'Time', onclick: function (e) { pickDate(e.currentTarget); } }, st.time ? C.timeLabel(st.time) : 'Add time')));
+        body.appendChild(h('label', { class: 'cd-row cd-all' }, h('input', { type: 'checkbox', checked: st.allDay, 'aria-label': 'All day', onchange: function (e) { st.allDay = e.target.checked; draw(); } }), h('span', null, 'All day')));
+        body.appendChild(h('div', { class: 'cd-row' }, h('button', { class: 'cd-select', 'data-act': 'Repeat', onclick: function (e) { pickDate(e.currentTarget); } }, h('span', null, st.repeat ? C.repeatLabel(st.repeat) : 'Does not repeat'), icon('dropDown'))));
+        body.appendChild(h('div', { class: 'cd-row cd-desc' }, icon('notes'), h('textarea', { class: 'cd-details', 'data-f': 'cd-details', placeholder: 'Add description', 'aria-label': 'Details', value: st.details, oninput: function (e) { st.details = e.target.value; } })));
+        body.appendChild(h('div', { class: 'cd-row' }, icon('checklist'), h('select', { class: 'cd-select', 'aria-label': 'List', onchange: function (e) { st.listId = e.target.value; } }, lists.map(function (l) { return h('option', { value: l.id, selected: l.id === st.listId }, l.title); }))));
+        save = h('button', { class: 'btn primary cd-save', 'data-act': 'Save', disabled: !st.title.trim(), onclick: function () {
+          if (!st.title.trim()) return;
+          store.dispatch('task.create', { id: C.uuid(), listId: st.listId, title: st.title.trim(), details: st.details.trim() || undefined, dueDate: st.date || undefined,
+            dueTime: st.allDay ? undefined : st.time || undefined, repeat: st.repeat || undefined, afterId: null });
+          if (prefs.view !== 'lists' || prefs.shown.indexOf(st.listId) < 0) { prefs.view = 'lists'; prefs.shown.push(st.listId); savePrefs(); render(); }
+          dlg.close(false);
+        } }, 'Save');
+        body.appendChild(h('div', { class: 'cd-actions' }, save));
+        if (hadFocus) { var f = body.querySelector('[data-f=' + hadFocus + ']'); if (f) f.focus(); }
+      }
+      function sync() { if (save) save.disabled = !st.title.trim(); }
+      function pickDate(anchor) {
+        U.datePicker(anchor, { date: st.date, time: st.time, repeat: st.repeat }, function (r) { st.date = r.date; st.time = r.time; st.repeat = r.repeat; draw(); });
+      }
+      var dlg = U.dialog({ cls: 'create-dialog', body: body, title: '', noScrimClose: false });
+      draw();
+      setTimeout(function () { var i = body.querySelector('.cd-title'); if (i) i.focus(); });
     }
 
     // ---------------- drag reorder / indent ----------------
