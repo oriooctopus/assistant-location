@@ -24,13 +24,15 @@ describe('tasks core', () => {
     mk('a'); mk('b'); mk('c', { afterId: null }); mk('d', { afterId: 't0' });
     assert.deepEqual(order(), ['c', 'a', 'd', 'b']);
   });
-  it('complete cascades to open subtasks and uncomplete restores only the parent', () => {
-    const p = mk('p'); const s = mk('s', { parentId: p });
-    op('task.complete', { id: p });
+  it('complete cascades to open subtasks; uncomplete reopens only the ones that completion flipped', () => {
+    const p = mk('p'); const s = mk('s', { parentId: p }); const early = mk('early', { parentId: p });
+    C.env.now = () => 1_700_000_000_000; op('task.complete', { id: early });
+    C.env.now = () => 1_700_000_005_000; op('task.complete', { id: p });
     assert.equal(S.tasks[s].completed, true);
     op('task.uncomplete', { id: p });
     assert.equal(S.tasks[p].completed, false);
-    assert.equal(S.tasks[s].completed, true);
+    assert.equal(S.tasks[s].completed, false);
+    assert.equal(S.tasks[early].completed, true);
   });
   it('completing a repeating task spawns the next instance under the client id; uncomplete removes it', () => {
     const id = mk('r', { dueDate: '2026-12-06', repeat: { freq: 'daily', interval: 2, end: { type: 'never' } } });

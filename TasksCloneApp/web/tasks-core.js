@@ -137,6 +137,7 @@
     'task.uncomplete': function (S, op) {
       var t = S.tasks[op.id]; if (!t || !t.completed) return;
       patchTask(S, op.id, { completed: false, completedAt: null, spawnedId: null });
+      children(S, op.id).forEach(function (c) { if (c.completed && c.completedAt === t.completedAt) patchTask(S, c.id, { completed: false, completedAt: null }); });
       var s = t.spawnedId && S.tasks[t.spawnedId];
       if (s && !s.deleted && !s.completed) tombstone(S, s.id, op.ts);
     },

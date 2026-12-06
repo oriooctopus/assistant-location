@@ -23,7 +23,7 @@
 .m-empty { padding: 48px 24px; text-align: center; color: var(--text-2); }
 .m-group.dragging { position: relative; z-index: 5; background: var(--surface); box-shadow: var(--shadow); }
 .m-row { position: relative; overflow: hidden; touch-action: pan-y; background: var(--bg); }
-.m-row-in { display: flex; align-items: flex-start; min-height: 56px; padding: 6px 4px 6px 6px; background: var(--bg); position: relative; }
+.m-row-in { flex: 1; min-width: 0; display: flex; align-items: flex-start; min-height: 56px; padding: 6px 4px 6px 6px; background: var(--bg); position: relative; }
 .m-row.sub .m-row-in { padding-left: 46px; min-height: 48px; }
 .m-swipe { position: absolute; top: 0; bottom: 0; width: 100%; display: none; align-items: center; color: #fff; padding: 0 24px; }
 .m-swipe-l { left: 0; background: var(--primary); justify-content: flex-start; }

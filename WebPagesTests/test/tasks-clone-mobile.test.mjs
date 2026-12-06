@@ -264,4 +264,75 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     assert.equal(await page.locator('.m-detail').count(), 0);
     assert.equal(await page.evaluate(() => document.querySelector('.m-main').scrollTop), y);
   });
+
+  const seed = (ops) => serverOps(ops.map((o, i) => ({ opId: 'sd-' + listId + i + o.type + (o.id || ''), ts: Date.now() + i, ...o })));
+  const full = async () => (await serverState()).all.tasks.filter((t) => t.listId === listId);
+  const reload = async () => { await page.reload(); await page.waitForSelector('html[data-ready]'); await page.waitForSelector('.m-tab[data-tab="' + listId + '"].on'); };
+
+  it('Undo of completing a parent reopens the subtasks it flipped (not earlier-done ones); clearing completed then deletes nothing open', async () => {
+    await seed([{ type: 'task.create', id: 'P' + listId, listId, title: 'Charlie' },
+      { type: 'task.create', id: 'C' + listId, listId, parentId: 'P' + listId, title: 'Charlie child' },
+      { type: 'task.create', id: 'E' + listId, listId, parentId: 'P' + listId, title: 'Charlie early' },
+      { type: 'task.complete', id: 'E' + listId }]);
+    await reload();
+    await swipe('.m-row.open:not(.sub):has-text("Charlie")', 200);
+    await page.waitForSelector('.snack-act');
+    await until(async () => (await full()).find((t) => t.title === 'Charlie child').completed, 'server cascaded the completion');
+    await page.click('.snack-act');
+    await until(async () => (await full()).every((t) => t.title === 'Charlie early' || !t.completed), 'server reopened parent and flipped subtask');
+    assert.equal((await full()).find((t) => t.title === 'Charlie early').completed, true);
+    await page.click('.m-more');
+    await page.click('text=Delete all completed tasks');
+    await page.click('.dialog-actions [data-act="Delete"]');
+    await until(async () => (await full()).find((t) => t.title === 'Charlie early').deleted, 'completed task deleted');
+    const after = await full();
+    assert.deepEqual(after.filter((t) => t.deleted).map((t) => t.title), ['Charlie early']);
+  });
+
+  it('the star sits in a right-aligned column, not after the title text', async () => {
+    await seed([{ type: 'task.create', id: 'A' + listId, listId, title: 'Hi' },
+      { type: 'task.create', id: 'B' + listId, listId, title: 'A considerably longer task title for the row' }]);
+    await reload();
+    const rights = await page.$$eval('.m-row.open .m-star', (e) => e.map((x) => Math.round(x.getBoundingClientRect().right)));
+    assert.equal(rights.length, 2);
+    assert.equal(rights[0], rights[1], 'both stars share one right edge');
+    assert.ok(rights[0] >= 393 - 24, 'star hugs the right edge, got ' + rights[0]);
+  });
+
+  it('the tab strip opens with the star tab visible and the selected list tab fully visible', async () => {
+    const live = (await serverState()).lists.filter((l) => l.id !== listId);
+    await serverOps(live.map((l, i) => ({ opId: 'del-' + l.id + i + Date.now(), ts: Date.now() + i, type: 'list.delete', id: l.id })));
+    await seed([{ type: 'list.create', id: 'first-' + listId, title: 'Groceries', afterId: null }]);
+    await reload();
+    const g = await page.evaluate(() => {
+      const sc = document.querySelector('.m-tabs-scroll').getBoundingClientRect(), r = (e) => e.getBoundingClientRect();
+      const on = r(document.querySelector('.m-tab.on')), star = r(document.querySelector('.m-tab-star'));
+      return { sc: [sc.left, sc.right], on: [on.left, on.right], star: [star.left, star.right], first: document.querySelector('.m-tab[data-tab^="first-"]') && 1 };
+    });
+    assert.ok(g.star[0] >= g.sc[0] - 0.5 && g.star[1] <= g.sc[1] + 0.5, 'star tab inside strip ' + JSON.stringify(g));
+    assert.ok(g.on[0] >= g.sc[0] - 0.5 && g.on[1] <= g.sc[1] + 0.5, 'selected tab inside strip ' + JSON.stringify(g));
+  });
+
+  it('window.__tasksOpen opens a task detail (switching list) or a list, also when called before the store is ready', async () => {
+    const other = 'other-' + listId;
+    await seed([{ type: 'list.create', id: other, title: 'Other list' },
+      { type: 'task.create', id: 'W' + listId, listId: other, title: 'Widget task' }]);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    await page.evaluate((id) => window.__tasksOpen({ kind: 'list', id }), other);
+    assert.equal(await page.locator('.m-tab.on').getAttribute('data-tab'), other);
+    await page.evaluate((id) => window.__tasksOpen({ kind: 'list', id }), listId);
+    assert.equal(await page.locator('.m-tab.on').getAttribute('data-tab'), listId);
+    await page.evaluate((id) => window.__tasksOpen({ kind: 'task', id }), 'W' + listId);
+    await page.waitForSelector('.m-detail');
+    assert.equal(await page.inputValue('.m-d-title'), 'Widget task');
+    // cold launch: the shell calls it as soon as the page has loaded, before IndexedDB is open
+    await page.addInitScript((id) => {
+      let f; Object.defineProperty(window, '__tasksOpen', { configurable: true, get: () => f, set: (v) => { f = v; window.__early = document.documentElement.dataset.ready ? 'ready' : 'before-ready'; v({ kind: 'task', id }); } });
+    }, 'W' + listId);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.equal(await page.evaluate(() => window.__early), 'before-ready');
+    await page.waitForSelector('.m-detail');
+    assert.equal(await page.inputValue('.m-d-title'), 'Widget task');
+    assert.equal(await page.locator('.m-tab.on').getAttribute('data-tab'), other);
+  });
 });

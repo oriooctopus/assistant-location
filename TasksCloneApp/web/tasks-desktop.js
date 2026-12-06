@@ -490,7 +490,17 @@
       if (!C.liveLists(S()).length) store.dispatch('list.create', { id: C.uuid(), title: 'My Tasks' });
     });
     render();
-    return { render: render, prefs: prefs };
+    // Native shell / widget navigation: show the list's column, and for a task open its detail dialog.
+    function openTarget(target) {
+      var t = target.kind === 'task' ? S().tasks[target.id] : null;
+      var lid = target.kind === 'list' ? target.id : t && t.listId;
+      if (!lid || !C.listLive(S(), lid) || (target.kind === 'task' && (!t || t.deleted))) throw new Error('unknown target ' + JSON.stringify(target));
+      if (prefs.view !== 'lists') prefs.view = 'lists';
+      if (prefs.shown.indexOf(lid) < 0) prefs.shown.push(lid);
+      savePrefs(); render();
+      if (t) openDetail(t.id);
+    }
+    return { render: render, prefs: prefs, open: openTarget };
   }
 
   root.TasksLayouts.desktop = { mount: mount };

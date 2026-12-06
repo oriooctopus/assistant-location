@@ -13,8 +13,14 @@
 
   var store = root.TasksData.create({ baseUrl: cfg.baseUrl, token: cfg.token, dbName: root.TASKS_DB_NAME });
   root.TasksStore = store;
+  // The native shell (widget taps) calls this possibly before the store is ready: the last target waits and is applied once mounted.
+  var pendingOpen = null;
+  root.__tasksOpen = function (target) {
+    if (root.TasksApp) root.TasksApp.open(target); else pendingOpen = target;
+  };
   store.ready().then(function () {
     root.TasksApp = pickLayout().mount(document.getElementById('app'), store);
+    if (pendingOpen) { var t = pendingOpen; pendingOpen = null; root.TasksApp.open(t); }
     store.start();
     document.documentElement.dataset.ready = '1';
   });

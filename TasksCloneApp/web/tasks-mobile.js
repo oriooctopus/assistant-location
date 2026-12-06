@@ -89,7 +89,13 @@
       var sc = tabs.querySelector('.m-tabs-scroll');
       sc.scrollLeft = tabsLeft;
       var on = sc.querySelector('.m-tab.on');
-      if (on && ui.scrollTab !== prefs.tab) { sc.scrollLeft = Math.max(0, on.offsetLeft - (sc.clientWidth - on.offsetWidth) / 2); }
+      // Reveal the selected tab when the selection or the set of tabs changes (not on every sync render, which would undo the user's own scrolling):
+      // scroll from the left edge by the least amount that shows the whole tab, so the star tab stays visible whenever both fit.
+      var tabSig = lists.map(function (x) { return x.id + x.title; }).join('|');
+      if (on && (ui.scrollTab !== prefs.tab || ui.tabSig !== tabSig)) {
+        sc.scrollLeft = Math.max(0, on.getBoundingClientRect().right - sc.getBoundingClientRect().left + sc.scrollLeft + 8 - sc.clientWidth);
+      }
+      ui.tabSig = tabSig;
       ui.scrollTab = prefs.tab;
       main.scrollTop = oldScroll;
     }
@@ -515,7 +521,14 @@
       if (!C.liveLists(S()).length) store.dispatch('list.create', { id: C.uuid(), title: 'My Tasks' });
     });
     render();
-    return { render: render, prefs: prefs };
+    // Native shell / widget navigation: a list switches to its tab, a task switches to its list and opens its detail screen.
+    function openTarget(target) {
+      if (target.kind === 'list') { if (!C.listLive(S(), target.id)) throw new Error('unknown list ' + target.id); selectTab(target.id); return; }
+      var t = target.kind === 'task' && task(target.id);
+      if (!t) throw new Error('unknown target ' + JSON.stringify(target));
+      selectTab(t.listId); openDetail(t.id);
+    }
+    return { render: render, prefs: prefs, open: openTarget };
   }
 
   root.TasksLayouts.mobile = { mount: mount };

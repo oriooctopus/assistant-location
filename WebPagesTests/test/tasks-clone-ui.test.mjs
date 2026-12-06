@@ -274,4 +274,43 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.editor').count(), 0);
   });
+
+  const seed = (ops) => serverOps(ops.map((o, i) => ({ opId: 'sd-' + listId + i + o.type + (o.id || ''), ts: Date.now() + i, ...o })));
+  const full = async () => (await serverState()).all.tasks.filter((t) => t.listId === listId);
+
+  it('Undo of completing a parent reopens the subtasks it flipped (not earlier-done ones); clearing completed then deletes nothing open', async () => {
+    await seed([{ type: 'task.create', id: 'P' + listId, listId, title: 'Charlie' },
+      { type: 'task.create', id: 'C' + listId, listId, parentId: 'P' + listId, title: 'Charlie child' },
+      { type: 'task.create', id: 'E' + listId, listId, parentId: 'P' + listId, title: 'Charlie early' },
+      { type: 'task.complete', id: 'E' + listId }]);
+    await page.reload(); await page.waitForSelector('html[data-ready]'); await page.waitForSelector('.trow.open');
+    await rowOf('Charlie').first().locator('.check').click();
+    await until(async () => (await full()).find((t) => t.title === 'Charlie child').completed, 'server cascaded the completion');
+    await page.click('.snack-act');
+    await until(async () => (await full()).every((t) => t.title === 'Charlie early' || !t.completed), 'server reopened parent and subtask');
+    assert.equal((await full()).find((t) => t.title === 'Charlie early').completed, true);
+    await page.click('.col .more, .col [data-act="List options"]');
+    await page.click('text=Delete all completed tasks');
+    await page.click('.dialog-actions [data-act="Delete"]');
+    await until(async () => (await full()).find((t) => t.title === 'Charlie early').deleted, 'completed task deleted');
+    assert.deepEqual((await full()).filter((t) => t.deleted).map((t) => t.title), ['Charlie early']);
+  });
+
+  it('window.__tasksOpen opens a task detail dialog or shows a list, also when called before the store is ready', async () => {
+    const other = 'other-' + listId;
+    await seed([{ type: 'list.create', id: other, title: 'Other list' }, { type: 'task.create', id: 'W' + listId, listId: other, title: 'Widget task' }]);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    await page.evaluate((id) => window.__tasksOpen({ kind: 'list', id }), other);
+    await page.waitForSelector('.col[data-col="' + other + '"]');
+    await page.evaluate((id) => window.__tasksOpen({ kind: 'task', id }), 'W' + listId);
+    await page.waitForSelector('.detail-dialog');
+    assert.equal(await page.inputValue('.d-title'), 'Widget task');
+    await page.addInitScript((id) => {
+      let f; Object.defineProperty(window, '__tasksOpen', { configurable: true, get: () => f, set: (v) => { f = v; window.__early = document.documentElement.dataset.ready ? 'ready' : 'before-ready'; v({ kind: 'task', id }); } });
+    }, 'W' + listId);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.equal(await page.evaluate(() => window.__early), 'before-ready');
+    await page.waitForSelector('.detail-dialog');
+    assert.equal(await page.inputValue('.d-title'), 'Widget task');
+  });
 });
