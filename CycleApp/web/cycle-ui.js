@@ -1493,15 +1493,18 @@ function ventCard(v) {
   return '<div class="vt" data-v="' + v.id + '"><p class="meta nm"><span>' + (mine ? 'You' : pnx(nameOf(v.author_id))) + ' &middot; ' + ventStamp(C.ms(v.created_at)) + (mine ? ' &middot; <i class="vtag">' + ventTag(v) + '</i>' : '') + ns('fight_vents', v.id).replace('<span', ' <span') + '</span>' + del + '</p><p>' + esc(v.body) + '</p>' + (mine ? ventFollowHtml(v) : '') + '<div class="edge"></div></div>';
 }
 // The composer (Who, Unlock, Follow up, box) stays folded behind a Vent button: drawn open it filled the fight screen with
-// settings for a vent he had not started (2026-12-06). It stays open while a draft has text, so a reload mid-vent shows the draft.
+// settings for a vent he had not started (2026-12-06). ui.d.vopen: 1 = opened by the button, 0 = folded by the chevron,
+// unset = open only while a draft has text (so a reload mid-vent shows the draft). The chevron folds even with text: the draft
+// stays in ui.d.vent and reappears on the next open.
 function ventSection(mk) {
   var vents = fightVents(mk.id), who = ui.d.vwho || 'tap', wait = ui.d.vwait || '0';
+  var open = ui.d.vopen === 1 || (ui.d.vopen !== 0 && !!val('vent').trim());
   // Folded with no vents yet: the button alone, since a "Vent" label over a "Vent" button reads twice.
-  if (!ui.d.vopen && !val('vent').trim()) return '<section class="list vent">' + (vents.length ? '<p class="lab">Vent</p>' + vents.map(ventCard).join('') : '') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
+  if (!open) return '<section class="list vent">' + (vents.length ? '<p class="lab">Vent</p>' + vents.map(ventCard).join('') : '') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
   var form = '<p class="lab vl">Who</p>' + seg(VENT_WHO, who, 'vwho', 'ty') + (who === 'me' ? '' : '<p class="lab vl">Unlock</p>' + seg(VENT_DELAY, wait, 'vwait', 'ty')) +
     '<p class="lab vl">Follow up</p>' + seg(VENT_FU, ui.d.vfu || '24', 'vfu', 'ty') +
     micTa('vent', 'nt', '', 'ventsave') + '<div class="save vsv" data-a="ventsave"' + (val('vent').trim() ? '' : ' hidden') + '>Save</div>';
-  return '<section class="list vent"><p class="lab">Vent</p>' + vents.map(ventCard).join('') + form + '</section>';
+  return '<section class="list vent"><p class="lab"><span class="dtg on" role="button" data-a="ventfold">Vent' + ic('chevr') + '</span></p>' + vents.map(ventCard).join('') + form + '</section>';
 }
 // My own vent by id, private or shared, or undefined once it is gone.
 function ventById(id) {
@@ -5423,7 +5426,14 @@ var ACT = {
   }),
   vwho: function (v) { ui.d.vwho = v; render(); },
   vwait: function (v) { ui.d.vwait = v; render(); },
-  ventopen: function () { ui.d.vopen = 1; render(); var t = document.querySelector('textarea[data-d="vent"]'); if (t) t.focus(); },
+  // Open, then bring the whole composer up: a plain focus() scrolled the box flush to the tab bar and hid Save under it.
+  ventopen: function () {
+    ui.d.vopen = 1; render();
+    var t = document.querySelector('textarea[data-d="vent"]'), sec = document.querySelector('section.vent');
+    if (t) t.focus({ preventScroll: true });
+    if (sec) sec.scrollIntoView({ block: 'start' });
+  },
+  ventfold: function () { ui.d.vopen = 0; render(); },
   ventsave: guard(saveVent),
   vfu: function (v) { ui.d.vfu = v; render(); },
   vfo: function (a) { var p = a.split(':'); ui.d['vfo-' + p[0]] = p[1]; render(); },

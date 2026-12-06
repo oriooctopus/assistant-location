@@ -792,7 +792,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .p2 .vt.cov .vc > span{font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#ffb86b;text-shadow:0 0 8px #ff4a2a}
 .p2 .vent .vsv[hidden]{display:none} /* .save's display:flex beats [hidden]; the main>.save guard misses this nesting */
 .p2 .vent .vl{margin-top:14px}
-.p2 .vent .vopen{margin-top:12px}
+.p2 .vent .vopen:not(:first-child){margin-top:12px} /* alone in the section it carries no gap meant for cards above */
 .p2 .vent textarea{min-height:72px}
 .p2 .vent .seg + .ta,.p2 .vent .seg + .vsv{margin-top:12px}
 .p2 .vent .ta{margin-top:12px}

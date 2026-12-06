@@ -93,6 +93,14 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.locator('textarea[data-d="vent"]').count(), 0, 'saved: folded again');
     assert.equal(await page.locator('[data-a="ventopen"]').count(), 1);
     await page.click('[data-a="ventopen"]');
+    await page.click('[data-a="ventfold"]');
+    assert.equal(await page.locator('textarea[data-d="vent"]').count(), 0, 'the chevron folds an empty composer');
+    await page.click('[data-a="ventopen"]');
+    await page.fill('textarea[data-d="vent"]', 'kept');
+    await page.click('[data-a="ventfold"]');
+    assert.equal(await page.locator('textarea[data-d="vent"]').count(), 0, 'the chevron folds a composer with text too');
+    await page.click('[data-a="ventopen"]');
+    assert.equal(await page.inputValue('textarea[data-d="vent"]'), 'kept', 'reopening shows the draft');
     await page.fill('textarea[data-d="vent"]', 'half written');
     await page.waitForTimeout(600); // draft persist is debounced
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
