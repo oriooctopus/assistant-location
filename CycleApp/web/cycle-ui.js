@@ -1492,19 +1492,19 @@ function ventCard(v) {
   var del = mine ? '<span class="ibs"><span class="ib" role="button" aria-label="Delete vent" data-a="ventdel:' + v.id + '">' + ic('trash') + '</span></span>' : '';
   return '<div class="vt" data-v="' + v.id + '"><p class="meta nm"><span>' + (mine ? 'You' : pnx(nameOf(v.author_id))) + ' &middot; ' + ventStamp(C.ms(v.created_at)) + (mine ? ' &middot; <i class="vtag">' + ventTag(v) + '</i>' : '') + ns('fight_vents', v.id).replace('<span', ' <span') + '</span>' + del + '</p><p>' + esc(v.body) + '</p>' + (mine ? ventFollowHtml(v) : '') + '<div class="edge"></div></div>';
 }
-// The composer (Who, Unlock, Follow up, box) stays folded behind a Vent button: drawn open it filled the fight screen with
-// settings for a vent he had not started (2026-12-06). ui.d.vopen: 1 = opened by the button, 0 = folded by the chevron,
-// unset = open only while a draft has text (so a reload mid-vent shows the draft). The chevron folds even with text: the draft
-// stays in ui.d.vent and reappears on the next open.
+// The fight's saved vents, under a Vent label; nothing when there are none. Writing one happens in Add more (Vent kind, see ventForm).
 function ventSection(mk) {
-  var vents = fightVents(mk.id), who = ui.d.vwho || 'tap', wait = ui.d.vwait || '0';
-  var open = ui.d.vopen === 1 || (ui.d.vopen !== 0 && !!val('vent').trim());
-  // Folded with no vents yet: the button alone, since a "Vent" label over a "Vent" button reads twice.
-  if (!open) return '<section class="list vent">' + (vents.length ? '<p class="lab">Vent</p>' + vents.map(ventCard).join('') : '') + '<div class="ghost vopen" data-a="ventopen">Vent</div></section>';
-  var form = '<p class="lab vl">Who</p>' + seg(VENT_WHO, who, 'vwho', 'ty') + (who === 'me' ? '' : '<p class="lab vl">Unlock</p>' + seg(VENT_DELAY, wait, 'vwait', 'ty')) +
+  var vents = fightVents(mk.id);
+  return vents.length ? '<section class="list vent"><p class="lab">Vent</p>' + vents.map(ventCard).join('') + '</section>' : '';
+}
+// The vent composer, drawn inside Add more when its Vent kind is picked. It sat in its own always-open section, which filled the
+// fight screen with Who/Unlock/Follow up for a vent he had not started, and once folded behind a button it was unclear those
+// settings were the vent's (2026-12-06). As a kind next to Note and Analysis the picked chip says what the settings belong to.
+function ventForm() {
+  var who = ui.d.vwho || 'tap', wait = ui.d.vwait || '0';
+  return '<div class="vform"><p class="lab vl">Who</p>' + seg(VENT_WHO, who, 'vwho', 'ty') + (who === 'me' ? '' : '<p class="lab vl">Unlock</p>' + seg(VENT_DELAY, wait, 'vwait', 'ty')) +
     '<p class="lab vl">Follow up</p>' + seg(VENT_FU, ui.d.vfu || '24', 'vfu', 'ty') +
-    micTa('vent', 'nt', '', 'ventsave') + '<div class="save vsv" data-a="ventsave"' + (val('vent').trim() ? '' : ' hidden') + '>Save</div>';
-  return '<section class="list vent"><p class="lab"><span class="dtg on" role="button" data-a="ventfold">Vent' + ic('chevr') + '</span></p>' + vents.map(ventCard).join('') + form + '</section>';
+    micTa('vent', 'nt', '', 'ventsave') + '<div class="save vsv" data-a="ventsave"' + (val('vent').trim() ? '' : ' hidden') + '>Save</div></div>';
 }
 // My own vent by id, private or shared, or undefined once it is gone.
 function ventById(id) {
@@ -1527,7 +1527,7 @@ function saveVent() {
   // The follow-up lives only in the private tier, for shared vents too: nothing about it is in the fight_vents row above.
   if (fuH) { S.priv.ventFollow[id] = { at: new Date(Date.parse(created) + fuH * 3600000).toISOString(), hours: fuH, done: null }; St.savePriv(); }
   St.reschedule();
-  draftSent(); ui.d.vent = ''; delete ui.d.vopen; render(); // saved: fold the composer back behind the Vent button
+  draftSent(); ui.d.vent = ''; ui.d.fnkind = 'note'; render(); // saved: Add more goes back to Note, as a saved note does
 }
 // ---- I'm upset ---------------------------------------------------------------------------------------------
 // A private four-step flow (Dump, Reminders, Turn it, Where it goes) that lives only in S.priv.upsets: never St.insert, never
@@ -1917,7 +1917,8 @@ SCREEN.fightdetail = function () {
   var notesHtml = !list ? '' : collapsed
     ? '<div class="srow" data-a="notestoggle"><span>' + live + (live === 1 ? ' note' : ' notes') + '</span>' + ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + (open ? '<section class="fns">' + list + '</section>' : '')
     : '<section class="fns">' + list + '</section>';
-  var nkind = ui.d.fnkind === 'analysis' ? 'analysis' : 'note';
+  // A vent draft with text reopens on the Vent kind (fnkind itself is not kept across a reload).
+  var nkind = ui.d.fnkind === 'analysis' || ui.d.fnkind === 'vent' ? ui.d.fnkind : ui.d.fnkind !== 'note' && val('vent').trim() ? 'vent' : 'note';
   var picks = nkind === 'analysis' ? linkChoices(mk) : [];
   var linkRow = picks.length ? '<p class="lab" style="margin-top:14px">Link earlier fights</p><div class="chips">' + picks.map(function (m) {
     var d = C.localDay(C.ms(m.at), tz());
@@ -1941,10 +1942,10 @@ SCREEN.fightdetail = function () {
     intensityPicker(myRating(mk), 'fightint') + (fightEditable(mk) ? fightForm(mk) : '') +
     (chips ? '<section class="meta2"><div class="rcs">' + chips + '</div></section>' : '') + ttCard(mk) +
     story + gapHtml + qHtml + textsHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
-    '<section><p class="lab">' + (!me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis']], nkind, 'fnkind', 'ty') + micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind)) + '</section>' +
+    '<section><p class="lab">' + (!me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
     // Save shows only once the note box has text: pinned to the screen bottom, it covered the summary while Oliver read it
     // (2026-11-03), and with no text it only went back. The input handler toggles `hidden` as he types (a re-render would drop the keyboard).
-    '<div class="save" data-a="notesave"' + (val('more').trim() ? '' : ' hidden') + '>Save</div>' + pending + del, { sheet: sh || (ui.ttEnd ? ttEndSheet() : ui.ttInfo ? ttInfoSheet() : '') });
+    (nkind === 'vent' ? '' : '<div class="save" data-a="notesave"' + (val('more').trim() ? '' : ' hidden') + '>Save</div>') + pending + del, { sheet: sh || (ui.ttEnd ? ttEndSheet() : ui.ttInfo ? ttInfoSheet() : '') });
 };
 
 // ---- Talk it through ---------------------------------------------------------------------------------------
@@ -5426,14 +5427,6 @@ var ACT = {
   }),
   vwho: function (v) { ui.d.vwho = v; render(); },
   vwait: function (v) { ui.d.vwait = v; render(); },
-  // Open, then bring the whole composer up: a plain focus() scrolled the box flush to the tab bar and hid Save under it.
-  ventopen: function () {
-    ui.d.vopen = 1; render();
-    var t = document.querySelector('textarea[data-d="vent"]'), sec = document.querySelector('section.vent');
-    if (t) t.focus({ preventScroll: true });
-    if (sec) sec.scrollIntoView({ block: 'start' });
-  },
-  ventfold: function () { ui.d.vopen = 0; render(); },
   ventsave: guard(saveVent),
   vfu: function (v) { ui.d.vfu = v; render(); },
   vfo: function (a) { var p = a.split(':'); ui.d['vfo-' + p[0]] = p[1]; render(); },

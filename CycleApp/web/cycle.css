@@ -790,14 +790,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .p2 .vt.cov .vc{position:relative;z-index:3;margin:0;min-height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center}
 .p2 .vt.cov .vc b{font-size:21px;font-weight:700;max-width:100%;color:#fff1d6;text-shadow:0 0 8px #ff7a2e;overflow-wrap:anywhere}
 .p2 .vt.cov .vc > span{font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#ffb86b;text-shadow:0 0 8px #ff4a2a}
-.p2 .vent .vsv[hidden]{display:none} /* .save's display:flex beats [hidden]; the main>.save guard misses this nesting */
-.p2 .vent .vl{margin-top:14px}
-.p2 .vent .vopen:not(:first-child){margin-top:12px} /* alone in the section it carries no gap meant for cards above */
-.p2 .vent textarea{min-height:72px}
-.p2 .vent .seg + .ta,.p2 .vent .seg + .vsv{margin-top:12px}
-.p2 .vent .ta{margin-top:12px}
-.p2 .vent .vsv{margin-top:12px;position:static}
-.p2 .vent .vt + .seg{margin-top:4px}
+.p2 .vform .vsv[hidden]{display:none} /* .save's display:flex beats [hidden]; the main>.save guard misses this nesting */
+.p2 .vform .vl{margin-top:14px}
+.p2 .vform textarea{min-height:72px}
+.p2 .vform .seg + .ta,.p2 .vform .seg + .vsv{margin-top:12px}
+.p2 .vform .ta{margin-top:12px}
+.p2 .vform .vsv{margin-top:12px;position:static}
 /* Follow-up on my own vent card: quiet, no ember. */
 .p2 .vt .vfu{position:relative;z-index:5;margin-top:10px;background:#0d0709} /* opaque: the ember canvas (z 4) drifts over the cards and its sparks must not show through the follow-up controls */
 .p2 .vt .vfu .meta{margin:0;color:var(--mu);font-size:13px}
