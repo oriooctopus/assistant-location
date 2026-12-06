@@ -68,7 +68,7 @@
     }
 
     // The clone's own mark (blue disc + check) sits where the reference has its product logo: 40px box at x=64.
-    var LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" fill="#1a73e8"/><path d="M12.5 20.5l5 5 10-10.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    var LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#3186ff"/><stop offset="1" stop-color="#9aa0ff"/></linearGradient></defs><circle cx="20" cy="21" r="17" fill="#bbe2ff"/><circle cx="20" cy="18.5" r="17" fill="url(#lg)"/><path d="M12.5 19l5.5 5.5 10-10.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     function header() {
       var st = store.status();
       return h('div', { class: 'header' },
