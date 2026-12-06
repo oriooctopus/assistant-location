@@ -39,13 +39,14 @@
     right: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
     left: 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z',
     subArrow: 'M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.59-3.58L13 9l6 6z',
-    attach: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
-    del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+    attach: 'M12 3L2.5 19h19L12 3zm0 4.3L17.9 17H6.1L12 7.3zM12 10l-2.6 4.5h5.2L12 10z',
+    del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5zM10 11v6h1.5v-6zm2.5 0v6H14v-6z',
     repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
     event: 'M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z',
     clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
     notes: 'M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z',
     sub: 'M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.59-3.58L13 9l6 6z',
+    target: 'M12 2a10 10 0 1010 10h-2a8 8 0 11-8-8V2zm0 4a6 6 0 106 6h-2a4 4 0 11-4-4V6zm0 4a2 2 0 102 2 2 2 0 00-2-2zm1-1l5-5 1.4 1.4-5 5z',
     drag: 'M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
     addTask: 'M22 5.18L10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8c1.57 0 3.04.46 4.28 1.25l1.45-1.45C16.1 2.67 14.13 2 12 2 6.48 2 2 6.48 2 12s4.48 10 10 10c1.73 0 3.36-.44 4.78-1.22l-1.5-1.5c-1 .46-2.11.72-3.28.72zm7-5h-3v2h3v3h2v-3h3v-2h-3v-3h-2v3z',
     help: 'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
@@ -73,23 +74,23 @@
   // items: { label, onClick, danger, checked, disabled, sub:[items] } or { sep:true }.
   // Closes on outside press, Escape, or after an item runs.
   var openMenus = [];
-  function closeMenus() { openMenus.splice(0).forEach(function (m) { m.remove(); }); document.removeEventListener('pointerdown', outside, true); }
+  function closeMenus() { openMenus.splice(0).forEach(function (m) { m.remove(); if (m._onClose) m._onClose(); }); document.removeEventListener('pointerdown', outside, true); }
   function outside(e) { if (!openMenus.some(function (m) { return m.contains(e.target); })) closeMenus(); }
   function menu(at, items, opts) {
     opts = opts || {};
     if (!opts.sub) closeMenus();
-    var m = h('div', { class: 'menu', role: 'menu' });
+    var m = h('div', { class: 'menu', role: 'menu' }); m._onClose = opts.onClose;
     items.forEach(function (it) {
       if (it.sep) { m.appendChild(h('div', { class: 'menu-sep' })); return; }
       if (it.head) { m.appendChild(h('div', { class: 'menu-head' }, it.head)); return; }
-      var row = h('div', { class: 'mi' + (it.danger ? ' danger' : '') + (it.selected ? ' selected' : '') + (it.icon ? ' has-ic' : '') + (it.disabled ? ' disabled' : ''), role: 'menuitem', 'data-label': it.label, tabindex: '-1',
+      var row = h('div', { class: 'mi' + (it.danger ? ' danger' : '') + (it.selected ? ' selected' : '') + ((it.icon || it.pad) ? ' has-ic' : '') + (it.disabled ? ' disabled' : ''), role: 'menuitem', 'data-label': it.label, tabindex: '-1',
         onclick: function (e) {
           e.stopPropagation();
           if (it.disabled) return;
           if (it.sub) { menu(row.getBoundingClientRect(), it.sub, { sub: true, side: true }); return; }
           closeMenus(); it.onClick();
         } },
-        it.icon ? h('span', { class: 'mi-ic' }, icon(it.icon)) : null, it.checked !== undefined ? h('span', { class: 'mi-check' }, it.checked ? icon('check') : null) : null, h('span', { class: 'mi-label' }, it.label), it.sub ? icon('right') : null);
+        it.icon ? h('span', { class: 'mi-ic' }, icon(it.icon)) : it.pad ? h('span', { class: 'mi-ic' }) : null, it.checked !== undefined ? h('span', { class: 'mi-check' }, it.checked ? icon('check') : null) : null, h('span', { class: 'mi-label' }, it.label), it.sub ? icon('right') : null);
       m.appendChild(row);
     });
     overlay().appendChild(m);

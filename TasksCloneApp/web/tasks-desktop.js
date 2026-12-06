@@ -7,7 +7,7 @@
   root.TasksLayouts = root.TasksLayouts || {};
 
   var SORT_LABELS = { my: 'My order', date: 'Date', starred: 'Starred recently', title: 'Title' };
-  var HOLD_MS = 320;
+  var HOLD_MS = 1000;
 
   function mount(app, store) {
     var prefs = loadPrefs();
@@ -146,7 +146,7 @@
           }, onblur: function (e) { commitRename(list, e.target.value); } })
         : h('span', { class: 'col-title', 'data-f-title': '' }, list.title);
       var col = colShell(list.id, h('div', { class: 'col-head-in' }, titleEl,
-        h('button', { class: 'icon-btn', 'aria-label': 'List options', 'data-act': 'List options', onclick: function (e) { listMenu(e.currentTarget.getBoundingClientRect(), list); } }, icon('more'))), body);
+        h('button', { class: 'icon-btn', 'aria-label': 'List options', 'data-act': 'List options', onclick: function (e) { col.classList.add('raised'); listMenu(e.currentTarget.getBoundingClientRect(), list, function () { col.classList.remove('raised'); }); } }, icon('more'))), body);
       col.addEventListener('contextmenu', function (e) { if (e.target.closest('.col-head')) { e.preventDefault(); listMenu({ x: e.clientX, y: e.clientY }, list); } });
       if (ui.renaming === list.id) setTimeout(function () { var i = col.querySelector('.rename'); if (i && document.activeElement !== i) { i.focus(); i.select(); } });
       return col;
@@ -178,8 +178,10 @@
         h('div', { class: 'tmain' },
           h('div', { class: 'ttitle' }, t.title),
           t.details ? h('div', { class: 'tdetails' }, t.details) : null,
+          o.done && t.completedAt ? h('div', { class: 'tdone' }, 'Completed: ' + new Date(t.completedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) : null,
           t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker(e.currentTarget, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
             icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
+        o.done ? h('button', { class: 'row-act del-act', 'aria-label': 'Delete task', 'data-act': 'Delete task', onclick: function () { del(t); } }, icon('del')) : null,
         o.done ? null : h('button', { class: 'row-act more', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
         o.done ? null : h('button', { class: 'star row-act' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO')));
       return el;
@@ -260,7 +262,7 @@
     // Menu items rendered exactly as in the reference but with no behaviour yet: noop is a deliberate follow-up (Deadline sort,
     // Print list, Clean up old tasks, Move to top, Add deadline, Add attachment).
     function noop() {}
-    function listMenu(at, l) {
+    function listMenu(at, l, onClose) {
       var lists = C.liveLists(S());
       var sortItem = function (k, label) { return { label: label || SORT_LABELS[k], checked: l.sort === k, onClick: k ? function () { store.dispatch('list.update', { id: l.id, fields: { sort: k } }); } : noop }; };
       U.menu(at, [
@@ -273,22 +275,22 @@
         { label: 'Print list', onClick: noop },
         { label: 'Delete all completed tasks', onClick: function () { clearCompletedDialog(l); } },
         { label: 'Clean up old tasks', disabled: true, onClick: noop }
-      ], { alignRight: true });
+      ], { alignRight: true, onClose: onClose });
     }
     function taskMenu(at, t, o) {
       var items = [];
-      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', onClick: function () { store.dispatch('task.reorder', { id: t.id, afterId: null }); } });
-      items.push({ label: 'Add deadline', icon: 'clock', onClick: noop });
+      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', pad: true, onClick: function () { store.dispatch('task.reorder', { id: t.id, afterId: null }); } });
+      items.push({ label: 'Add deadline', icon: 'target', onClick: noop });
       if (!t.parentId) items.push({ label: 'Add a subtask', icon: 'subArrow', onClick: function () { openEditor(t.listId, t.id); } });
-      if (!t.parentId) items.push({ label: 'Indent', onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
+      if (!t.parentId) items.push({ label: 'Indent', pad: true, onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
       else items.push({ label: 'Unindent', onClick: function () { store.dispatch('task.outdent', { id: t.id }); } });
       items.push({ label: 'Add attachment', icon: 'attach', onClick: noop });
-      items.push({ label: 'History', icon: 'history', onClick: function () { openHistory(t.id); } });
       items.push({ label: 'Delete', icon: 'del', onClick: function () { del(t); } });
       // The reference lists every list under the actions, the current one highlighted: picking one moves the task.
       if (!t.parentId) { items.push({ sep: true }); C.liveLists(S()).forEach(function (l) {
         items.push({ label: l.title, selected: l.id === t.listId, onClick: function () { if (l.id !== t.listId) store.dispatch('task.move', { id: t.id, listId: l.id }); } });
       }); }
+      items.push({ sep: true }, { label: 'History', icon: 'history', onClick: function () { openHistory(t.id); } });
       U.menu(at, items, { alignRight: true });
     }
 
