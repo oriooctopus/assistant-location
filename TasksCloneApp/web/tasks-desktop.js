@@ -11,7 +11,7 @@
 
   function mount(app, store) {
     var prefs = loadPrefs();
-    var ui = { adding: null, renaming: null, holdUntil: 0, holdTimer: null, focus: null, lastDeleted: null };
+    var ui = { adding: null, editing: null, renaming: null, holdUntil: 0, holdTimer: null, focus: null, lastDeleted: null };
     var detail = null;
 
     function loadPrefs() {
@@ -167,8 +167,9 @@
 
     // ---------------- task row ----------------
     function row(t, o) {
+      if (ui.editing && ui.editing.id === t.id && !o.done) return editRow(t, o);
       var el = h('div', { class: 'trow' + (o.sub ? ' sub' : '') + (o.done ? ' done' : ' open') + (t.starred ? ' starred' : ''), 'data-id': t.id, 'data-parent': t.parentId || '', tabindex: '0',
-        onclick: function (e) { if (!e.target.closest('.check,.star,.chip,.drag-handle,.row-act')) openDetail(t.id); },
+        onclick: function (e) { if (!e.target.closest('.check,.star,.chip,.drag-handle,.row-act')) startEdit(t); },
         oncontextmenu: function (e) { e.preventDefault(); taskMenu({ x: e.clientX, y: e.clientY }, t, o); },
         onkeydown: function (e) { rowKey(e, t, o); } },
         o.movable ? h('span', { class: 'drag-handle', 'aria-label': 'Drag', onpointerdown: function (e) { startDrag(e, el, t); } }, icon('drag')) : null,
@@ -185,7 +186,7 @@
     function rowKey(e, t, o) {
       if (e.target !== e.currentTarget) return;
       var mod = e.ctrlKey || e.metaKey;
-      if (e.key === 'Enter') { e.preventDefault(); openDetail(t.id); }
+      if (e.key === 'Enter') { e.preventDefault(); startEdit(t); }
       else if (e.key === ' ') { e.preventDefault(); o.done ? uncomplete(t) : complete(t, e.currentTarget); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); del(t); }
       else if (mod && e.key === ']') { e.preventDefault(); store.dispatch('task.indent', { id: t.id }); ui.focus = { row: t.id }; }
@@ -266,6 +267,7 @@
         { sep: true },
         { label: 'Rename list', onClick: function () { renameListDialog(l); } },
         { label: 'Delete list', disabled: lists.length < 2, onClick: function () { deleteListDialog(l); } },
+        { label: 'Move list to first position', disabled: lists[0] && lists[0].id === l.id, onClick: function () { store.dispatch('list.reorder', { id: l.id, afterId: null }); } },
         { sep: true },
         { label: 'Print list', onClick: noop },
         { label: 'Delete all completed tasks', onClick: function () { clearCompletedDialog(l); } },
@@ -280,6 +282,7 @@
       if (!t.parentId) items.push({ label: 'Indent', onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
       else items.push({ label: 'Unindent', onClick: function () { store.dispatch('task.outdent', { id: t.id }); } });
       items.push({ label: 'Add attachment', icon: 'attach', onClick: noop });
+      items.push({ label: 'History', icon: 'history', onClick: function () { openHistory(t.id); } });
       items.push({ label: 'Delete', icon: 'del', onClick: function () { del(t); } });
       // The reference lists every list under the actions, the current one highlighted: picking one moves the task.
       if (!t.parentId) { items.push({ sep: true }); C.liveLists(S()).forEach(function (l) {
@@ -453,82 +456,62 @@
     }
 
     // ---------------- detail / history dialog ----------------
-    function openDetail(id) {
-      if (detail) detail.close(false);
-      var t0 = task(id); if (!t0) return;
-      var body = h('div', { class: 'detail' });
-      var d = U.dialog({ title: 'Edit details', cls: 'detail-dialog', body: body, onClose: function () { commitDetail(); detail = null; } });
-      detail = d;
-      function commitDetail() {
-        var t = task(id); if (!t) return;
-        var title = body.querySelector('.d-title'), det = body.querySelector('.d-details');
-        if (!title) return;
-        var f = {};
-        if (title.value !== t.title) f.title = title.value;
-        if (det.value !== t.details) f.details = det.value;
-        if (Object.keys(f).length) store.dispatch('task.update', { id: id, fields: f });
+    // Change history of one task: a dialog opened from the task's kebab menu.
+    function openHistory(id) {
+      var box = h('div', { class: 'd-history' }, 'Loading');
+      U.dialog({ title: 'History', cls: 'detail-dialog', body: box, actions: [{ label: 'Done', primary: true, onClick: function () {} }] });
+      store.history('task', id).then(function (rows) {
+        box.innerHTML = '';
+        if (!rows.length) box.appendChild(h('div', { class: 'hist-empty' }, 'No changes'));
+        rows.slice().reverse().forEach(function (c) { box.appendChild(h('div', { class: 'hist-row', 'data-field': c.field }, h('span', { class: 'hist-when' }, new Date(c.ts).toLocaleString()), h('span', { class: 'hist-what' }, histText(c)))); });
+      }).catch(function (err) { box.innerHTML = ''; box.appendChild(h('div', { class: 'hist-err' }, 'Could not load history: ' + err.message)); });
+    }
+    // In-place row editor: clicking a row edits it where it sits. Title and details are drafted locally and saved on blur/Enter.
+    function startEdit(t) {
+      ui.editing = { id: t.id, title: t.title, details: t.details || '' };
+      ui.focus = { f: 'ed-title' };
+      render();
+    }
+    function flushEdit() {
+      var e = ui.editing; if (!e) return;
+      var t = task(e.id); if (!t || t.deleted) return;
+      var f = {};
+      if (e.title.trim() && e.title !== t.title) f.title = e.title.trim();
+      if (e.details !== (t.details || '')) f.details = e.details;
+      if (Object.keys(f).length) store.dispatch('task.update', { id: e.id, fields: f });
+    }
+    function endEdit() { flushEdit(); ui.editing = null; render(); }
+    function editRow(t, o) {
+      var e = ui.editing, today = C.today(), tomorrow = C.addDays(today, 1);
+      function upd(fields) { flushEdit(); ui.editing.title = fields.title !== undefined ? fields.title : ui.editing.title; ui.focus = { f: 'ed-title' }; store.dispatch('task.update', { id: t.id, fields: fields }); }
+      function pick(anchor) { U.datePicker(anchor, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); ui.focus = { f: 'ed-title' }; }); }
+      function quick(label, d) {
+        return h('button', { class: 'ed-chip' + (t.dueDate === d ? ' set' : ''), 'data-act': label, onclick: function () { flushEdit(); setDue(task(t.id), t.dueDate === d ? { date: null, time: null, repeat: null } : { date: d, time: t.dueTime, repeat: t.repeat }); ui.focus = { f: 'ed-title' }; } }, label);
       }
-      var histOpen = false;
-      function draw() {
-        var t = task(id);
-        if (!t || t.deleted) { d.close(false); return; }
-        var keep = { title: body.querySelector('.d-title'), det: body.querySelector('.d-details') };
-        var sv = { title: keep.title ? keep.title.value : t.title, det: keep.det ? keep.det.value : t.details };
-        var hadFocus = document.activeElement && body.contains(document.activeElement) ? document.activeElement.className : null;
-        body.innerHTML = '';
-        var subs = C.children(S(), t.id);
-        body.appendChild(h('div', { class: 'd-head' },
-          h('input', { class: 'd-title', placeholder: 'Title', 'aria-label': 'Title', value: sv.title }),
-          h('button', { class: 'star' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO'))));
-        body.appendChild(h('div', { class: 'd-row' }, icon('notes'), h('textarea', { class: 'd-details', placeholder: 'Details', 'aria-label': 'Details', rows: '2', value: sv.det })));
-        body.appendChild(h('div', { class: 'd-row' }, icon('event'), h('button', { class: 'chip big' + (t.dueDate ? ' set' : '') + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date/time', onclick: function (e) {
-          U.datePicker(e.currentTarget, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(id), r); });
-        } }, t.dueDate ? C.dateLabel(t.dueDate, t.dueTime) : 'Add date/time'),
-          t.repeat ? h('span', { class: 'd-repeat' }, icon('repeat'), C.repeatLabel(t.repeat)) : null));
-        var lists = C.liveLists(S());
-        body.appendChild(h('div', { class: 'd-row' }, icon('right'), h('select', { class: 'field d-list', 'aria-label': 'List', disabled: !!t.parentId, onchange: function (e) {
-          store.dispatch('task.move', { id: id, listId: e.target.value });
-        } }, lists.map(function (l) { return h('option', { value: l.id, selected: l.id === t.listId }, l.title); }))));
-        var subBox = h('div', { class: 'd-subs' }, subs.map(function (s) {
-          return h('div', { class: 'd-sub' + (s.completed ? ' done' : ''), 'data-id': s.id },
-            h('button', { class: 'check' + (s.completed ? ' on' : ''), 'aria-label': s.completed ? 'Mark incomplete' : 'Mark completed', onclick: function () { store.dispatch(s.completed ? 'task.uncomplete' : 'task.complete', { id: s.id }); } }, icon('check')),
-            h('span', { class: 'd-sub-title' }, s.title),
-            h('button', { class: 'icon-btn sm', 'aria-label': 'Delete subtask', onclick: function () { store.dispatch('task.delete', { id: s.id }); } }, icon('close')));
-        }));
-        if (!t.parentId) {
-          subBox.appendChild(h('div', { class: 'd-sub add' }, icon('sub'), h('input', { class: 'd-sub-input', placeholder: 'Add a subtask', 'aria-label': 'Add a subtask', onkeydown: function (e) {
-            if (e.key === 'Enter' && e.target.value.trim()) { store.dispatch('task.create', { id: C.uuid(), listId: t.listId, parentId: id, title: e.target.value.trim() }); }
-          } })));
-        }
-        body.appendChild(subBox);
-        var hist = h('div', { class: 'd-history' });
-        body.appendChild(h('div', { class: 'd-actions' },
-          h('button', { class: 'btn danger', 'data-act': 'Delete', onclick: function () { d.close(false); del(task(id)); } }, icon('del'), 'Delete'),
-          h('button', { class: 'btn', 'data-act': 'History', onclick: function () { histOpen = true; showHistory(hist); } }, 'History'),
+      function keys(field) { return function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); endEdit(); } else if (ev.key === 'Escape') { ev.stopPropagation(); ui.editing = null; render(); } }; }
+      var el = h('div', { class: 'editor edit' + (o.sub ? ' sub' : ''), 'data-id': t.id, onfocusout: function (ev) {
+        if (ev.relatedTarget && el.contains(ev.relatedTarget)) return;
+        setTimeout(function () {
+          if (!ui.editing || ui.editing.id !== t.id || !el.isConnected || el.contains(document.activeElement) || document.querySelector('.datepicker,.dialog,.menu')) return;
+          endEdit();
+        }, 0);
+      } },
+        h('span', { class: 'drag-handle edit-handle' }, icon('drag')),
+        h('button', { class: 'ed-check', 'aria-label': 'Mark completed', 'data-act': 'complete', onclick: function () { flushEdit(); ui.editing = null; complete(task(t.id), el); } }),
+        h('input', { class: 'ed-title', 'data-f': 'ed-title', placeholder: 'Title', value: e.title, 'aria-label': 'Title', oninput: function (ev) { e.title = ev.target.value; }, onkeydown: keys() }),
+        h('button', { class: 'row-act more on', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (ev) { taskMenu(ev.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
+        h('button', { class: 'star row-act on-hover' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { upd({ starred: !t.starred }); } }, icon(t.starred ? 'star' : 'starO')),
+        h('div', { class: 'ed-det' }, icon('notes'), h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: e.details, 'aria-label': 'Details', oninput: function (ev) { e.details = ev.target.value; }, onkeydown: keys() })),
+        h('div', { class: 'ed-row' },
+          t.dueDate
+            ? h('span', { class: 'ed-chip date-chip' + (C.overdue(t) ? ' overdue' : '') },
+                h('button', { class: 'dc-main', 'data-act': 'Date', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime))),
+                h('button', { class: 'dc-x', 'aria-label': 'Remove date', 'data-act': 'Remove date', onclick: function () { flushEdit(); setDue(task(t.id), { date: null, time: null, repeat: null }); ui.focus = { f: 'ed-title' }; } }, icon('close')))
+            : [quick('Today', today), quick('Tomorrow', tomorrow),
+               h('button', { class: 'ed-chip ic-only ed-date', 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('clock'))],
           h('span', { class: 'grow' }),
-          h('button', { class: 'btn primary', 'data-act': 'Done', onclick: function () { d.close(false); } }, 'Done')));
-        body.appendChild(hist);
-        if (histOpen) showHistory(hist);
-        if (hadFocus) { var f = body.querySelector('.' + hadFocus.split(' ')[0]); if (f && f.focus) f.focus(); }
-      }
-      function showHistory(box) {
-        commitDetail();
-        box.textContent = 'Loading';
-        store.history('task', id).then(function (rows) {
-          box.innerHTML = '';
-          if (!rows.length) box.appendChild(h('div', { class: 'hist-empty' }, 'No changes'));
-          rows.slice().reverse().forEach(function (c) { box.appendChild(h('div', { class: 'hist-row', 'data-field': c.field }, h('span', { class: 'hist-when' }, new Date(c.ts).toLocaleString()), h('span', { class: 'hist-what' }, histText(c)))); });
-        }).catch(function (err) { box.innerHTML = ''; box.appendChild(h('div', { class: 'hist-err' }, 'Could not load history: ' + err.message)); });
-      }
-      var sub = function () {
-        if (!detail || detail !== d) { return; }
-        // Typing must not be clobbered: redraw only the parts that change from outside (stars, subtasks, due, list).
-        var tt = task(id); if (!tt) return;
-        draw();
-      };
-      store.subscribe(sub);
-      draw();
-      setTimeout(function () { var i = body.querySelector('.d-title'); if (i) i.focus(); });
+          h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))));
+      return el;
     }
     function histText(c) {
       var v = function (x) { return x === null || x === undefined || x === '' ? 'none' : typeof x === 'object' ? JSON.stringify(x) : String(x); };
@@ -565,7 +548,7 @@
       if (prefs.view !== 'lists') prefs.view = 'lists';
       if (prefs.shown.indexOf(lid) < 0) prefs.shown.push(lid);
       savePrefs(); render();
-      if (t) openDetail(t.id);
+      if (t) startEdit(t);
     }
     return { render: render, prefs: prefs, open: openTarget };
   }

@@ -1,3 +1,9 @@
+/* Self-hosted fonts: Google Sans and Google Sans Flex, both SIL OFL 1.1 (from github.com/google/fonts ofl/googlesans and
+   ofl/googlesansflex; license texts sit next to the files in fonts/). Subset to Latin, variable weight 400-700, opsz pinned
+   at 14. "Google Sans Text" is not on Google Fonts; Google Sans is the nearest published face, so it answers to that name. */
+@font-face { font-family: "Google Sans Text"; src: url("fonts/GoogleSans-var.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Google Sans"; src: url("fonts/GoogleSans-var.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Google Sans Flex"; src: url("fonts/GoogleSansFlex-var.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 /* Desktop skin, pixel-matched to the tasks.google.com captures (values from the computed-style dumps in
    tasks-clone-reference/desktop/computed). Everything is scoped under body.dt, which tasks-desktop.js sets, so the
    shared components keep their phone styling. Fonts: the reference stack as declared; Google Sans is not self-hosted,
@@ -69,23 +75,23 @@ body.dt .desktop .col { width: 300px; background: var(--dt-col); border: 1px sol
 body.dt .desktop .col:hover { box-shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
 body.dt .desktop .col-grip { position: absolute; top: 4px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--dt-sep); opacity: 0; transition: opacity .2s; }
 body.dt .desktop .col:hover .col-grip { opacity: 1; }
-body.dt .desktop .col-head-in { height: 48px; padding: 0 8px 0 16px; margin-top: 0; }
-body.dt .desktop .col-head { flex: none; padding-top: 8px; }
+body.dt .desktop .col-head-in { height: 48px; padding: 8px 8px 0 16px; margin-top: 0; box-sizing: border-box; align-items: flex-start; }
+body.dt .desktop .col-head { flex: none; padding-top: 0; border-bottom: 0; }
 body.dt .desktop .col-title { font: 400 18px/24px var(--font); color: var(--dt-text); padding: 8px 0; flex: 1; }
 body.dt .desktop .rename { font: 400 18px/24px var(--font); color: var(--dt-text); border-bottom: 2px solid var(--dt-primary); }
-body.dt .desktop .col-head .icon-btn { width: 40px; height: 40px; color: var(--dt-icon); }
-body.dt .desktop .col-head .icon-btn .ic, body.dt .desktop .col-head .icon-btn svg { width: 24px; height: 24px; }
-body.dt .desktop .col-scroll { padding: 0 0 8px; }
-body.dt .desktop .add-row { width: calc(100% - 16px); margin: 0 8px 4px; height: 32px; padding: 0 8px; gap: 12px; border-radius: 16px; color: var(--dt-primary); font: 500 14px/18px var(--font-flex); }
+body.dt .desktop .col-head .icon-btn { width: 32px; height: 32px; margin-top: 4px; color: var(--dt-icon); }
+body.dt .desktop .col-head .icon-btn .ic, body.dt .desktop .col-head .icon-btn svg { width: 20px; height: 20px; }
+body.dt .desktop .col-scroll { padding: 0 8px 8px 0; }
+body.dt .desktop .add-row { width: 282px; margin: 4px 0 4px 8px; height: 32px; padding: 0 8px; gap: 12px; border-radius: 20px; color: var(--dt-primary); font: 500 14px/18px var(--font-flex); }
 body.dt .desktop .add-row:hover, body.dt .desktop .add-row:focus-visible { background: var(--dt-tonal); color: var(--dt-primary); }
-body.dt .desktop .add-row .ic, body.dt .desktop .add-row svg { width: 20px; height: 20px; margin-left: 1px; margin-right: 4px; }
+body.dt .desktop .add-row .ic, body.dt .desktop .add-row svg { width: 20px; height: 20px; margin: 0 8px 0 0; flex: none; font-weight: 300; }
 body.dt .desktop .add-row:hover { background: var(--dt-hover); }
 body.dt .desktop .group-head { padding: 12px 16px 4px; font: 500 12px/16px var(--font); color: var(--dt-icon); }
 body.dt .desktop .trow { padding: 6px 4px 6px 12px; min-height: 32px; gap: 0; align-items: flex-start; font: 400 14px/20px var(--font); margin: 0; }
 body.dt .desktop .trow:hover, body.dt .desktop .trow:focus-visible, body.dt .desktop .trow:focus-within { background: var(--dt-hover); }
 body.dt .desktop .trow.sub { padding-left: 36px; }
-body.dt .desktop .check { width: 28px; height: 28px; margin: -4px 12px 0 0; }
-body.dt .desktop .check::before { width: 20px; height: 20px; border: 2px solid var(--dt-icon); }
+body.dt .desktop .check { width: 28px; height: 28px; margin: -4px 12px -4px 0; }
+body.dt .desktop .check::before { width: 18px; height: 18px; border: 1.6px solid var(--dt-icon); }
 body.dt .desktop .check .ic, body.dt .desktop .check svg { width: 14px; height: 14px; margin: 3px; }
 body.dt .desktop .check:hover::before { border-color: var(--dt-primary); }
 body.dt .desktop .check.on::before, body.dt .desktop .trow.completing .check::before { background: var(--dt-primary); border-color: var(--dt-primary); }
@@ -192,3 +198,31 @@ body.dt .mi .mi-ic svg { width: 20px; height: 20px; margin: 2px; }
 body.dt .mi.selected { background: var(--dt-hover); }
 /* confirm / list dialogs: text-only action buttons as in the reference */
 body.dt .confirm-dialog .btn.primary, body.dt .list-dialog .btn.primary { background: none; color: var(--dt-primary); box-shadow: none; }
+
+/* In-place row editing (click a row): grey block, ring, title input, kebab + hover star, details, chips. Rects from computed/22. */
+body.dt .desktop .editor.edit { margin: 0; padding: 6px 0 8px 0; display: block; }
+body.dt .desktop .editor.edit .ed-check { left: 12px; top: 2px; width: 28px; height: 28px; background: none; border: 0; padding: 0; cursor: pointer; }
+body.dt .desktop .editor.edit .ed-check::before { left: 5px; top: 5px; width: 18px; height: 18px; border-width: 1.6px; }
+body.dt .desktop .editor.edit .ed-title { margin: 0 0 0 52px; width: 196px; display: block; }
+body.dt .desktop .editor.edit .ed-det { margin: 4px 0 0 52px; height: 20px; gap: 8px; }
+body.dt .desktop .editor.edit .ed-det .ic, body.dt .desktop .editor.edit .ed-det svg { width: 20px; height: 20px; }
+body.dt .desktop .editor.edit .ed-details { width: 198px; flex: none; }
+body.dt .desktop .editor.edit .ed-row { margin: 6px 8px 0 50px; gap: 4px; height: 32px; align-items: center; display: flex; padding: 0; }
+body.dt .desktop .editor.edit .ed-chip.ic-only { padding: 0 10px; }
+body.dt .desktop .editor.edit .ed-icon { width: 32px; height: 32px; }
+body.dt .desktop .editor.edit .row-act { position: absolute; top: 2px; margin: 0; opacity: 1; }
+body.dt .desktop .editor.edit .row-act.more { right: 10px; }
+body.dt .desktop .editor.edit:hover .row-act.more { right: 42px; }
+body.dt .desktop .editor.edit .star { right: 10px; margin: 0; width: 28px; height: 28px; color: var(--dt-icon); opacity: 0; }
+body.dt .desktop .editor.edit:hover .star, body.dt .desktop .editor.edit .star.on { opacity: 1; }
+body.dt .desktop .editor.edit .star.on { color: var(--dt-primary); }
+body.dt .desktop .editor.edit .edit-handle { opacity: 1; position: absolute; left: 2px; overflow: visible; top: 50%; margin-top: -10px; width: 12px; height: 20px; color: #c4c7c5; display: flex; }
+body.dt .desktop .editor.edit .edit-handle svg { width: 16px; height: 16px; }
+body.dt .desktop .editor.edit .ed-icon.on { color: var(--dt-primary); }
+body.dt .desktop .ttitle:last-child { margin-bottom: -2px; }
+body.dt .desktop .editor.edit .date-chip { display: inline-flex; align-items: center; padding: 0; background: rgba(68,71,70,.12); border-color: var(--dt-sep); color: #444746; gap: 0; }
+body.dt .desktop .editor.edit .date-chip button { display: inline-flex; align-items: center; height: 22px; color: inherit; font: inherit; }
+body.dt .desktop .editor.edit .date-chip .dc-main { padding: 0 4px 0 10px; gap: 6px; border-radius: 12px 0 0 12px; }
+body.dt .desktop .editor.edit .date-chip .dc-x { padding: 0 8px 0 2px; border-radius: 0 12px 12px 0; }
+body.dt .desktop .editor.edit .date-chip .ic, body.dt .desktop .editor.edit .date-chip svg { width: 16px; height: 16px; }
+body.dt .desktop .editor.edit .ed-chip.date-chip:hover { background: rgba(68,71,70,.18); color: #444746; border-color: var(--dt-sep); }

@@ -177,35 +177,53 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await until(async () => (await mine()).length === 1, 'restored');
   });
 
-  it('details dialog edits fields, adds a subtask, and History lists the server change log', async () => {
+  it('clicking a row edits it in place; History is in the kebab menu; subtask via kebab', async () => {
     await add('Original');
     await until(async () => (await mine()).length === 1, 'synced');
-    await rowOf('Original').click();
-    await page.fill('.d-title', 'Renamed');
-    await page.fill('.d-details', 'some notes');
-    await page.fill('.d-sub-input', 'sub one'); await page.press('.d-sub-input', 'Enter');
-    await page.click('.detail [data-act=History]');
-    await until(async () => (await mine()).some((t) => t.title === 'Renamed' && t.details === 'some notes'), 'edits synced');
-    await page.click('.detail [data-act=History]');
+    await rowOf('Original').locator('.ttitle').click();
+    assert.equal(await page.locator('.dialog').count(), 0, 'row click must not open a dialog');
+    await page.waitForSelector('.editor.edit .ed-title');
+    await page.fill('.editor.edit .ed-title', 'Renamed');
+    await page.fill('.editor.edit .ed-details', 'some notes');
+    await page.click('.editor.edit [data-act=Tomorrow]');
+    await page.press('.editor.edit .ed-title', 'Enter');
+    await until(async () => (await mine()).some((t) => t.title === 'Renamed' && t.details === 'some notes' && t.dueDate), 'edits synced');
+    assert.equal(await page.locator('.editor.edit').count(), 0, 'Enter closes the editor');
+    await rowOf('Renamed').locator('.row-act.more').click();
+    await page.click('.mi[data-label="Add a subtask"]');
+    await page.fill('.editor .ed-title', 'sub one'); await page.press('.editor .ed-title', 'Enter'); await page.keyboard.press('Escape');
+    await until(async () => (await mine()).length === 2, 'sub synced');
+    await rowOf('Renamed').locator('.row-act.more').click();
+    await page.click('.mi[data-label="History"]');
     await page.waitForSelector('.hist-row[data-field=title]');
-    // a later store change redraws the dialog; the open history must survive it
-    await page.fill('.d-sub-input', 'sub two'); await page.press('.d-sub-input', 'Enter');
-    await page.waitForSelector('.d-sub:has-text("sub two")');
-    await page.waitForSelector('.hist-row', { timeout: 3000 }); // still shown after the redraw
     assert.ok(await page.locator('.hist-row[data-field="*created"]').count());
     assert.match(await page.textContent('.hist-row[data-field=title] .hist-what'), /Original → Renamed|title: "Original" → "Renamed"/);
-    await page.click('.detail [data-act=Done]');
-    assert.deepEqual(await open(), ['Renamed', 'sub one', 'sub two']);
-    assert.equal(await page.locator('.trow.sub').count(), 2);
+    await page.click('.dialog [data-act=Done]');
+    assert.equal(await page.locator('.trow.sub').count(), 1);
   });
 
-  it('details dialog Delete removes the task and its server row', async () => {
+  it('kebab Delete removes the task and its server row', async () => {
     await add('Remove me');
     await until(async () => (await mine()).length === 1, 'synced');
-    await rowOf('Remove me').click();
-    await page.click('.detail [data-act=Delete]');
+    await rowOf('Remove me').locator('.row-act.more').click();
+    await page.click('.mi[data-label=Delete]');
     assert.deepEqual(await open(), []);
     await until(async () => (await mine()).length === 0, 'server delete');
+  });
+
+  it('list menu: Move list to first position reorders lists', async () => {
+    const mk = (id, title, afterId) => ({ opId: 'mv-' + id, ts: Date.now(), type: 'list.create', id, title, afterId });
+    await serverOps([mk('mvB' + listId, 'MvB', listId), mk('mvC' + listId, 'MvC', 'mvB' + listId)]);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    const order = () => page.evaluate(() => [...document.querySelectorAll('.nav-list')].map((e) => e.textContent.replace(/\d+$/, '').trim()));
+    const before = await order();
+    await page.click('.nav-list:has-text("MvC")', { button: 'right' });
+    await page.click('.mi[data-label="Move list to first position"]');
+    const after = await order();
+    assert.equal(after[0], 'MvC'); assert.equal(before.indexOf('MvC') > 0, true);
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.equal((await order())[0], 'MvC', 'persisted through the server');
+    await serverOps([{ opId: 'mvd-' + listId, ts: Date.now(), type: 'list.delete', id: 'mvB' + listId }, { opId: 'mve-' + listId, ts: Date.now(), type: 'list.delete', id: 'mvC' + listId }]);
   });
 
   it('list menu: sort by title reorders, delete completed asks first and clears', async () => {
@@ -266,12 +284,12 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
   it('date picker sets date and time on a task; Starred view lists starred tasks', async () => {
     await add('Dated');
     await rowOf('Dated').locator('.star').click();
-    await rowOf('Dated').click();
-    await page.click('.detail .chip.big');
+    await rowOf('Dated').locator('.ttitle').click();
+    await page.click('.editor.edit [data-act="Date/time"]');
     await page.click('.dp-day.today');
     await page.click('.dp-row[data-row=time]'); await page.click('.time-menu .mi[data-label="9:30 AM"]');
     await page.click('.datepicker [data-act=OK]');
-    await page.click('.detail [data-act=Done]');
+    await page.click('.editor.edit .ed-title'); await page.keyboard.press('Enter');
     assert.match(await page.textContent('.chip'), /Today, 9:30 AM/);
     await until(async () => (await mine()).some((t) => t.dueTime === '09:30' && t.starred), 'server has date+star');
     await page.click('[data-nav=starred]');
@@ -324,21 +342,21 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     assert.deepEqual((await full()).filter((t) => t.deleted).map((t) => t.title), ['Charlie early']);
   });
 
-  it('window.__tasksOpen opens a task detail dialog or shows a list, also when called before the store is ready', async () => {
+  it('window.__tasksOpen edits a task in place or shows a list, also when called before the store is ready', async () => {
     const other = 'other-' + listId;
     await seed([{ type: 'list.create', id: other, title: 'Other list' }, { type: 'task.create', id: 'W' + listId, listId: other, title: 'Widget task' }]);
     await page.reload(); await page.waitForSelector('html[data-ready]');
     await page.evaluate((id) => window.__tasksOpen({ kind: 'list', id }), other);
     await page.waitForSelector('.col[data-col="' + other + '"]');
     await page.evaluate((id) => window.__tasksOpen({ kind: 'task', id }), 'W' + listId);
-    await page.waitForSelector('.detail-dialog');
-    assert.equal(await page.inputValue('.d-title'), 'Widget task');
+    await page.waitForSelector('.editor.edit .ed-title');
+    assert.equal(await page.inputValue('.editor.edit .ed-title'), 'Widget task');
     await page.addInitScript((id) => {
       let f; Object.defineProperty(window, '__tasksOpen', { configurable: true, get: () => f, set: (v) => { f = v; window.__early = document.documentElement.dataset.ready ? 'ready' : 'before-ready'; v({ kind: 'task', id }); } });
     }, 'W' + listId);
     await page.reload(); await page.waitForSelector('html[data-ready]');
     assert.equal(await page.evaluate(() => window.__early), 'before-ready');
-    await page.waitForSelector('.detail-dialog');
-    assert.equal(await page.inputValue('.d-title'), 'Widget task');
+    await page.waitForSelector('.editor.edit .ed-title');
+    assert.equal(await page.inputValue('.editor.edit .ed-title'), 'Widget task');
   });
 });
