@@ -576,3 +576,19 @@ git checkout main && git merge events && git push
 Total files touched outside `Modules/Events/`: one — `sim-test.yml`. Two
 sessions appending different screenshot steps to it conflict only on adjacent
 lines; take both hunks.
+
+## Tasks (TasksCloneApp)
+
+Standalone app `com.oliverullman.tasksclone` plus the `TasksCloneWidget` extension: a clone of
+Google Tasks backed by the box's own server (`assistant/tasks-clone`, port 8348), with no Google sync.
+
+- `TasksCloneApp/web/` is the whole UI, shared by the phone shell and the desktop site. The server
+  serves this directory live, so a push updates the desktop site within one deploy tick. The phone
+  app loads the copy BUNDLED in the ipa, so web changes reach the phone only through a new
+  `ota-tasks-clone` build and a reinstall.
+- Writes are ops queued in IndexedDB and replayed to `POST /api/sync`; the app is fully usable offline.
+- Targets are generated into `Overland.xcodeproj` by `scripts/add_tasks_clone_app.py`. After a
+  pbxproj merge conflict, take the other side's file and rerun the script.
+- `ota-tasks-clone.yml` is dispatch-only. The dev box's OTA poller publishes it under `tasks-clone/`.
+- Tests: `WebPagesTests/test/tasks-clone-{ui,core,mobile}.test.mjs` and `tasks-shell.test.mjs`, run
+  with `TASKS_SERVER=<path to tasks-clone/server.mjs>`.
