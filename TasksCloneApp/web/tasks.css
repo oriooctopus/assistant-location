@@ -164,3 +164,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .d-history { max-height: 200px; overflow-y: auto; font-size: 12px; color: var(--text-2); }
 .d-history:empty { display: none; }
 .hist-row { display: flex; gap: 12px; padding: 4px 0; } .hist-when { flex: none; width: 150px; } .hist-what { color: var(--text); word-break: break-word; }
+
+/* first load with an empty cache: spinner until the first sync answers */
+.boot-spin { position: fixed; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; box-sizing: border-box; border: 3px solid rgba(128,128,128,.3); border-top-color: #0b57d0; border-radius: 50%; animation: boot-spin .8s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }

@@ -1,6 +1,6 @@
 // Caches the app shell so the page opens with the server unreachable. Network first (the
 // server injects the token into index.html), cache as the offline answer. /api/ is never cached.
-var CACHE = 'tasks-shell-v8';
+var CACHE = 'tasks-shell-v10';
 var SHELL = ['./', 'index.html', 'tasks.css', 'tasks-core.js', 'tasks-data.js', 'tasks-components.js', 'tasks-desktop.js', 'tasks-mobile.js', 'tasks-mobile.css', 'tasks-desktop.css', 'tasks-app.js', 'favicon.svg', 'fonts/GoogleSans-var.woff2', 'fonts/GoogleSansFlex-var.woff2'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));

@@ -225,6 +225,23 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     assert.ok(r2.t <= r2.k, 'hovered (star shown) kebab also clear of the title ' + JSON.stringify(r2));
   });
 
+  it('a fresh browser shows a spinner, not an empty shell, until the first sync answers', async () => {
+    const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p2 = await fresh.newPage();
+    let release; const gate = new Promise((r) => { release = r; });
+    await p2.route('**/api/sync', async (r) => { await gate; await r.continue(); });
+    await p2.goto(BASE + '/');
+    await p2.waitForSelector('.boot-spin');
+    await p2.waitForTimeout(500);
+    assert.equal(await p2.locator('.boot-spin').count(), 1, 'spinner visible while the sync is pending');
+    assert.equal(await p2.locator('[data-act="Create new list"]').count(), 0, 'no new-list affordance before data exists');
+    release();
+    await p2.waitForSelector('.col');
+    assert.equal(await p2.locator('.boot-spin').count(), 0, 'spinner gone once rendered');
+    assert.equal(await p2.locator('[data-act="Create new list"]').count(), 1, 'new-list affordance appears with the data');
+    await fresh.close();
+  });
+
   it('clicking a row edits it in place; History is in the kebab menu; subtask via kebab', async () => {
     await add('Original');
     await until(async () => (await mine()).length === 1, 'synced');

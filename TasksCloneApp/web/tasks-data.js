@@ -93,7 +93,7 @@
             j.lists.forEach(function (l) { base.lists[l.id] = l; });
             j.tasks.forEach(function (t) { base.tasks[t.id] = t; });
             cursor = j.cursor;
-            await persist(function () {
+            var persisted = persist(function () {
               var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox'], 'readwrite');
               sent.forEach(function (o) { tx.objectStore('outbox').delete(o.q); });
               j.lists.forEach(function (l) { tx.objectStore('lists').put(l); });
@@ -101,7 +101,8 @@
               tx.objectStore('kv').put(cursor, 'cursor');
               return txDone(tx);
             });
-            rebuild(); emit();
+            rebuild(); emit(); // render before the IndexedDB commit finishes
+            await persisted;
             if (!outbox.length) return;
           }
         } finally { syncing = null; emit(); }

@@ -18,11 +18,19 @@
   root.__tasksOpen = function (target) {
     if (root.TasksApp) root.TasksApp.open(target); else pendingOpen = target;
   };
-  store.ready().then(function () {
+  function mount() {
     root.TasksApp = pickLayout().mount(document.getElementById('app'), store);
     if (pendingOpen) { var t = pendingOpen; pendingOpen = null; root.TasksApp.open(t); }
-    store.start();
     document.documentElement.dataset.ready = '1';
+  }
+  store.ready().then(function () {
+    // A fresh browser has nothing cached: show a spinner (not an empty shell that looks like zero lists) until the first sync answers.
+    var has = function () { return Object.keys(store.state().lists).length > 0 || store.status().synced || store.status().error; };
+    if (has()) { mount(); store.start(); return; }
+    var spin = document.createElement('div'); spin.className = 'boot-spin'; spin.setAttribute('role', 'progressbar'); spin.setAttribute('aria-label', 'Loading');
+    document.getElementById('app').appendChild(spin);
+    store.subscribe(function () { if (!root.TasksApp && has()) { spin.remove(); mount(); } });
+    store.start();
   });
 
   if ('serviceWorker' in navigator && !root.TASKS_NO_SW) navigator.serviceWorker.register('sw.js');
