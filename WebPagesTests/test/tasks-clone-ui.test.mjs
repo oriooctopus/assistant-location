@@ -79,10 +79,10 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.click('.col .add-row');
     await page.keyboard.type('Water plants');
     await page.click('.ed-date');
-    await page.click('.dp-row[data-row=repeat]');
-    await page.selectOption('.repeat-dialog select', 'daily');
-    await page.click('.repeat-dialog [data-act=Done]');
-    await page.click('.datepicker [data-act=OK]');
+    await page.click('.dd-dialog .cal-day.today');
+    await page.click('.dd-repeat');
+    await page.click('.rp-dialog [data-act=Done]');
+    await page.click('.dd-dialog [data-act=Done]');
     await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
     const due = await page.evaluate((id) => Object.values(window.TasksStore.state().tasks).find((t) => t.listId === id).dueDate, listId);
     await page.click('.trow .check');
@@ -285,10 +285,33 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.waitForSelector('.create-dialog .cd-title');
     assert.equal(await page.locator('.cd-save').isDisabled(), true);
     await page.fill('.cd-title', 'From dialog'); await page.fill('.cd-details', 'dlg notes');
-    await page.selectOption('.cd select', listId);
+    await page.click('.cd [data-act=List]'); await page.click(`.sm-opt[data-value="${listId}"]`);
     await page.click('.cd-save');
     await page.waitForSelector('.trow:has-text("From dialog")');
     await until(async () => (await mine()).some((t) => t.title === 'From dialog' && t.details === 'dlg notes'), 'dialog task on server');
+  });
+
+  it('create dialog pickers: date, time and a custom repeat survive Save and a reload', async () => {
+    await page.click('.create');
+    await page.fill('.cd-title', 'Picker task');
+    await page.click('.cd [data-act=Date]'); await page.click('.pop .cal-nav .cal-btn[aria-label="Next month"]');
+    await page.click('.pop .cal-day:not(.other) >> nth=14');
+    await page.click('.cd [data-act=Time]'); await page.click('.tl-opt[data-time="09:00"]');
+    await page.click('.cd [data-act=Repeat]'); await page.click('.sm-opt[data-value=weekly]');
+    await page.click('.cd-save');
+    await page.waitForSelector('.trow:has-text("Picker task")');
+    await until(async () => (await mine()).some((t) => t.title === 'Picker task' && t.dueTime === '09:00' && t.repeat && t.repeat.freq === 'weekly'), 'picker values on server');
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    const t = (await mine()).find((x) => x.title === 'Picker task');
+    assert.match(t.dueDate, /^\d{4}-\d\d-15$/);
+    assert.match(await rowOf('Picker task').locator('.chip').textContent(), /9:00 AM/);
+  });
+
+  it('create-list Done stays disabled while the name is empty', async () => {
+    await page.click('.new-list, [data-act="Create new list"]');
+    assert.equal(await page.locator('.dialog [data-act=Done]').isDisabled(), true);
+    await page.fill('.dialog input', 'zz neutral'); 
+    assert.equal(await page.locator('.dialog [data-act=Done]').isDisabled(), false);
   });
 
   it('row kebab opens the task menu without opening the editor; inert items do nothing; a list entry moves the task', async () => {
@@ -313,14 +336,23 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await rowOf('Dated').locator('.star').click();
     await rowOf('Dated').locator('.ttitle').click();
     await page.click('.editor.edit [data-act="Date/time"]');
-    await page.click('.dp-day.today');
-    await page.click('.dp-row[data-row=time]'); await page.click('.time-menu .mi[data-label="9:30 AM"]');
-    await page.click('.datepicker [data-act=OK]');
+    await page.click('.dd-dialog .cal-day.today');
+    await page.click('.dd-time'); await page.click('.tl-opt[data-time="09:30"]');
+    await page.click('.dd-dialog [data-act=Done]');
     await page.click('.editor.edit .ed-title'); await page.keyboard.press('Enter');
     assert.match(await page.textContent('.chip'), /Today, 9:30 AM/);
     await until(async () => (await mine()).some((t) => t.dueTime === '09:30' && t.starred), 'server has date+star');
     await page.click('[data-nav=starred]');
     assert.deepEqual(await open(), ['Dated']);
+  });
+
+  it('Add a starred task presets the star', async () => {
+    await page.click('[data-nav=starred]');
+    await page.click('.star-add');
+    await page.fill('.cd-title', 'Starry');
+    await page.click('.cd [data-act=List]'); await page.click(`.sm-opt[data-value="${listId}"]`);
+    await page.click('.cd-save');
+    await until(async () => (await mine()).some((t) => t.title === 'Starry' && t.starred), 'starred on server');
   });
 
   it('dark system theme switches the surface colors', async () => {

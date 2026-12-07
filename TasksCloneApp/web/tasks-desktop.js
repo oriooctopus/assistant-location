@@ -184,7 +184,7 @@
           h('div', { class: 'ttitle' }, t.title),
           t.details ? h('div', { class: 'tdetails' }, t.details) : null,
           o.done && t.completedAt ? h('div', { class: 'tdone' }, 'Completed: ' + new Date(t.completedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) : null,
-          t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker(e.currentTarget, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
+          t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
             icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
         o.done ? h('button', { class: 'row-act del-act', 'aria-label': 'Delete task', 'data-act': 'Delete task', onclick: function () { del(t); } }, icon('del')) : null,
         o.done ? null : h('button', { class: 'row-act more', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
@@ -327,7 +327,7 @@
     function editor() {
       var a = ui.adding, today = C.today(), tomorrow = C.addDays(today, 1);
       function pick(anchor) {
-        U.datePicker(anchor, { date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; ui.focus = { f: 'ed-title' }; render(); });
+        U.datePicker({ date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; ui.focus = { f: 'ed-title' }; render(); });
       }
       function quick(label, d) {
         return h('button', { class: 'ed-chip' + (a.date === d ? ' set' : ''), 'data-act': label, onclick: function () { a.date = a.date === d ? null : d; if (!a.date) { a.time = null; a.repeat = null; } ui.focus = { f: 'ed-title' }; render(); } }, label);
@@ -372,19 +372,52 @@
       var now = new Date(), m = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 30) * 30; if (m >= 1440) m = 1410;
       st.time = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
       var body = h('div', { class: 'cd' }), save;
+      // Repeat presets as the reference lists them; each is a plain rule so the saved task goes through the same
+      // nextOccurrence path as a custom one. "Weekly on X" etc. follow the dialog's date.
+      function presets() {
+        var d = C.parseDate(st.date || C.today()), dn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+        var never = { type: 'never' };
+        return [{ value: 'none', label: 'Does not repeat', rule: null }, { value: 'daily', label: 'Daily', rule: { freq: 'daily', interval: 1, end: never } },
+          { value: 'weekly', label: 'Weekly on ' + dn, rule: { freq: 'weekly', interval: 1, byDay: [d.getDay()], end: never } },
+          { value: 'monthly', label: 'Monthly on day ' + d.getDate(), rule: { freq: 'monthly', interval: 1, end: never } },
+          { value: 'yearly', label: 'Annually on ' + U.longDate(C.ymd(d)).replace(/, \d+$/, ''), rule: { freq: 'yearly', interval: 1, end: never } },
+          { value: 'custom', label: 'Custom', rule: null }];
+      }
+      function presetOf(rule) {
+        if (!rule) return 'none';
+        var hit = presets().filter(function (p) { return p.rule && JSON.stringify(p.rule) === JSON.stringify(rule); })[0];
+        return hit ? hit.value : 'custom';
+      }
+      // The date input is read-only text ("December 6") that opens the calendar; the time input takes typed times.
+      function fit(input) { var s = h('span', { class: 'cd-measure' }, input.value || input.placeholder); document.body.appendChild(s); input.style.width = s.offsetWidth + 'px'; s.remove(); }
       function draw() {
         var hadFocus = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
         body.innerHTML = '';
         var title = h('input', { class: 'cd-title', 'data-f': 'cd-title', placeholder: 'Add title', 'aria-label': 'Title', value: st.title, oninput: function (e) { st.title = e.target.value; sync(); },
           onkeydown: function (e) { if (e.key === 'Enter' && st.title.trim()) save.click(); } });
-        body.appendChild(h('button', { class: 'cd-close icon-btn', 'aria-label': 'Close', onclick: function () { dlg.close(true); } }, icon('close')));
-        body.appendChild(title);
-        var dateBtn = h('button', { class: 'cd-chip', 'data-act': 'Date', onclick: function (e) { pickDate(e.currentTarget); } }, st.date ? C.dateLabel(st.date, null) : 'Add date');
-        body.appendChild(h('div', { class: 'cd-row' }, icon('clock'), dateBtn, st.allDay || !st.date ? null : h('button', { class: 'cd-chip', 'data-act': 'Time', onclick: function (e) { pickDate(e.currentTarget); } }, st.time ? C.timeLabel(st.time) : 'Add time')));
-        body.appendChild(h('label', { class: 'cd-row cd-all' }, h('input', { type: 'checkbox', checked: st.allDay, 'aria-label': 'All day', onchange: function (e) { st.allDay = e.target.checked; draw(); } }), h('span', null, 'All day')));
-        body.appendChild(h('div', { class: 'cd-row' }, h('button', { class: 'cd-select', 'data-act': 'Repeat', onclick: function (e) { pickDate(e.currentTarget); } }, h('span', null, st.repeat ? C.repeatLabel(st.repeat) : 'Does not repeat'), icon('dropDown'))));
-        body.appendChild(h('div', { class: 'cd-row cd-desc' }, icon('notes'), h('textarea', { class: 'cd-details', 'data-f': 'cd-details', placeholder: 'Add description', 'aria-label': 'Details', value: st.details, oninput: function (e) { st.details = e.target.value; } })));
-        body.appendChild(h('div', { class: 'cd-row' }, icon('checklist'), h('select', { class: 'cd-select', 'aria-label': 'List', onchange: function (e) { st.listId = e.target.value; } }, lists.map(function (l) { return h('option', { value: l.id, selected: l.id === st.listId }, l.title); }))));
+        body.appendChild(h('button', { class: 'cd-close', 'aria-label': 'Close', onclick: function () { dlg.close(true); } }, icon('close')));
+        body.appendChild(h('div', { class: 'cd-titlebox' }, title));
+        var dateIn = h('input', { class: 'cd-in', 'data-act': 'Date', 'aria-label': 'Set date', readonly: true, placeholder: 'Set date', value: st.date ? U.longDate(st.date) : '',
+          onfocus: function () { dateIn.select(); U.calendarPopover(dateIn.parentNode, st.date, function (s) { st.date = s; draw(); }); } });
+        var dateField = h('div', { class: 'cd-field cd-datef' }, dateIn);
+        var timeIn = h('input', { class: 'cd-in cd-timein', 'data-act': 'Time', 'aria-label': 'Set time', placeholder: 'Set time', value: st.time ? C.timeLabel(st.time) : '',
+          onfocus: function () { timeIn.select(); U.timeList(timeIn.parentNode, st.time, function (t) { st.time = t; draw(); }); },
+          onchange: function () { var t = timeIn.value.trim() ? parseTime(timeIn.value) : null; if (t !== undefined) st.time = t; draw(); },
+          onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); timeIn.blur(); U.closePops(); } } });
+        body.appendChild(h('div', { class: 'cd-row cd-when' }, h('span', { class: 'cd-ic' }, icon('clock')), dateField, st.allDay ? null : h('div', { class: 'cd-field cd-timef' }, timeIn)));
+        body.appendChild(h('label', { class: 'cd-all' }, h('input', { type: 'checkbox', checked: st.allDay, 'aria-label': 'All day', onchange: function (e) { st.allDay = e.target.checked; draw(); } }), h('span', null, 'All day')));
+        var repBtn = h('div', { class: 'cd-select', role: 'combobox', tabindex: '0', 'data-act': 'Repeat', 'aria-label': 'Set recurrence', onclick: function () {
+          U.selectMenu(repBtn, presets(), presetOf(st.repeat), function (v) {
+            if (v === 'custom') U.repeatDialog(st.repeat, st.date || C.today(), function (r, start) { st.repeat = r; st.date = start; draw(); }, { center: true });
+            else { st.repeat = presets().filter(function (p) { return p.value === v; })[0].rule; draw(); }
+          }, { width: 187 });
+        } }, h('span', null, st.repeat ? (presets().filter(function (p) { return p.value === presetOf(st.repeat); })[0].rule ? presets().filter(function (p) { return p.value === presetOf(st.repeat); })[0].label : C.repeatLabel(st.repeat)) : 'Does not repeat'), icon('dropDown'));
+        body.appendChild(h('div', { class: 'cd-row cd-rep' }, repBtn));
+        body.appendChild(h('div', { class: 'cd-row cd-desc' }, h('span', { class: 'cd-ic' }, icon('notes')), h('textarea', { class: 'cd-details', 'data-f': 'cd-details', placeholder: 'Add description', 'aria-label': 'Details', value: st.details, oninput: function (e) { st.details = e.target.value; } })));
+        var listBtn = h('div', { class: 'cd-select', role: 'combobox', tabindex: '0', 'data-act': 'List', 'aria-label': 'Task list', onclick: function () {
+          U.selectMenu(listBtn, lists.map(function (l) { return { label: l.title, value: l.id }; }), st.listId, function (v) { st.listId = v; draw(); });
+        } }, h('span', null, lists.filter(function (l) { return l.id === st.listId; })[0].title), icon('dropDown'));
+        body.appendChild(h('div', { class: 'cd-row cd-list' }, h('span', { class: 'cd-ic' }, icon('checklist')), listBtn));
         save = h('button', { class: 'btn primary cd-save', 'data-act': 'Save', disabled: !st.title.trim(), onclick: function () {
           if (!st.title.trim()) return;
           store.dispatch('task.create', { id: C.uuid(), listId: st.listId, title: st.title.trim(), details: st.details.trim() || undefined, dueDate: st.date || undefined,
@@ -393,13 +426,13 @@
           dlg.close(false);
         } }, 'Save');
         body.appendChild(h('div', { class: 'cd-actions' }, save));
+        fit(dateIn);
         if (hadFocus) { var f = body.querySelector('[data-f=' + hadFocus + ']'); if (f) f.focus(); }
       }
+      // Typed time text: a valid time, or undefined to keep the old value (the redraw restores the old text).
+      function parseTime(s) { return U.parseTimeText(s) || undefined; }
       function sync() { if (save) save.disabled = !st.title.trim(); }
-      function pickDate(anchor) {
-        U.datePicker(anchor, { date: st.date, time: st.time, repeat: st.repeat }, function (r) { st.date = r.date; st.time = r.time; st.repeat = r.repeat; draw(); });
-      }
-      var dlg = U.dialog({ cls: 'create-dialog', body: body, title: '', noScrimClose: false });
+      var dlg = U.dialog({ cls: 'create-dialog', body: body, title: '', noScrimClose: false, onClose: U.closePops });
       draw();
       setTimeout(function () { var i = body.querySelector('.cd-title'); if (i) i.focus(); });
     }
@@ -522,7 +555,7 @@
     function editRow(t, o) {
       var e = ui.editing, today = C.today(), tomorrow = C.addDays(today, 1);
       function upd(fields) { flushEdit(); ui.editing.title = fields.title !== undefined ? fields.title : ui.editing.title; ui.focus = { f: 'ed-title' }; store.dispatch('task.update', { id: t.id, fields: fields }); }
-      function pick(anchor) { U.datePicker(anchor, { date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); ui.focus = { f: 'ed-title' }; }); }
+      function pick(anchor) { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); ui.focus = { f: 'ed-title' }; }); }
       function quick(label, d) {
         return h('button', { class: 'ed-chip' + (t.dueDate === d ? ' set' : ''), 'data-act': label, onclick: function () { flushEdit(); setDue(task(t.id), t.dueDate === d ? { date: null, time: null, repeat: null } : { date: d, time: t.dueTime, repeat: t.repeat }); ui.focus = { f: 'ed-title' }; } }, label);
       }
@@ -559,7 +592,7 @@
 
     // ---------------- global ----------------
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { if (U.closeTopDialog()) return; U.closeMenus(); return; }
+      if (e.key === 'Escape') { if (U.closePops()) return; if (U.closeTopDialog()) return; U.closeMenus(); return; }
       var t = e.target;
       if (t.closest && t.closest('input,textarea,select,[contenteditable]')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;

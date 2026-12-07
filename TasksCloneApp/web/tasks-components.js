@@ -159,112 +159,176 @@
     return ('0' + hh).slice(-2) + ':' + ('0' + mm).slice(-2);
   }
 
-  // ---------------- date / time / repeat picker ----------------
-  // init: { date, time, repeat }. onDone receives the new { date, time, repeat }.
-  function datePicker(anchor, init, onDone) {
-    var st = { date: init.date, time: init.time, repeat: init.repeat };
-    var vd = C.parseDate(st.date || C.today()); var vy = vd.getFullYear(), vm = vd.getMonth();
-    var pop = h('div', { class: 'datepicker', role: 'dialog', 'aria-label': 'Date' });
+  // ---------------- anchored popovers (calendar, time list, select menu) ----------------
+  // One open at a time. They sit above dialogs (z-index in tasks-desktop.css) and close on an outside press;
+  // the anchor field is exempt so its own click handler can toggle without close-then-reopen flicker.
+  var pops = [];
+  function closePops() { var any = pops.length > 0; pops.splice(0).forEach(function (p) { p.el.remove(); document.removeEventListener('pointerdown', p.out, true); if (p.onClose) p.onClose(); }); return any; }
+  function popover(el, anchor, o) {
+    closePops();
+    el.classList.add('pop');
+    overlay().appendChild(el);
+    var p = { el: el, onClose: o.onClose, out: function (e) { if (!el.contains(e.target) && !(anchor && anchor.contains(e.target))) closePops(); } };
+    pops.push(p);
+    var r = anchor.getBoundingClientRect(), hh = el.offsetHeight, w = el.offsetWidth;
+    var top = r.bottom + (o.gap || 0);
+    // Below the anchor unless it would run off the viewport, then above (the list-menu reference opens upward).
+    if (top + hh > innerHeight - 8) top = Math.max(8, r.top - (o.gap || 0) - hh);
+    el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    el.style.top = top + 'px';
+    setTimeout(function () { document.addEventListener('pointerdown', p.out, true); });
+    return p;
+  }
+  var MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  // "December 6", with the year only when it is not the current one (the reference fields show bare month and day).
+  function longDate(s) { var d = C.parseDate(s); return MONTH_FULL[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== C.parseDate(C.today()).getFullYear() ? ', ' + d.getFullYear() : ''); }
+  function shortDate(s) { var d = C.parseDate(s); return C.MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear(); }
+
+  // Month grid. o.sel is the picked date (or null), o.onPick(date) fires on a day press. Six rows are always
+  // rendered so the popover height does not jump between months (the reference reserves them too).
+  function calendar(o) {
+    var vd = C.parseDate(o.sel || C.today()), vy = vd.getFullYear(), vm = vd.getMonth();
+    var el = h('div', { class: 'cal', role: 'region', 'aria-label': 'Calendar' });
     function draw() {
-      pop.innerHTML = '';
-      var title = C.MON[vm] + ' ' + vy;
-      pop.appendChild(h('div', { class: 'dp-head' }, h('span', { class: 'dp-title' }, title),
-        h('button', { class: 'icon-btn', 'aria-label': 'Previous month', onclick: function () { vm--; if (vm < 0) { vm = 11; vy--; } draw(); } }, icon('left')),
-        h('button', { class: 'icon-btn', 'aria-label': 'Next month', onclick: function () { vm++; if (vm > 11) { vm = 0; vy++; } draw(); } }, icon('right'))));
-      var grid = h('div', { class: 'dp-grid' });
-      C.DAY.forEach(function (d) { grid.appendChild(h('div', { class: 'dp-dow' }, d[0])); });
-      var first = new Date(vy, vm, 1), start = new Date(vy, vm, 1 - first.getDay());
-      for (var i = 0; i < 42; i++) {
-        var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), s = C.ymd(d);
-        grid.appendChild(h('button', { class: 'dp-day' + (d.getMonth() !== vm ? ' other' : '') + (s === C.today() ? ' today' : '') + (s === st.date ? ' sel' : ''),
-          'data-date': s, onclick: (function (s) { return function () { st.date = s; draw(); }; })(s) }, String(d.getDate())));
+      el.innerHTML = '';
+      el.appendChild(h('div', { class: 'cal-head' }, h('span', { class: 'cal-title' }, MONTH_FULL[vm] + ' ' + vy),
+        h('span', { class: 'cal-nav' },
+          h('button', { class: 'cal-btn', 'aria-label': 'Previous month', onclick: function () { vm--; if (vm < 0) { vm = 11; vy--; } draw(); } }, icon('left')),
+          h('button', { class: 'cal-btn', 'aria-label': 'Next month', onclick: function () { vm++; if (vm > 11) { vm = 0; vy++; } draw(); } }, icon('right')))));
+      var tb = h('tbody'), first = new Date(vy, vm, 1), start = new Date(vy, vm, 1 - first.getDay());
+      // Only rows that touch the month are drawn; the .cal box keeps the six-row height (302px in the reference).
+      var last = new Date(vy, vm + 1, 0).getDate();
+      for (var r = 0; r < 6 && r * 7 < first.getDay() + last; r++) {
+        var tr = h('tr');
+        for (var c = 0; c < 7; c++) {
+          var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + r * 7 + c), s = C.ymd(d);
+          tr.appendChild(h('td', null, h('button', { class: 'cal-day' + (d.getMonth() !== vm ? ' other' : '') + (s === C.today() ? ' today' : '') + (s === o.sel ? ' sel' : ''),
+            'data-date': s, onclick: (function (s) { return function () { o.sel = s; draw(); o.onPick(s); }; })(s) }, String(d.getDate()))));
+        }
+        tb.appendChild(tr);
       }
-      pop.appendChild(grid);
-      pop.appendChild(h('div', { class: 'dp-row', 'data-row': 'time', onclick: function (e) { pickTime(e.currentTarget); } }, icon('clock'),
-        h('span', { class: 'dp-row-text' }, st.time ? C.timeLabel(st.time) : 'Add time'),
-        st.time ? h('button', { class: 'icon-btn sm', 'aria-label': 'Clear time', onclick: function (e) { e.stopPropagation(); st.time = null; draw(); } }, icon('close')) : null));
-      pop.appendChild(h('div', { class: 'dp-row', 'data-row': 'repeat', onclick: function () {
-        if (!st.date) st.date = C.today();
-        repeatDialog(st.repeat, function (r) { st.repeat = r; draw(); });
-      } }, icon('repeat'), h('span', { class: 'dp-row-text' }, st.repeat ? C.repeatLabel(st.repeat) : 'Does not repeat')));
-      pop.appendChild(h('div', { class: 'dp-actions' },
-        h('button', { class: 'btn', 'data-act': 'Clear', onclick: function () { finish(); onDone({ date: null, time: null, repeat: null }); } }, 'Clear'),
-        h('span', { class: 'grow' }),
-        h('button', { class: 'btn', 'data-act': 'Cancel', onclick: finish }, 'Cancel'),
-        h('button', { class: 'btn primary', 'data-act': 'OK', onclick: function () {
-          finish();
-          if (!st.date) onDone({ date: null, time: null, repeat: null });
-          else onDone({ date: st.date, time: st.time, repeat: st.repeat });
-        } }, 'OK')));
+      el.appendChild(h('table', { class: 'cal-grid', role: 'grid' }, h('thead', null, h('tr', null, C.DAY.map(function (d) { return h('th', null, h('div', null, d[0])); }))), tb));
     }
-    function pickTime(rowEl) {
-      var items = timeOptions().map(function (t) { return { label: C.timeLabel(t), checked: t === st.time, onClick: function () { st.time = t; if (!st.date) st.date = C.today(); draw(); } }; });
-      var m = menu(rowEl.getBoundingClientRect(), items, { sub: true });
-      m.classList.add('time-menu');
-      m.style.top = Math.max(8, Math.min(rowEl.getBoundingClientRect().bottom, innerHeight - m.offsetHeight - 8)) + 'px';
-      var sel = m.querySelector('.mi-check svg'); if (sel) sel.closest('.mi').scrollIntoView({ block: 'center' });
-    }
-    function outsideDown(e) {
-      if (pop.contains(e.target) || e.target.closest('.menu,.dialog')) return;
-      finish();
-    }
-    function finish() { pop.remove(); document.removeEventListener('pointerdown', outsideDown, true); closeMenus(); }
-    pop.addEventListener('pointerdown', function (e) { if (!e.target.closest('.dp-row[data-row=time]')) closeMenus(); });
     draw();
-    overlay().appendChild(pop);
-    var r = anchor.getBoundingClientRect();
-    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
-    pop.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - pop.offsetHeight - 8)) + 'px';
-    setTimeout(function () { document.addEventListener('pointerdown', outsideDown, true); });
-    return { close: finish };
+    return el;
+  }
+  function calendarPopover(anchor, sel, onPick) {
+    var cal = calendar({ sel: sel, onPick: function (s) { closePops(); onPick(s); } });
+    popover(h('div', { class: 'pop-cal' }, cal), anchor, { gap: 8 });
   }
 
-  function repeatDialog(rule, onDone) {
-    var r = rule ? JSON.parse(JSON.stringify(rule)) : null;
-    var st = { freq: r ? r.freq : 'none', interval: r ? r.interval : 1, byDay: r && r.byDay ? r.byDay.slice() : [], end: r ? r.end : { type: 'never' } };
-    var body = h('div', { class: 'repeat-body' });
+  // Half-hour time list, 200px tall, selected row centred. cur may be null (nothing chosen): 9:00 AM is then the
+  // highlighted row, as in the reference with an empty time field.
+  function timeList(anchor, cur, onPick) {
+    var opts = []; for (var m = 0; m < 1440; m += 30) opts.push(('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2));
+    var hi = cur || '09:00';
+    var el = h('div', { class: 'tl', role: 'listbox', 'aria-label': 'List of time values' }, opts.map(function (t) {
+      return h('div', { class: 'tl-opt' + (t === hi ? ' sel' : ''), role: 'option', 'data-time': t, onclick: function () { closePops(); onPick(t); } }, C.timeLabel(t));
+    }));
+    popover(el, anchor, { gap: 8 });
+    var i = opts.indexOf(hi); if (i >= 0) el.scrollTop = i * 40 - 80;
+  }
+
+  // Dropdown for the select-style fields (repeat presets, unit, list). items: [{label, value}], cur: value.
+  function selectMenu(anchor, items, cur, onPick, o) {
+    o = o || {};
+    var el = h('div', { class: 'sm', role: 'listbox' }, items.map(function (it) {
+      return h('div', { class: 'sm-opt' + (it.value === cur ? ' sel' : ''), role: 'option', 'data-value': it.value, onclick: function () { closePops(); onPick(it.value); } }, it.label);
+    }));
+    if (o.width) el.style.width = o.width + 'px'; else el.style.width = anchor.getBoundingClientRect().width + 'px';
+    return popover(el, anchor, { gap: 0 });
+  }
+
+  // ---------------- inline date dialog (calendar, time, repeat) ----------------
+  // The reference pins this to the top right of the window. init: { date, time, repeat }; onDone gets the new
+  // { date, time, repeat }. An empty date on Done clears the whole due setting.
+  function datePicker(init, onDone) {
+    var st = { date: init.date, time: init.time, repeat: init.repeat };
+    var timeIn = h('input', { class: 'dd-time', 'aria-label': 'Set time', placeholder: 'Set time', value: st.time ? C.timeLabel(st.time) : '',
+      onfocus: function () { timeList(timeIn.parentNode, st.time, setTime); },
+      onclick: function () { if (!document.querySelector('.tl')) timeList(timeIn.parentNode, st.time, setTime); },
+      onchange: function () {
+        if (!timeIn.value.trim()) { st.time = null; return; }
+        var t = parseTimeText(timeIn.value); if (t) { st.time = t; if (!st.date) st.date = C.today(); }
+        timeIn.value = st.time ? C.timeLabel(st.time) : '';
+      },
+      onkeydown: function (e) { if (e.key === 'Enter') { timeIn.blur(); closePops(); } } });
+    function setTime(t) { st.time = t; if (!st.date) st.date = C.today(); timeIn.value = C.timeLabel(t); }
+    var cal = calendar({ sel: st.date, onPick: function (s) { st.date = s; } });
+    var repBtn = h('button', { class: 'dd-repeat', 'data-act': 'Repeat', onclick: openRepeat }, st.repeat ? C.repeatLabel(st.repeat) : 'Repeat');
+    var body = h('div', { class: 'dd' }, cal,
+      h('div', { class: 'dd-row' }, h('span', { class: 'dd-ic' }, icon('clock')), h('div', { class: 'dd-field' }, timeIn)),
+      h('div', { class: 'dd-row' }, h('span', { class: 'dd-ic' }, icon('repeat')), repBtn));
+    var d = dialog({ cls: 'dd-dialog', title: 'Date picker', body: body, actions: [
+      { label: 'Cancel', onClick: function () {} },
+      { label: 'Done', primary: true, onClick: function () {
+        if (!st.date) onDone({ date: null, time: null, repeat: null });
+        else onDone({ date: st.date, time: st.time, repeat: st.repeat });
+      } }], onClose: closePops });
+    d.box.removeChild(d.box.querySelector('.dialog-title'));
+    // The repeat dialog takes this one's place (same corner) and hands the rule and start date back.
+    function openRepeat() {
+      if (!st.date) st.date = C.today();
+      d.el.style.display = 'none';
+      repeatDialog(st.repeat, st.date, function (r, start) { st.repeat = r; st.date = start; var nc = calendar({ sel: st.date, onPick: function (s) { st.date = s; } }); cal.parentNode.replaceChild(nc, cal); cal = nc; repBtn.textContent = r ? C.repeatLabel(r) : 'Repeat'; },
+        { onClose: function () { d.el.style.display = ''; } });
+    }
+    return d;
+  }
+
+  // ---------------- repeat dialog ----------------
+  // rule: current rule or null; start: the first-occurrence date. onDone(rule, start). o.center puts it mid-window
+  // (create dialog); otherwise it takes the top-right corner like the date dialog.
+  var UNITS = [{ label: 'day', value: 'daily' }, { label: 'week', value: 'weekly' }, { label: 'month', value: 'monthly' }, { label: 'year', value: 'yearly' }];
+  // Default "On" date and "After" count when the ends row is first chosen. 30 days / 30 occurrences come from the
+  // reference for daily; the weekly 91 days (13 weeks) is one reading; monthly and yearly are guesses.
+  var END_DAYS = { daily: 30, weekly: 91, monthly: 365, yearly: 365 * 5 };
+  function repeatDialog(rule, start, onDone, o) {
+    o = o || {};
+    var st = { freq: rule ? rule.freq : 'daily', interval: rule ? rule.interval : 1, byDay: rule && rule.byDay ? rule.byDay.slice() : [], start: start,
+      end: rule ? JSON.parse(JSON.stringify(rule.end)) : { type: 'never' } };
+    var endDate = st.end.type === 'date' ? st.end.date : C.addDays(st.start, END_DAYS[st.freq]), endCount = st.end.type === 'count' ? st.end.count : 30;
+    var body = h('div', { class: 'rp' });
     function draw() {
       body.innerHTML = '';
-      var sel = h('select', { class: 'field', 'aria-label': 'Repeat', onchange: function (e) { st.freq = e.target.value; draw(); } },
-        [['none', 'Does not repeat'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']].map(function (o) {
-          return h('option', { value: o[0], selected: o[0] === st.freq }, o[1]);
-        }));
-      body.appendChild(sel);
-      if (st.freq === 'none') return;
-      var unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[st.freq];
-      body.appendChild(h('div', { class: 'rp-row' }, h('span', null, 'Repeat every'),
-        h('input', { class: 'field num', type: 'number', min: '1', value: String(st.interval), 'aria-label': 'Interval', oninput: function (e) { st.interval = Math.max(1, parseInt(e.target.value, 10) || 1); } }),
-        h('span', null, unit + (st.interval === 1 ? '' : 's'))));
+      var numIn = h('input', { class: 'rp-num', 'aria-label': 'Recurrence interval', value: String(st.interval), oninput: function (e) { st.interval = Math.max(1, parseInt(e.target.value, 10) || 1); } });
+      var unit = h('div', { class: 'rp-unit', role: 'combobox', tabindex: '0', 'data-act': 'Unit', onclick: function () {
+        selectMenu(unit, UNITS, st.freq, function (v) { st.freq = v; if (v === 'weekly' && !st.byDay.length) st.byDay = [C.parseDate(st.start).getDay()]; if (st.end.type === 'date') { /* keep the chosen date */ } draw(); });
+      } }, h('span', { class: 'rp-unit-text' }, UNITS.filter(function (u) { return u.value === st.freq; })[0].label), icon('dropDown'));
+      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Repeats every'), h('div', { class: 'rp-line' }, h('div', { class: 'rp-numbox' }, numIn), unit)));
       if (st.freq === 'weekly') {
-        body.appendChild(h('div', { class: 'rp-days' }, C.DAY.map(function (d, i) {
-          return h('button', { class: 'rp-day' + (st.byDay.indexOf(i) >= 0 ? ' on' : ''), 'aria-label': d, 'data-day': i, onclick: function () {
-            var k = st.byDay.indexOf(i); if (k >= 0) st.byDay.splice(k, 1); else st.byDay.push(i); draw();
+        body.appendChild(h('div', { class: 'rp-sec rp-days' }, C.DAY.map(function (d, i) {
+          return h('button', { class: 'rp-day' + (st.byDay.indexOf(i) >= 0 ? ' on' : ''), 'aria-label': ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], 'data-day': i, onclick: function () {
+            var k = st.byDay.indexOf(i); if (k >= 0) { if (st.byDay.length > 1) st.byDay.splice(k, 1); } else st.byDay.push(i); draw();
           } }, d[0]);
         })));
       }
-      body.appendChild(h('div', { class: 'rp-ends' }, h('div', { class: 'rp-label' }, 'Ends'),
-        endRow('never', 'Never'),
-        endRow('date', 'On', h('input', { class: 'field', type: 'date', 'aria-label': 'End date', value: st.end.type === 'date' ? st.end.date : C.addDays(C.today(), 30),
-          onfocus: function () { st.end = { type: 'date', date: this.value }; }, oninput: function (e) { st.end = { type: 'date', date: e.target.value }; } })),
-        endRow('count', 'After', h('input', { class: 'field num', type: 'number', min: '1', 'aria-label': 'Occurrences', value: String(st.end.type === 'count' ? st.end.count : 5),
-          onfocus: function () { st.end = { type: 'count', count: +this.value || 1 }; }, oninput: function (e) { st.end = { type: 'count', count: Math.max(1, parseInt(e.target.value, 10) || 1) }; } }), ' occurrences')));
-    }
-    function endRow(type, label, extra, tail) {
-      return h('label', { class: 'rp-end' }, h('input', { type: 'radio', name: 'rp-end', checked: st.end.type === type, 'data-end': type, onchange: function () {
-        st.end = type === 'never' ? { type: 'never' } : type === 'date' ? { type: 'date', date: body.querySelector('input[type=date]').value } : { type: 'count', count: +body.querySelector('input[aria-label=Occurrences]').value || 1 };
-      } }), h('span', null, label), extra, tail);
+      var startBtn = h('button', { class: 'rp-date', 'aria-label': 'Start date', 'data-act': 'Start date', onclick: function () {
+        calendarPopover(startBtn, st.start, function (s) { st.start = s; if (st.end.type !== 'date') endDate = C.addDays(s, END_DAYS[st.freq]); draw(); });
+      } }, longDate(st.start));
+      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Starts'), h('div', { class: 'rp-line' }, startBtn)));
+      var endBtn = h('button', { class: 'rp-date', 'aria-label': 'Date on', 'data-act': 'End date', disabled: st.end.type !== 'date', onclick: function () {
+        calendarPopover(endBtn, endDate, function (s) { endDate = s; st.end = { type: 'date', date: s }; draw(); });
+      } }, shortDate(endDate));
+      var cnt = h('input', { class: 'rp-num', 'aria-label': 'Occurrence count', disabled: st.end.type !== 'count', value: String(endCount), oninput: function (e) { endCount = Math.max(1, parseInt(e.target.value, 10) || 1); st.end = { type: 'count', count: endCount }; } });
+      function radio(type, label, extra) {
+        return h('label', { class: 'rp-end' }, h('input', { type: 'radio', name: 'rp-end', checked: st.end.type === type, 'data-end': type, onchange: function () {
+          st.end = type === 'never' ? { type: 'never' } : type === 'date' ? { type: 'date', date: endDate } : { type: 'count', count: endCount }; draw();
+        } }), h('span', { class: 'rp-radio' }), h('span', { class: 'rp-end-label' }, label), extra);
+      }
+      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Ends'), h('div', { class: 'rp-ends', role: 'radiogroup' },
+        radio('never', 'Never'), radio('date', 'On', endBtn), radio('count', 'After', h('span', { class: 'rp-count' }, h('span', { class: 'rp-numbox' }, cnt), h('span', { class: 'rp-occ' }, 'occurrences'))))));
     }
     draw();
-    dialog({ title: 'Repeat', cls: 'repeat-dialog', body: body, actions: [
+    return dialog({ title: 'Repeats every', cls: 'rp-dialog' + (o.center ? ' center' : ''), body: body, onClose: function () { closePops(); if (o.onClose) o.onClose(); }, onBox: function (box) { box.removeChild(box.querySelector('.dialog-title')); }, actions: [
       { label: 'Cancel', onClick: function () {} },
       { label: 'Done', primary: true, onClick: function () {
-        if (st.freq === 'none') { onDone(null); return; }
         var out = { freq: st.freq, interval: st.interval, end: st.end };
-        if (st.freq === 'weekly' && st.byDay.length) out.byDay = st.byDay.slice().sort();
-        onDone(out);
+        if (st.freq === 'weekly') out.byDay = st.byDay.slice().sort();
+        onDone(out, st.start);
       } }] });
   }
 
   root.TasksUI = { h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, hideSnack: hideSnack,
-    datePicker: datePicker, repeatDialog: repeatDialog, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
+    datePicker: datePicker, repeatDialog: repeatDialog, calendarPopover: calendarPopover, timeList: timeList, selectMenu: selectMenu, closePops: closePops, longDate: longDate, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
 })(window);
