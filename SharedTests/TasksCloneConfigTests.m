@@ -65,8 +65,8 @@
     XCTAssertTrue([store containsString:@"kService = @\"com.oliverullman.tasksclone\""]);
     XCTAssertTrue([model containsString:@"tasksKeychainService = \"com.oliverullman.tasksclone\""]);
     for (NSString *account in @[@"snapshot", @"config", @"widgetops"]) {
-        XCTAssertTrue([store containsString:[NSString stringWithFormat:@"= @\"%@\";", account]], @"store account %@", account);
-        XCTAssertTrue([model containsString:[NSString stringWithFormat:@"= \"%@\"", account]], @"widget account %@", account);
+        XCTAssertTrue(([store containsString:[NSString stringWithFormat:@"= @\"%@\";", account]]), @"store account %@", account);
+        XCTAssertTrue(([model containsString:[NSString stringWithFormat:@"= \"%@\"", account]]), @"widget account %@", account);
     }
     XCTAssertTrue([store containsString:@"kSecAttrAccessibleAfterFirstUnlock"], @"the widget reads while the phone is locked");
     XCTAssertTrue([model containsString:@"kSecAttrAccessibleAfterFirstUnlock"]);
@@ -100,8 +100,8 @@
     for (NSString *dir in @[@"TasksCloneApp", @"TasksCloneWidget"]) {
         for (NSString *f in [fm contentsOfDirectoryAtPath:[self.root stringByAppendingPathComponent:dir] error:NULL]) {
             if ([f hasPrefix:@"."] || [f isEqualToString:@"AppIcon-source.svg"]) continue; // the SVG is the icon's source, not shipped
-            XCTAssertTrue([pbx containsString:[NSString stringWithFormat:@"path = %@/%@;", dir, f]] ||
-                          [pbx containsString:[NSString stringWithFormat:@"path = \"%@/%@\";", dir, f]], @"%@/%@ is not in the Xcode project", dir, f);
+            XCTAssertTrue(([pbx containsString:[NSString stringWithFormat:@"path = %@/%@;", dir, f]] ||
+                          [pbx containsString:[NSString stringWithFormat:@"path = \"%@/%@\";", dir, f]]), @"%@/%@ is not in the Xcode project", dir, f);
         }
     }
     // web/ is a folder reference (so web files ship without a project edit); the outbox is compiled from Modules/.
@@ -119,7 +119,7 @@
     NSTextCheckingResult *m = [re firstMatchInString:scheme options:0 range:NSMakeRange(0, scheme.length)];
     XCTAssertNotNil(m);
     NSString *target = [scheme substringWithRange:[m rangeAtIndex:1]];
-    XCTAssertTrue([pbx containsString:[NSString stringWithFormat:@"%@ /* TasksClone */ = {", target]]);
+    XCTAssertTrue(([pbx containsString:[NSString stringWithFormat:@"%@ /* TasksClone */ = {", target]]));
     XCTAssertTrue([scheme containsString:@"BuildableName = \"TasksClone.app\""]);
 }
 
