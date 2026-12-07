@@ -318,6 +318,25 @@ static NSTimeInterval const kOpenWindowSeconds = 20;
     }];
 }
 
+// Same retry loop as openDiarioEntry, for window.openListenItem(id): a library item opened in the player.
+- (void)openListenItem:(NSString *)itemId {
+    [self attemptOpenListenItem:itemId attemptsLeft:16];
+}
+
+- (void)attemptOpenListenItem:(NSString *)itemId attemptsLeft:(NSInteger)attemptsLeft {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@[itemId] options:0 error:nil];
+    NSString *json = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    NSString *script = [NSString stringWithFormat:
+        @"(typeof window.openListenItem === 'function') ? window.openListenItem.apply(null, %@) === true : false", json];
+    __weak typeof(self) weakSelf = self;
+    [[self listenWebView] evaluateJavaScript:script completionHandler:^(id value, NSError *error) {
+        if ([value isEqual:@YES] || attemptsLeft <= 1) return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf attemptOpenListenItem:itemId attemptsLeft:attemptsLeft - 1];
+        });
+    }];
+}
+
 - (void)consumePracticeFlag {
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     double at = [d doubleForKey:@"ListenPendingPracticeAt"];

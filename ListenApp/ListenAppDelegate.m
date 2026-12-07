@@ -67,6 +67,11 @@ static NSString *RefreshTaskId(void) { return [NSBundle.mainBundle.bundleIdentif
     if ([entryId isKindOfClass:[NSString class]] && [entryId rangeOfString:@"^[\\w-]{8,64}$" options:NSRegularExpressionSearch].length) {
         [(ListenViewController *)self.window.rootViewController openDiarioEntry:entryId];
     }
+    // A share-sheet import finished while the sheet was closed: listenItem:<item id>.
+    id itemId = response.notification.request.content.userInfo[@"listenItem"];
+    if ([itemId isKindOfClass:[NSString class]] && [itemId rangeOfString:@"^[\\w-]{8,64}$" options:NSRegularExpressionSearch].length) {
+        [(ListenViewController *)self.window.rootViewController openListenItem:itemId];
+    }
     completionHandler();
 }
 
@@ -101,7 +106,7 @@ static NSString *RefreshTaskId(void) { return [NSBundle.mainBundle.bundleIdentif
     });
 }
 
-// <bundle id>://practice, opened by the lock-screen Practice Control (ListenControl/PracticeIntent.swift). The scheme is
+// <bundle id>://item/<id> (the ListenShare sheet's View) and <bundle id>://diario/<id> open that page; <bundle id>://practice, opened by the lock-screen Practice Control (ListenControl/PracticeIntent.swift). The scheme is
 // the bundle id (Info.plist CFBundleURLSchemes) so the guest copy, a second app on the same phone, never answers the
 // personal app's shortcut. With no scene manifest, a cold launch from the URL also arrives here after
 // didFinishLaunching (which returned YES), so this is the one entry point.
@@ -110,6 +115,12 @@ static NSString *RefreshTaskId(void) { return [NSBundle.mainBundle.bundleIdentif
         NSString *entryId = [url.path hasPrefix:@"/"] ? [url.path substringFromIndex:1] : url.path;
         if (![entryId rangeOfString:@"^[\\w-]{8,64}$" options:NSRegularExpressionSearch].length) return NO;
         [(ListenViewController *)self.window.rootViewController openDiarioEntry:entryId];
+        return YES;
+    }
+    if ([url.host isEqual:@"item"]) {
+        NSString *itemId = [url.path hasPrefix:@"/"] ? [url.path substringFromIndex:1] : url.path;
+        if (![itemId rangeOfString:@"^[\\w-]{8,64}$" options:NSRegularExpressionSearch].length) return NO;
+        [(ListenViewController *)self.window.rootViewController openListenItem:itemId];
         return YES;
     }
     if (![url.host isEqual:@"practice"]) return NO;

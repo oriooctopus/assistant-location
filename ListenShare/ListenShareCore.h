@@ -20,7 +20,7 @@ extern NSString *const ListenShareErrorDomain;
 /// ListenViewController's ListenBaseURL(). Nil when the host is still the unbaked placeholder.
 + (nullable NSURL *)baseURLWithBakedBaseURL:(NSString *)bakedBaseURL bakedHost:(NSString *)bakedHost port:(NSInteger)port;
 
-/// POST <base>/api/items with {url, opId}; the guest cookie (when non-empty) goes out as listen_guest=<value>.
+/// POST <base>/api/items with {url, opId, notifyWhenReady:true}; the guest cookie (when non-empty) goes out as listen_guest=<value>.
 + (nullable NSURLRequest *)importRequestForURL:(NSURL *)url
                                           opId:(NSString *)opId
                                   bakedBaseURL:(NSString *)bakedBaseURL
@@ -28,6 +28,26 @@ extern NSString *const ListenShareErrorDomain;
                                           port:(NSInteger)port
                                    guestCookie:(NSString *)guestCookie
                                          error:(NSError **)error;
+
+/// GET <base>/api/items/<id>?watching=1 (the server skips its "Ready" push while these polls keep arriving); same cookie rule.
++ (nullable NSURLRequest *)statusRequestForItemId:(NSString *)itemId
+                                     bakedBaseURL:(NSString *)bakedBaseURL
+                                        bakedHost:(NSString *)bakedHost
+                                             port:(NSInteger)port
+                                      guestCookie:(NSString *)guestCookie;
+
+/// The id out of a successful create reply, else nil.
++ (nullable NSString *)itemIdFromCreateReply:(nullable NSData *)data;
+
+/// What the sheet shows for an item's server status: "Queued", "Transcribing", "Writing clear versions", "Generating audio",
+/// "Ready", "Failed". An unknown status is shown as is.
++ (NSString *)labelForItemStatus:(NSString *)status;
+
+/// The host app's bundle id from the extension's (com.x.listen.share -> com.x.listen).
++ (NSString *)hostBundleIdForExtensionBundleId:(NSString *)extensionBundleId;
+
+/// <host bundle id>://item/<id>, which ListenAppDelegate opens. Nil when `itemId` is not a plain item id.
++ (nullable NSURL *)deepLinkForItemId:(NSString *)itemId extensionBundleId:(NSString *)extensionBundleId;
 
 /// Nil when the reply is a success (2xx with an item id); otherwise a one-sentence reason for the sheet.
 + (nullable NSString *)failureForResponse:(nullable NSHTTPURLResponse *)response data:(nullable NSData *)data error:(nullable NSError *)error;

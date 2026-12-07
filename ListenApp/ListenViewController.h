@@ -10,6 +10,7 @@
 - (void)openPracticeFromShortcut;
 /// <bundle id>://diario/<id> (a "Diário reviewed" push tap): the page opens that entry; retried ~8 s so a cold launch works.
 - (void)openDiarioEntry:(NSString *)entryId;
+- (void)openListenItem:(NSString *)itemId;
 // The Listen server root (baked host/port, or the guest base URL).
 + (NSURL *)serverBaseURL;
 /// Background app refresh (ListenAppDelegate): has the page re-read its data so its saved copies are recent on the next
