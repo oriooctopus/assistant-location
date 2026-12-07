@@ -5312,3 +5312,41 @@ test('openSessionChat (native push tap) opens that session\'s detail from the re
   assert.match(await page.locator('#detail-scroll').textContent(), /please fix it/);
   await context.close();
 });
+
+// The lock-screen "New session" Controls (overland://session/voice|text) call startVoiceMode/focusTextMode while
+// a session's chat may be open; they must bring back the New Session view, not record/focus behind the chat.
+for (const [fn, label] of [['startVoiceMode', 'voice'], ['focusTextMode', 'text']]) {
+  test(`the New session ${label} shortcut, fired while a session chat is open, returns to the New Session view`, async () => {
+    const sess = SESS({ sessionId: 'open-uuid-3', name: 'Open one' });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript(buildMockBridgeScript(baseConfig()));
+    await routeProjects(context);
+    await routeRecent(context, [SESS(), sess]);
+    await routeDetail(context, sess);
+    const page = await newSessionPage(context);
+    await page.evaluate(() => window.openSessionChat({ sessionId: 'open-uuid-3' }));
+    await page.waitForSelector('#detail-scroll .gl-msg');
+    await page.evaluate((name) => window[name](), fn);
+    assert.equal(await page.evaluate(() => document.body.classList.contains('detail-mode')), false);
+    assert.equal(await page.locator('#gl-header-title').textContent(), 'New Session');
+    assert.equal(await page.locator('#session-prompt').isVisible(), true);
+    if (fn === 'focusTextMode') assert.equal(await page.evaluate(() => document.activeElement.id), 'session-prompt');
+    else assert.equal(await bridgeCalls(page, 'voiceStart'), 1);
+    await context.close();
+  });
+}
+
+test('the New session voice shortcut, fired on a launcher scrolled down, scrolls it back to the top', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 500 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context, Array.from({ length: 30 }, (_, i) => SESS({ sessionId: 'many-' + i, name: 'Session ' + i })));
+  const page = await newSessionPage(context);
+  await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 300);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  assert.ok(await page.evaluate(() => window.scrollY) > 0);
+  // Voice, not text: focusTextMode's prompt focus scrolls the page up on its own, so it can't catch a missing reset.
+  await page.evaluate(() => window.startVoiceMode());
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  await context.close();
+});

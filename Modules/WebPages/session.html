@@ -2326,7 +2326,17 @@
   // typeof-guard convention) — this is how overland://session/voice and
   // /text pick a mode after the page has already loaded, cold or warm
   // launch alike.
+  // The lock-screen "New session" shortcut always lands on the top of the New Session view: an open
+  // session chat is closed (recording or focusing the launcher while it sat hidden behind a chat left
+  // Oliver looking at the old session), and a launcher scrolled down to the recent list goes back up.
+  // The launcher scrolls the document itself (html/body height: auto), hence window, not an element.
+  function showNewSessionTop() {
+    if (detail) closeDetail();
+    window.scrollTo(0, 0);
+  }
+
   window.startVoiceMode = function () {
+    showNewSessionTop();
     voiceModeCalledAt = performance.now();
     startVoiceCapture();
   };
@@ -2363,6 +2373,7 @@
   flushVoiceTiming();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) flushVoiceTiming(); });
   window.focusTextMode = function () {
+    showNewSessionTop();
     promptEl.focus();
   };
 
