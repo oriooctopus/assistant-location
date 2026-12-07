@@ -386,3 +386,11 @@ body.dt .desktop .col[data-col=starred] .add-row svg, body.dt .desktop .col[data
 body.dt .desktop .col[data-col=starred] .add-row { margin: 0; }
 body.dt .desktop .col[data-col=starred] .star-sec { height: 36px; padding-top: 8px; margin-top: 2px; }
 body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
+/* Dark overrides for the picker colours that are alpha-of-ink values in light (disabled / other-month / selected rows).
+   53 gives the Save text as rgba(227,227,227,.38); the 12% fills and the selected menu row are assumed by analogy, not measured. */
+@media (prefers-color-scheme: dark) {
+  body.dt .cd-save:disabled { background: rgba(227,227,227,.12); color: rgba(227,227,227,.38); }
+  body.dt .cal-day.other, body.dt .rr-date:disabled, body.dt .rr-occ { color: rgba(227,227,227,.38); }
+  body.dt .rr-num:disabled { color: rgba(227,227,227,.38); -webkit-text-fill-color: rgba(227,227,227,.38); }
+  body.dt .sm-opt.sel { background: rgba(227,227,227,.12); }
+}

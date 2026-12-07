@@ -469,15 +469,19 @@
       e.preventDefault();
       var scroller = rowEl.closest('.col-scroll');
       var all = Array.prototype.slice.call(scroller.querySelectorAll('.trow.open'));
+      var rb0 = rowEl.getBoundingClientRect(); // the ghost starts where the row was, so measure it before the row collapses
+      // Hide the dragged rows BEFORE measuring: .dragging collapses them, so rows below shift up, and candidates measured
+      // earlier put the drop line (and the target row) one dragged-row-height too low (drag 41 vs the reference).
+      all.forEach(function (r) { if (r.dataset.id === t.id || r.dataset.parent === t.id) r.classList.add('dragging'); });
       var cand = all.filter(function (r) { return r.dataset.id !== t.id && r.dataset.parent !== t.id; }).map(function (r) {
         var b = r.getBoundingClientRect();
         return { id: r.dataset.id, isSub: !!r.dataset.parent, parent: r.dataset.parent, top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 };
       });
       var d = { isSub: !!t.parentId, hasSubs: all.some(function (r) { return r.dataset.parent === t.id; }) };
-      var rb = rowEl.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, moved = false, tgt = null;
-      var ghost = rowEl.cloneNode(true); ghost.classList.add('ghost'); ghost.style.width = rb.width + 'px'; ghost.style.left = rb.left + 'px'; ghost.style.top = rb.top + 'px';
+      var rb = rb0, x0 = e.clientX, y0 = e.clientY, moved = false, tgt = null;
+      var ghost = rowEl.cloneNode(true); // cloned after the row got .dragging, so strip it
+       ghost.classList.remove('dragging'); ghost.classList.add('ghost'); ghost.style.width = rb.width + 'px'; ghost.style.left = rb.left + 'px'; ghost.style.top = rb.top + 'px';
       var line = h('div', { class: 'drop-line' });
-      all.forEach(function (r) { if (r.dataset.id === t.id || r.dataset.parent === t.id) r.classList.add('dragging'); });
       function target(y, dx) {
         var i = 0; while (i < cand.length && cand[i].mid < y) i++;
         var up = dx > 28 && !d.hasSubs, down = dx < -28, wantSub = d.isSub ? !down : up;
@@ -495,7 +499,9 @@
         if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
         if (!moved) { moved = true; document.body.appendChild(ghost); scroller.appendChild(line); }
         ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-        tgt = target(ev.clientY, dx);
+        // Slot from the ghost's top edge shifted up half its height: the reference drops above a row the ghost's top only
+        // just passes, while the raw pointer sat one row lower (41).
+        tgt = target(rb.top + dy - rb.height / 2, dx);
         var sb = scroller.getBoundingClientRect();
         var yy = tgt.i === 0 ? (cand[0] ? cand[0].top : sb.top) : cand[tgt.i - 1].bottom;
         line.style.top = (yy - sb.top + scroller.scrollTop) + 'px';
