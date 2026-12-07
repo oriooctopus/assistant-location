@@ -491,3 +491,12 @@ test('lists: deleting a list tombstones its categories', () => {
   assert.equal(C.find(s.categories, cw.id).deleted, true);
   assert.equal(C.find(s.categories, C.OTHER_ID).deleted, false);
 });
+
+test('lists: matchItem is a case-insensitive substring on name or note; blank matches all', () => {
+  const x = { name: 'Greek Yogurt', note: 'Oat, not dairy' };
+  assert.ok(C.matchItem(x, 'yog'));
+  assert.ok(C.matchItem(x, 'OAT'));
+  assert.ok(C.matchItem(x, '  '));
+  assert.ok(!C.matchItem(x, 'pasta'));
+  assert.ok(C.matchItem({ name: 'Milk' }, 'milk'));
+});

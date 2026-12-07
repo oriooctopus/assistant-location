@@ -88,6 +88,7 @@
     trash: '<path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6"/>',
     broom: '<path d="M14 3l4 4-5 5M13 12l-8 7 3 2c4-1 7-4 8-8"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     // Solid list glyph marking a suggestion that is already open on the list.
     onList: '<path fill="currentColor" stroke="none" d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 5v2h8V8H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z"/>',
@@ -127,7 +128,7 @@
   // stack of {route, scroll}. The last entry is the visible screen; `scroll` of
   // every OTHER entry is the offset of its .scroll element when we left it.
   var stack = [{ route: { name: 'home' }, scroll: 0 }];
-  var ui = { edit: false, adding: false };   // transient, never persisted
+  var ui = { edit: false, adding: false, q: '' };   // transient, never persisted
 
   // ---- never drop typed text ----
   // fieldFlushers: detail-screen fields (rebuilt on every repaint). sheetFlushers:
@@ -489,6 +490,20 @@
         } });
       return b;
     }
+    // Search: a second bar under the add toolbar, opened by the magnifier. ui.q is the single
+    // source of truth (body() reads it); the bar is CSS-hidden unless .screen has .searching.
+    var sIn = h('input', { type: 'text', placeholder: 'Search', enterkeyhint: 'search', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', 'aria-label': 'Search items',
+      oninput: function () { ui.q = sIn.value; paintBody(); },
+      onkeydown: function (e) { if (e.key === 'Escape') closeSearch(); } });
+    function closeSearch() {
+      ui.q = ''; sIn.value = ''; sIn.blur();
+      document.querySelector('.screen').classList.remove('searching');
+      paintBody();
+    }
+    var searchBar = h('div', { class: 'searchbar' }, [h('div', { class: 'tb-field' }, [sIn, h('button', { class: 'sx', html: ico('clear'), 'aria-label': 'Clear search',
+      onmousedown: function (e) { e.preventDefault(); }, onclick: function () { closeSearch(); } })])]);
+    var searchBtn = h('button', { class: 'tb-ico', html: ico('search'), 'aria-label': 'Search',
+      onclick: function () { document.querySelector('.screen').classList.add('searching'); sIn.focus(); } });
     function suggRows() {
       var q = input.value.trim(), box = h('div', { class: 'rows' });
       // Like the reference app, every suggestion has a pencil cell: it adds the item (or
@@ -514,7 +529,7 @@
     }
     return {
       title: list ? list.name : '', sub: list ? remaining(tally(id)) : '', glyph: true,
-      left: [navBack()],
+      left: [navBack()], search: searchBar,
       adopt: function (live) { input = live; },   // refresh() keeps the live add bar; this screen's closures must read it, not their own detached input
       right: function () {
         return [syncDot(), dotsBtn('rbtn', 'List menu', function () {
@@ -531,17 +546,18 @@
       // field keeps focus and the keyboard stays up, as in the reference app.
       add: h('div', { class: 'toolbar' }, [h('div', { class: 'tb-field' }, [input, h('button', { class: 'tb-x', html: ico('clear'), 'aria-label': 'Clear',
         onmousedown: function (e) { e.preventDefault(); },
-        onclick: function () { input.value = ''; paintBody(); } })]), eyeBtn(), h('button', { class: 'tb-done', text: 'Done', onmousedown: function (e) { e.preventDefault(); }, onclick: function () { setAdding(false); } })]),
+        onclick: function () { input.value = ''; paintBody(); } })]), searchBtn, eyeBtn(), h('button', { class: 'tb-done', text: 'Done', onmousedown: function (e) { e.preventDefault(); }, onclick: function () { setAdding(false); } })]),
       body: function () {
         if (ui.adding) return suggRows();
-        var hide = hiddenCrossed(id);
-        return inlineGroups(id).map(function (grp) {
-          var items = hide ? grp.items.filter(function (it) { return !it.checked; }) : grp.items;
+        var hide = hiddenCrossed(id), q = ui.q.trim();
+        var groups = inlineGroups(id).map(function (grp) {
+          var items = q ? grp.items.filter(function (it) { return Core.matchItem(it, q); }) : hide ? grp.items.filter(function (it) { return !it.checked; }) : grp.items;
           if (!items.length) return null;
           var rows = h('div', { class: 'rows' });
           items.forEach(function (it) { rows.appendChild(itemRow(it)); });
           return h('div', { class: 'group' }, [band(grp.category), rows]);
         }).filter(Boolean);
+        return q && !groups.length ? [h('div', { class: 'no-items', text: 'No items' })] : groups;
       }
     };
   }
@@ -698,6 +714,7 @@
   function renderScreen() {
     var app = document.getElementById('app');
     flushAll();   // a sheet or field from the screen being replaced must not lose its text
+    ui.q = '';   // search never outlives its list screen
     view = build(cur().route);
     if (!view) { stack.pop(); if (!stack.length) stack = [{ route: { name: 'home' }, scroll: 0 }]; renderScreen(); return; }
     app.innerHTML = '';
@@ -707,7 +724,7 @@
         h('div', { class: 'ttl' }),
         h('div', { class: 'nav-slot right', 'data-slot': 'right' }, [])
       ]),
-      view.add,
+      view.add, view.search,
       h('div', { class: 'scroll' })
     ]);
     app.appendChild(screen);
