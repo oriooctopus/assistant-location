@@ -206,6 +206,25 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await until(async () => (await mine()).length === 1, 'restored');
   });
 
+  it('edit mode wraps a long title onto several lines and keeps the kebab clear of it', async () => {
+    const long = 'Invented long title for the wrapping check that keeps going well past a single line of the narrow column';
+    await add(long);
+    await until(async () => (await mine()).length === 1, 'synced');
+    await rowOf(long).locator('.ttitle').click();
+    await page.waitForSelector('.editor.edit .ed-title');
+    await page.mouse.move(5, 5);
+    const r = await page.evaluate(() => {
+      const b = (s) => { const q = document.querySelector(s).getBoundingClientRect(); return { x: q.x, y: q.y, r: q.right, b: q.bottom, h: q.height }; };
+      return { title: b('.editor.edit .ed-title'), kebab: b('.editor.edit .row-act.more') };
+    });
+    assert.ok(r.title.h > 24, 'title field taller than one 20px line, got ' + r.title.h);
+    const hit = r.title.x < r.kebab.r && r.title.r > r.kebab.x && r.title.y < r.kebab.b && r.title.b > r.kebab.y;
+    assert.ok(!hit, 'title box must not intersect the kebab box ' + JSON.stringify(r));
+    await page.hover('.editor.edit');
+    const r2 = await page.evaluate(() => ({ t: document.querySelector('.editor.edit .ed-title').getBoundingClientRect().right, k: document.querySelector('.editor.edit .row-act.more').getBoundingClientRect().x }));
+    assert.ok(r2.t <= r2.k, 'hovered (star shown) kebab also clear of the title ' + JSON.stringify(r2));
+  });
+
   it('clicking a row edits it in place; History is in the kebab menu; subtask via kebab', async () => {
     await add('Original');
     await until(async () => (await mine()).length === 1, 'synced');

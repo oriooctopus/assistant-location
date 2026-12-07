@@ -323,6 +323,7 @@ body.dt .desktop .editor.edit { margin: 0; padding: 6px 0 8px 0; display: block;
 body.dt .desktop .editor.edit .ed-check { left: 12px; top: 2px; width: 28px; height: 28px; background: none; border: 0; padding: 0; cursor: pointer; }
 body.dt .desktop .editor.edit .ed-check::before { left: 5px; top: 5px; width: 18px; height: 18px; border-width: 1.6px; }
 body.dt .desktop .editor.edit .ed-title { margin: 0 0 0 52px; width: 196px; display: block; }
+body.dt .desktop .editor.edit textarea.ed-title { resize: none; overflow: hidden; min-height: 20px; padding: 0; border: 0; outline: 0; background: none; box-sizing: content-box; }
 body.dt .desktop .editor.edit .ed-det { margin: 4px 0 0 52px; height: 20px; gap: 8px; }
 body.dt .desktop .editor.edit .ed-det .ic, body.dt .desktop .editor.edit .ed-det svg { width: 20px; height: 20px; }
 body.dt .desktop .editor.edit .ed-details { width: 198px; flex: none; }
@@ -352,6 +353,8 @@ body.dt .desktop .editor.edit.sub { margin: 0; padding-left: 0; }
 body.dt .desktop .editor.edit.sub .edit-handle { left: 34px; }
 body.dt .desktop .editor.edit.sub .ed-check { left: 46px; }
 body.dt .desktop .editor.edit.sub .ed-title { margin-left: 86px; width: 162px; }
+body.dt .desktop .editor.edit:hover .ed-title, body.dt .desktop .editor.edit.starred .ed-title { width: 164px; }
+body.dt .desktop .editor.edit.sub:hover .ed-title, body.dt .desktop .editor.edit.starred.sub .ed-title { width: 130px; }
 body.dt .desktop .editor.edit.sub .ed-det { margin-left: 86px; }
 body.dt .desktop .editor.edit.sub .ed-details { width: 164px; }
 body.dt .desktop .editor.edit.sub .ed-row { margin-left: 84px; height: 24px; }

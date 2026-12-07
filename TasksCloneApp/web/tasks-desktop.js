@@ -567,7 +567,7 @@
         return h('button', { class: 'ed-chip' + (t.dueDate === d ? ' set' : ''), 'data-act': label, onclick: function () { flushEdit(); setDue(task(t.id), t.dueDate === d ? { date: null, time: null, repeat: null } : { date: d, time: t.dueTime, repeat: t.repeat }); ui.focus = { f: 'ed-title' }; } }, label);
       }
       function keys(field) { return function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); endEdit(); } else if (ev.key === 'Escape') { ev.stopPropagation(); ui.editing = null; render(); } }; }
-      var el = h('div', { class: 'editor edit' + (o.sub ? ' sub' : ''), 'data-id': t.id, onfocusout: function (ev) {
+      var el = h('div', { class: 'editor edit' + (o.sub ? ' sub' : '') + (t.starred ? ' starred' : ''), 'data-id': t.id, onfocusout: function (ev) {
         if (ev.relatedTarget && el.contains(ev.relatedTarget)) return;
         setTimeout(function () {
           if (!ui.editing || ui.editing.id !== t.id || !el.isConnected || el.contains(document.activeElement) || document.querySelector('.datepicker,.dialog,.menu')) return;
@@ -576,7 +576,7 @@
       } },
         h('span', { class: 'drag-handle edit-handle' }, icon('drag')),
         h('button', { class: 'ed-check', 'aria-label': 'Mark completed', 'data-act': 'complete', onclick: function () { flushEdit(); ui.editing = null; complete(task(t.id), el); } }),
-        h('input', { class: 'ed-title', 'data-f': 'ed-title', placeholder: 'Title', value: e.title, 'aria-label': 'Title', oninput: function (ev) { e.title = ev.target.value; }, onkeydown: keys() }),
+        h('textarea', { class: 'ed-title', 'data-f': 'ed-title', rows: 1, placeholder: 'Title', value: e.title, 'aria-label': 'Title', oninput: function (ev) { e.title = ev.target.value; fit(ev.target); }, onkeydown: keys() }),
         h('button', { class: 'row-act more on', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (ev) { taskMenu(ev.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
         h('button', { class: 'star row-act on-hover' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { upd({ starred: !t.starred }); } }, icon(t.starred ? 'star' : 'starO')),
         h('div', { class: 'ed-det' }, icon('notes'), h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: e.details, 'aria-label': 'Details', oninput: function (ev) { e.details = ev.target.value; }, onkeydown: keys() })),
@@ -589,8 +589,12 @@
                h('button', { class: 'ed-chip ic-only ed-date', 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('clock'))],
           h('span', { class: 'grow' }),
           o.sub ? null : h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))));
+      function refit() { var ta = el.querySelector('.ed-title'); if (ta) fit(ta); }
+      el.addEventListener('mouseenter', refit); el.addEventListener('mouseleave', refit); // hover narrows the title (star slot), so the wrap changes
+      requestAnimationFrame(refit);
       return el;
     }
+    function fit(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
     function histText(c) {
       var v = function (x) { return x === null || x === undefined || x === '' ? 'none' : typeof x === 'object' ? JSON.stringify(x) : String(x); };
       if (c.field === '*created') return 'Created: ' + v(c.new);
