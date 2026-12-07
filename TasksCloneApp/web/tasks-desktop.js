@@ -408,7 +408,7 @@
         body.appendChild(h('label', { class: 'cd-all' }, h('input', { type: 'checkbox', checked: st.allDay, 'aria-label': 'All day', onchange: function (e) { st.allDay = e.target.checked; draw(); } }), h('span', null, 'All day')));
         var repBtn = h('div', { class: 'cd-select', role: 'combobox', tabindex: '0', 'data-act': 'Repeat', 'aria-label': 'Set recurrence', onclick: function () {
           U.selectMenu(repBtn, presets(), presetOf(st.repeat), function (v) {
-            if (v === 'custom') U.repeatDialog(st.repeat, st.date || C.today(), function (r, start) { st.repeat = r; st.date = start; draw(); }, { center: true });
+            if (v === 'custom') U.repeatDialog(st.repeat, st.date || C.today(), function (r, start, time) { st.repeat = r; st.date = start; st.time = time; draw(); }, { center: true, time: st.time });
             else { st.repeat = presets().filter(function (p) { return p.value === v; })[0].rule; draw(); }
           }, { width: 187 });
         } }, h('span', null, st.repeat ? (presets().filter(function (p) { return p.value === presetOf(st.repeat); })[0].rule ? presets().filter(function (p) { return p.value === presetOf(st.repeat); })[0].label : C.repeatLabel(st.repeat)) : 'Does not repeat'), icon('dropDown'));

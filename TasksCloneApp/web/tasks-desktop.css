@@ -255,9 +255,12 @@ body.dt .sm-opt { height: 40px; line-height: 24px; padding: 8px 16px; box-sizing
 body.dt .sm-opt:hover { background: var(--dt-hover); }
 body.dt .sm-opt.sel { background: #e1e3e1; }
 /* ---- date dialog (top-right, 280 wide) and repeat dialog ---- */
-body.dt .dialog.dd-dialog, body.dt .dialog.rp-dialog { padding: 0; width: 280px; min-width: 0; box-sizing: border-box; background: var(--dt-dialog); position: fixed; right: 30px; top: 20px; }
-body.dt .dialog.rp-dialog.center { right: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-body.dt .dd, body.dt .rp { padding: 20px 6px; }
+body.dt .dialog.dd-dialog, body.dt .dialog.rr-dialog { padding: 0; width: 280px; min-width: 0; box-sizing: border-box; background: var(--dt-dialog); position: fixed; right: 30px; top: 20px; }
+body.dt .dialog.rr-dialog.center { right: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+body.dt .dd { padding: 20px 6px 28px; }
+body.dt .rp { padding: 20px 6px 21px; }
+/* Labels after the first section sit 7px higher and the gap to their field 7px wider than the first one (measured, 26/28). */
+body.dt .rr-sec:not(:first-child) .rr-label { margin-top: -7px; height: 39px; }
 body.dt .dd-row { display: flex; height: 40px; margin-top: 0; }
 body.dt .dd-row + .dd-row { margin-top: 8px; }
 body.dt .dd-ic { width: 40px; display: flex; align-items: center; justify-content: center; color: var(--dt-icon); padding-left: 0; }
@@ -268,31 +271,37 @@ body.dt .dd-time { width: 100%; border: 0; background: none; outline: 0; font: 4
 body.dt .dd-time::placeholder { color: var(--dt-text); opacity: 1; }
 body.dt .dd-repeat { margin-left: 8px; height: 40px; padding: 0 12px; border-radius: 20px; font: 500 14px/20px var(--font); color: var(--dt-icon); }
 body.dt .dd-repeat:hover { background: var(--dt-hover); }
-body.dt .dd-dialog .dialog-actions, body.dt .rp-dialog .dialog-actions { margin: 0; padding: 4px 24px 20px; height: 68px; box-sizing: border-box; }
-body.dt .rp-sec { padding: 0 16px 16px; }
-body.dt .rp-sec:first-child { padding-bottom: 8px; }
-body.dt .rp-label { font: 500 14px/20px var(--font); color: var(--dt-icon); height: 32px; box-sizing: border-box; padding-top: 6px; }
-body.dt .rp-line { display: flex; gap: 8px; height: 36px; align-items: center; }
-body.dt .rp-numbox { width: 59px; height: 36px; border-radius: 4px; background: var(--dt-field); padding: 0 4px 0 8px; box-sizing: border-box; display: flex; align-items: center; }
-body.dt .rp-numbox:focus-within, body.dt .rp-unit:focus { border-bottom: 2px solid var(--dt-primary); }
-body.dt .rp-num { width: 47px; border: 0; background: none; outline: 0; font: 400 14px/24px var(--font); color: var(--dt-text); padding: 0; }
-body.dt .rp-num:disabled { color: rgba(31,31,31,.38); }
-body.dt .rp-unit { flex: 1; height: 36px; border-radius: 4px; background: var(--dt-field); padding: 0 4px 0 8px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; font: 400 14px/24px var(--font); color: var(--dt-text); cursor: pointer; outline: 0; }
-body.dt .rp-unit .ic, body.dt .rp-unit svg { width: 24px; height: 24px; color: var(--dt-icon); }
-body.dt .rp-days { display: flex; justify-content: space-between; padding: 0 16px 8px; height: 56px; box-sizing: border-box; align-items: center; }
-body.dt .rp-day { width: 24px; height: 24px; border-radius: 50%; background: var(--dt-field); font: 500 14px/24px var(--font); color: var(--dt-text); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
-body.dt .rp-day.on { background: var(--dt-primary); color: var(--dt-col); }
-body.dt .rp-date { width: 100%; height: 34px; margin-top: 1px; border-radius: 3px; background: var(--dt-field); padding: 0 24px 0 8px; box-sizing: border-box; text-align: left; font: 400 14px/20px var(--font); color: var(--dt-text); }
-body.dt .rp-date:disabled { color: rgba(31,31,31,.38); cursor: default; }
-body.dt .rp-ends { display: flex; flex-direction: column; gap: 8px; }
-body.dt .rp-end { display: flex; align-items: center; height: 36px; position: relative; cursor: pointer; }
-body.dt .rp-end input { position: absolute; opacity: 0; width: 20px; height: 20px; margin: 0; }
-body.dt .rp-radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--dt-icon); box-sizing: border-box; margin-right: 8px; flex: none; }
-body.dt .rp-end input:checked + .rp-radio { border-color: var(--dt-primary); background: radial-gradient(var(--dt-primary) 0 4px, transparent 5px); }
-body.dt .rp-end-label { width: 40px; margin-right: 8px; }
-body.dt .rp-end .rp-date { width: 160px; }
-body.dt .rp-count { display: flex; align-items: center; }
-body.dt .rp-occ { margin-left: 0; padding: 0 4px 0 8px; height: 36px; line-height: 36px; background: var(--dt-field); border-radius: 4px; color: rgba(31,31,31,.38); width: 105px; box-sizing: border-box; }
+body.dt .dd-dialog .dialog-actions, body.dt .rr-dialog .dialog-actions { margin: 0; padding: 4px 24px 20px; height: 68px; box-sizing: border-box; }
+body.dt .rr-sec { padding: 0 16px 16px; }
+body.dt .rr-sec:first-child { padding-bottom: 8px; }
+body.dt .rr-label { font: 500 14px/20px var(--font); color: var(--dt-icon); height: 32px; box-sizing: border-box; padding-top: 6px; }
+body.dt .rr-line { display: flex; gap: 8px; height: 36px; align-items: center; }
+body.dt .rr-numbox { width: 59px; height: 36px; border-radius: 4px; background: var(--dt-field); padding: 0 4px 0 8px; box-sizing: border-box; display: flex; align-items: center; }
+body.dt .rr-numbox:focus-within, body.dt .rr-unit:focus { border-bottom: 2px solid var(--dt-primary); }
+body.dt .rr-num { width: 47px; border: 0; background: none; outline: 0; font: 400 14px/24px var(--font); color: var(--dt-text); padding: 0; }
+body.dt .rr-num:disabled { color: rgba(31,31,31,.38); -webkit-text-fill-color: rgba(31,31,31,.38); opacity: 1; }
+body.dt .rr-unit { flex: 1; height: 36px; border-radius: 4px; background: var(--dt-field); padding: 0 4px 0 8px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; font: 400 14px/24px var(--font); color: var(--dt-text); cursor: pointer; outline: 0; }
+body.dt .rr-unit .ic, body.dt .rr-unit svg { width: 24px; height: 24px; color: var(--dt-icon); }
+body.dt .rr-days { display: flex; justify-content: space-between; padding: 0 16px 8px; height: 56px; box-sizing: border-box; align-items: center; }
+body.dt .rr-day { width: 24px; height: 24px; border-radius: 50%; background: var(--dt-field); font: 500 14px/24px var(--font); color: var(--dt-text); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+body.dt .rr-day.on { background: var(--dt-primary); color: var(--dt-col); }
+body.dt .rr-time { padding-bottom: 16px; }
+body.dt .rr-time + .rr-sec .rr-label { margin-top: -7px; }
+body.dt .rr-timef { height: 36px; border-radius: 4px; background: var(--dt-field); padding: 0 8px; box-sizing: border-box; display: flex; align-items: center; }
+body.dt .rr-timef:focus-within { border-bottom: 2px solid var(--dt-primary); }
+body.dt .rr-timein { width: 100%; border: 0; background: none; outline: 0; padding: 0; font: 400 14px/24px var(--font); color: var(--dt-text); }
+body.dt .rr-timein::placeholder { color: var(--dt-icon); opacity: 1; }
+body.dt .rr-date { width: 100%; height: 34px; margin-top: 1px; border-radius: 3px; background: var(--dt-field); padding: 0 24px 0 8px; box-sizing: border-box; text-align: left; font: 400 14px/20px var(--font); color: var(--dt-text); }
+body.dt .rr-date:disabled { color: rgba(31,31,31,.38); cursor: default; }
+body.dt .rr-ends { display: flex; flex-direction: column; gap: 8px; }
+body.dt .rr-end { display: flex; align-items: center; height: 36px; position: relative; cursor: pointer; }
+body.dt .rr-end input { position: absolute; opacity: 0; width: 20px; height: 20px; margin: 0; }
+body.dt .rr-radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--dt-icon); box-sizing: border-box; margin-right: 8px; flex: none; }
+body.dt .rr-end input:checked + .rr-radio { border-color: var(--dt-primary); background: radial-gradient(var(--dt-primary) 0 4px, transparent 5px); }
+body.dt .rr-end-label { width: 40px; margin-right: 8px; }
+body.dt .rr-end .rr-date { width: 160px; }
+body.dt .rr-count { display: flex; align-items: center; }
+body.dt .rr-occ { margin-left: 0; padding: 0 4px 0 8px; height: 36px; line-height: 36px; background: var(--dt-field); border-radius: 4px; color: rgba(31,31,31,.38); width: 105px; box-sizing: border-box; }
 body.dt .desktop .editor .ed-chip.set, body.dt .desktop .editor .ed-chip:hover { background: var(--dt-tonal); border-color: transparent; color: var(--dt-tonal-ink); }
 body.dt .desktop .trow { position: relative; }
 body.dt .desktop .trow .row-act { position: absolute; top: 2px; margin: 0; }
@@ -331,12 +340,12 @@ body.dt .desktop .editor.edit .edit-handle svg { width: 20px; height: 20px; }
 
 body.dt .desktop .editor.edit .ed-icon.on { color: var(--dt-primary); }
 body.dt .desktop .ttitle:last-child { margin-bottom: -2px; }
-body.dt .desktop .editor.edit .date-chip { display: inline-flex; align-items: center; padding: 0; background: rgba(68,71,70,.12); border-color: var(--dt-sep); color: #444746; gap: 0; }
+body.dt .desktop .editor.edit .date-chip { display: inline-flex; align-items: center; padding: 0; background: var(--dt-col); border-color: #c4c7c5; color: #444746; gap: 0; }
 body.dt .desktop .editor.edit .date-chip button { display: inline-flex; align-items: center; height: 22px; color: inherit; font: inherit; }
 body.dt .desktop .editor.edit .date-chip .dc-main { padding: 0 4px 0 10px; gap: 6px; border-radius: 12px 0 0 12px; }
 body.dt .desktop .editor.edit .date-chip .dc-x { padding: 0 8px 0 2px; border-radius: 0 12px 12px 0; }
 body.dt .desktop .editor.edit .date-chip .ic, body.dt .desktop .editor.edit .date-chip svg { width: 16px; height: 16px; }
-body.dt .desktop .editor.edit .ed-chip.date-chip:hover { background: rgba(68,71,70,.18); color: #444746; border-color: var(--dt-sep); }
+body.dt .desktop .editor.edit .ed-chip.date-chip:hover { background: rgba(68,71,70,.18); color: #444746; border-color: #c4c7c5; }
 
 /* subtask editors: everything shifts right by the 34px subtask indent; no repeat control */
 body.dt .desktop .editor.edit.sub { margin: 0; padding-left: 0; }

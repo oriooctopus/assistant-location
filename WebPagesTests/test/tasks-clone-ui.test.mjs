@@ -83,7 +83,7 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.click('.ed-date');
     await page.click('.dd-dialog .cal-day.today');
     await page.click('.dd-repeat');
-    await page.click('.rp-dialog [data-act=Done]');
+    await page.click('.rr-dialog [data-act=Done]');
     await page.click('.dd-dialog [data-act=Done]');
     await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
     const due = await page.evaluate((id) => Object.values(window.TasksStore.state().tasks).find((t) => t.listId === id).dueDate, listId);
@@ -314,6 +314,50 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     assert.equal(await page.locator('.dialog [data-act=Done]').isDisabled(), true);
     await page.fill('.dialog input', 'zz neutral'); 
     assert.equal(await page.locator('.dialog [data-act=Done]').isDisabled(), false);
+  });
+
+  it('inline date dialog: month nav, time, every N weeks on chosen days, start date, ends after N; all persist through reload', async () => {
+    await page.click('.col .add-row');
+    await page.keyboard.type('Rule task');
+    await page.click('.ed-date');
+    await page.click('.dd-dialog .cal-nav .cal-btn[aria-label="Next month"]');
+    const title = await page.textContent('.dd-dialog .cal-title');
+    await page.click('.dd-dialog .cal-day:not(.other) >> nth=9');
+    await page.click('.dd-time'); await page.click('.tl-opt[data-time="09:00"]');
+    await page.click('.dd-repeat');
+    await page.fill('.rr-dialog .rr-num[aria-label="Recurrence interval"]', '2');
+    await page.click('.rr-unit'); await page.click('.sm-opt[data-value=weekly]');
+    await page.click('.rr-day[data-day="1"]'); await page.click('.rr-day[data-day="3"]');
+    await page.click('.rr-date[data-act="Start date"]'); await page.click('.pop .cal-day:not(.other) >> nth=19');
+    await page.click('.rr-end input[data-end=count]');
+    await page.fill('.rr-num[aria-label="Occurrence count"]', '5');
+    await page.click('.rr-dialog [data-act=Done]');
+    assert.match(await page.textContent('.dd-repeat'), /2 weeks/i);
+    await page.click('.dd-dialog [data-act=Done]');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
+    const want = (t) => t.dueTime === '09:00' && t.repeat && t.repeat.freq === 'weekly' && t.repeat.interval === 2 && t.repeat.end.type === 'count' && t.repeat.end.count === 5
+      && t.repeat.byDay.includes(1) && t.repeat.byDay.includes(3) && /-20$/.test(t.dueDate);
+    await until(async () => (await mine()).some((t) => t.title === 'Rule task' && want(t)), 'repeat rule on server');
+    await page.reload(); await page.waitForSelector('html[data-ready]');
+    assert.ok(title.length > 4);
+    assert.ok((await mine()).some((t) => t.title === 'Rule task' && want(t)));
+    await rowOf('Rule task').locator('.ttitle').click();
+    await page.click('.editor.edit .dc-main');
+    assert.match(await page.textContent('.dd-repeat'), /2 weeks/i);
+    assert.equal(await page.inputValue('.dd-time'), '9:00 AM');
+    await page.click('.dd-dialog [data-act=Cancel]');
+  });
+
+  it('repeat dialog ends: on a date, and cancel leaves the task untouched', async () => {
+    await page.click('.col .add-row');
+    await page.keyboard.type('Ends task');
+    await page.click('.ed-date'); await page.click('.dd-dialog .cal-day.today');
+    await page.click('.dd-repeat');
+    await page.click('.rr-end input[data-end=date]');
+    await page.click('.rr-date[data-act="End date"]'); await page.click('.pop .cal-day:not(.other) >> nth=0');
+    await page.click('.rr-dialog [data-act=Done]'); await page.click('.dd-dialog [data-act=Done]');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
+    await until(async () => (await mine()).some((t) => t.title === 'Ends task' && t.repeat && t.repeat.end.type === 'date' && t.repeat.end.date), 'end date on server');
   });
 
   it('row kebab opens the task menu without opening the editor; inert items do nothing; a list entry moves the task', async () => {

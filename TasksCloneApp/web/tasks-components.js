@@ -270,8 +270,8 @@
     function openRepeat() {
       if (!st.date) st.date = C.today();
       d.el.style.display = 'none';
-      repeatDialog(st.repeat, st.date, function (r, start) { st.repeat = r; st.date = start; var nc = calendar({ sel: st.date, onPick: function (s) { st.date = s; } }); cal.parentNode.replaceChild(nc, cal); cal = nc; repBtn.textContent = r ? C.repeatLabel(r) : 'Repeat'; },
-        { onClose: function () { d.el.style.display = ''; } });
+      repeatDialog(st.repeat, st.date, function (r, start, time) { st.repeat = r; st.date = start; st.time = time; timeIn.value = time ? C.timeLabel(time) : ''; var nc = calendar({ sel: st.date, onPick: function (s) { st.date = s; } }); cal.parentNode.replaceChild(nc, cal); cal = nc; repBtn.textContent = r ? C.repeatLabel(r) : 'Repeat'; },
+        { time: st.time, onClose: function () { d.el.style.display = ''; } });
     }
     return d;
   }
@@ -285,47 +285,53 @@
   var END_DAYS = { daily: 30, weekly: 91, monthly: 365, yearly: 365 * 5 };
   function repeatDialog(rule, start, onDone, o) {
     o = o || {};
-    var st = { freq: rule ? rule.freq : 'daily', interval: rule ? rule.interval : 1, byDay: rule && rule.byDay ? rule.byDay.slice() : [], start: start,
+    // o.time is the due time; the dialog edits it too (a "Set time" row), handed back as onDone's third argument.
+    var st = { time: o.time || null, freq: rule ? rule.freq : 'daily', interval: rule ? rule.interval : 1, byDay: rule && rule.byDay ? rule.byDay.slice() : [], start: start,
       end: rule ? JSON.parse(JSON.stringify(rule.end)) : { type: 'never' } };
     var endDate = st.end.type === 'date' ? st.end.date : C.addDays(st.start, END_DAYS[st.freq]), endCount = st.end.type === 'count' ? st.end.count : 30;
     var body = h('div', { class: 'rp' });
     function draw() {
       body.innerHTML = '';
-      var numIn = h('input', { class: 'rp-num', 'aria-label': 'Recurrence interval', value: String(st.interval), oninput: function (e) { st.interval = Math.max(1, parseInt(e.target.value, 10) || 1); } });
-      var unit = h('div', { class: 'rp-unit', role: 'combobox', tabindex: '0', 'data-act': 'Unit', onclick: function () {
-        selectMenu(unit, UNITS, st.freq, function (v) { st.freq = v; if (v === 'weekly' && !st.byDay.length) st.byDay = [C.parseDate(st.start).getDay()]; if (st.end.type === 'date') { /* keep the chosen date */ } draw(); });
-      } }, h('span', { class: 'rp-unit-text' }, UNITS.filter(function (u) { return u.value === st.freq; })[0].label), icon('dropDown'));
-      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Repeats every'), h('div', { class: 'rp-line' }, h('div', { class: 'rp-numbox' }, numIn), unit)));
+      var numIn = h('input', { class: 'rr-num', 'aria-label': 'Recurrence interval', value: String(st.interval), oninput: function (e) { st.interval = Math.max(1, parseInt(e.target.value, 10) || 1); } });
+      var unit = h('div', { class: 'rr-unit', role: 'combobox', tabindex: '0', 'data-act': 'Unit', onclick: function () {
+        selectMenu(unit, UNITS, st.freq, function (v) { st.freq = v; if (v === 'weekly' && !st.byDay.length) st.byDay = [C.parseDate(st.start).getDay()]; if (st.end.type !== 'date') endDate = C.addDays(st.start, END_DAYS[v]); draw(); });
+      } }, h('span', { class: 'rr-unit-text' }, UNITS.filter(function (u) { return u.value === st.freq; })[0].label), icon('dropDown'));
+      body.appendChild(h('div', { class: 'rr-sec' }, h('div', { class: 'rr-label' }, 'Repeats every'), h('div', { class: 'rr-line' }, h('div', { class: 'rr-numbox' }, numIn), unit)));
       if (st.freq === 'weekly') {
-        body.appendChild(h('div', { class: 'rp-sec rp-days' }, C.DAY.map(function (d, i) {
-          return h('button', { class: 'rp-day' + (st.byDay.indexOf(i) >= 0 ? ' on' : ''), 'aria-label': ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], 'data-day': i, onclick: function () {
+        body.appendChild(h('div', { class: 'rr-sec rr-days' }, C.DAY.map(function (d, i) {
+          return h('button', { class: 'rr-day' + (st.byDay.indexOf(i) >= 0 ? ' on' : ''), 'aria-label': ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i], 'data-day': i, onclick: function () {
             var k = st.byDay.indexOf(i); if (k >= 0) { if (st.byDay.length > 1) st.byDay.splice(k, 1); } else st.byDay.push(i); draw();
           } }, d[0]);
         })));
       }
-      var startBtn = h('button', { class: 'rp-date', 'aria-label': 'Start date', 'data-act': 'Start date', onclick: function () {
+      var timeIn = h('input', { class: 'rr-timein', 'aria-label': 'Set time', placeholder: 'Set time', value: st.time ? C.timeLabel(st.time) : '',
+        onfocus: function () { timeIn.select(); timeList(timeIn.parentNode, st.time, function (t) { st.time = t; timeIn.value = C.timeLabel(t); }); },
+        onchange: function () { var t = timeIn.value.trim() ? parseTimeText(timeIn.value) : null; if (t || !timeIn.value.trim()) st.time = t; timeIn.value = st.time ? C.timeLabel(st.time) : ''; },
+        onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); timeIn.blur(); closePops(); } } });
+      body.appendChild(h('div', { class: 'rr-sec rr-time' }, h('div', { class: 'rr-timef' }, timeIn)));
+      var startBtn = h('button', { class: 'rr-date', 'aria-label': 'Start date', 'data-act': 'Start date', onclick: function () {
         calendarPopover(startBtn, st.start, function (s) { st.start = s; if (st.end.type !== 'date') endDate = C.addDays(s, END_DAYS[st.freq]); draw(); });
       } }, longDate(st.start));
-      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Starts'), h('div', { class: 'rp-line' }, startBtn)));
-      var endBtn = h('button', { class: 'rp-date', 'aria-label': 'Date on', 'data-act': 'End date', disabled: st.end.type !== 'date', onclick: function () {
+      body.appendChild(h('div', { class: 'rr-sec' }, h('div', { class: 'rr-label' }, 'Starts'), h('div', { class: 'rr-line' }, startBtn)));
+      var endBtn = h('button', { class: 'rr-date', 'aria-label': 'Date on', 'data-act': 'End date', disabled: st.end.type !== 'date', onclick: function () {
         calendarPopover(endBtn, endDate, function (s) { endDate = s; st.end = { type: 'date', date: s }; draw(); });
       } }, shortDate(endDate));
-      var cnt = h('input', { class: 'rp-num', 'aria-label': 'Occurrence count', disabled: st.end.type !== 'count', value: String(endCount), oninput: function (e) { endCount = Math.max(1, parseInt(e.target.value, 10) || 1); st.end = { type: 'count', count: endCount }; } });
+      var cnt = h('input', { class: 'rr-num', 'aria-label': 'Occurrence count', disabled: st.end.type !== 'count', value: String(endCount), oninput: function (e) { endCount = Math.max(1, parseInt(e.target.value, 10) || 1); st.end = { type: 'count', count: endCount }; } });
       function radio(type, label, extra) {
-        return h('label', { class: 'rp-end' }, h('input', { type: 'radio', name: 'rp-end', checked: st.end.type === type, 'data-end': type, onchange: function () {
+        return h('label', { class: 'rr-end' }, h('input', { type: 'radio', name: 'rr-end', checked: st.end.type === type, 'data-end': type, onchange: function () {
           st.end = type === 'never' ? { type: 'never' } : type === 'date' ? { type: 'date', date: endDate } : { type: 'count', count: endCount }; draw();
-        } }), h('span', { class: 'rp-radio' }), h('span', { class: 'rp-end-label' }, label), extra);
+        } }), h('span', { class: 'rr-radio' }), h('span', { class: 'rr-end-label' }, label), extra);
       }
-      body.appendChild(h('div', { class: 'rp-sec' }, h('div', { class: 'rp-label' }, 'Ends'), h('div', { class: 'rp-ends', role: 'radiogroup' },
-        radio('never', 'Never'), radio('date', 'On', endBtn), radio('count', 'After', h('span', { class: 'rp-count' }, h('span', { class: 'rp-numbox' }, cnt), h('span', { class: 'rp-occ' }, 'occurrences'))))));
+      body.appendChild(h('div', { class: 'rr-sec' }, h('div', { class: 'rr-label' }, 'Ends'), h('div', { class: 'rr-ends', role: 'radiogroup' },
+        radio('never', 'Never'), radio('date', 'On', endBtn), radio('count', 'After', h('span', { class: 'rr-count' }, h('span', { class: 'rr-numbox' }, cnt), h('span', { class: 'rr-occ' }, 'occurrences'))))));
     }
     draw();
-    return dialog({ title: 'Repeats every', cls: 'rp-dialog' + (o.center ? ' center' : ''), body: body, onClose: function () { closePops(); if (o.onClose) o.onClose(); }, onBox: function (box) { box.removeChild(box.querySelector('.dialog-title')); }, actions: [
+    return dialog({ title: 'Repeats every', cls: 'rr-dialog' + (o.center ? ' center' : ''), body: body, onClose: function () { closePops(); if (o.onClose) o.onClose(); }, onBox: function (box) { box.removeChild(box.querySelector('.dialog-title')); }, actions: [
       { label: 'Cancel', onClick: function () {} },
       { label: 'Done', primary: true, onClick: function () {
         var out = { freq: st.freq, interval: st.interval, end: st.end };
         if (st.freq === 'weekly') out.byDay = st.byDay.slice().sort();
-        onDone(out, st.start);
+        onDone(out, st.start, st.time);
       } }] });
   }
 
