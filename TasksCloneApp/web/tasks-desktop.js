@@ -126,7 +126,7 @@
     }
     // ---------------- columns ----------------
     function colShell(key, titleEl, body) {
-      return h('div', { class: 'col', 'data-col': key }, h('span', { class: 'col-grip', 'aria-label': 'Drag column', onpointerdown: function (e) { startColDrag(e, e.currentTarget.parentNode); } }), h('div', { class: 'col-head' }, titleEl), h('div', { class: 'col-scroll' }, body));
+      return h('div', { class: 'col', 'data-col': key }, h('span', { class: 'col-grip', 'aria-label': 'Drag column', onpointerdown: function (e) { startColDrag(e, e.currentTarget.parentNode); } }), (titleEl ? h('div', { class: 'col-head' }, titleEl) : null), h('div', { class: 'col-scroll' }, body));
     }
     function listColumn(list) {
       var v = C.listView(S(), list), body = [];
@@ -152,8 +152,13 @@
       return col;
     }
     function starredColumn() {
-      var body = C.starredView(S()).map(function (t) { return row(t, { listId: t.listId, flat: true }); });
-      return colShell('starred', h('div', { class: 'col-head-in' }, h('span', { class: 'col-title' }, 'Starred')), body);
+      var MONTH = 30 * 86400000, now = Date.now(), recent = [], older = [];
+      C.starredView(S()).forEach(function (t) { (now - (t.starredAt || 0) < MONTH ? recent : older).push(row(t, { listId: t.listId, flat: true })); });
+      var body = [h('div', { class: 'add-row star-add', 'data-act': 'Add a starred task', tabindex: '0', onclick: function () { createTaskDialog(true); } }, icon('addTask'), h('span', {}, 'Add a starred task'))];
+      if (recent.length) body.push(h('div', { class: 'star-sec' }, 'Starred recently'));
+      body = body.concat(recent);
+      if (older.length) body.push(h('div', { class: 'star-sec' }, 'Starred over a month ago'));
+      return colShell('starred', null, body.concat(older));
     }
     function addRow(listId) {
       return h('button', { class: 'add-row' + (ui.adding && ui.adding.listId === listId && !ui.adding.parentId ? ' open' : ''), 'data-act': 'Add a task', onclick: function () { openEditor(listId, null); } }, icon('addTask'), h('span', null, 'Add a task'));
@@ -360,7 +365,7 @@
     }
 
     // Create button: the reference opens a modal form (title, date and time, all-day, repeat, description, list) rather than an inline row.
-    function createTaskDialog() {
+    function createTaskDialog(starred) {
       var lists = C.liveLists(S());
       if (!lists.length) return;
       var st = { title: '', date: C.today(), time: null, repeat: null, allDay: false, details: '', listId: prefs.view === 'lists' && prefs.shown[0] || lists[0].id };
@@ -383,8 +388,8 @@
         save = h('button', { class: 'btn primary cd-save', 'data-act': 'Save', disabled: !st.title.trim(), onclick: function () {
           if (!st.title.trim()) return;
           store.dispatch('task.create', { id: C.uuid(), listId: st.listId, title: st.title.trim(), details: st.details.trim() || undefined, dueDate: st.date || undefined,
-            dueTime: st.allDay ? undefined : st.time || undefined, repeat: st.repeat || undefined, afterId: null });
-          if (prefs.view !== 'lists' || prefs.shown.indexOf(st.listId) < 0) { prefs.view = 'lists'; prefs.shown.push(st.listId); savePrefs(); render(); }
+            dueTime: st.allDay ? undefined : st.time || undefined, repeat: st.repeat || undefined, starred: starred || undefined, afterId: null });
+          if (!starred && (prefs.view !== 'lists' || prefs.shown.indexOf(st.listId) < 0)) { prefs.view = 'lists'; prefs.shown.push(st.listId); savePrefs(); render(); }
           dlg.close(false);
         } }, 'Save');
         body.appendChild(h('div', { class: 'cd-actions' }, save));

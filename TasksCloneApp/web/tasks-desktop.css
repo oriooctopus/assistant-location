@@ -131,9 +131,10 @@ body.dt .desktop .done-head:hover, body.dt .desktop .done-head:focus-visible { b
 body.dt .desktop .done-head::before { content: ""; position: absolute; left: 9px; top: 0; width: 32px; height: 32px; border-radius: 16px; background: var(--dt-hover); opacity: 0; z-index: -1; }
 body.dt .desktop .done-head:hover::before, body.dt .desktop .done-head:focus-visible::before { opacity: 1; }
 /* ---- empty state ---- */
-body.dt .desktop .empty { display: flex; flex-direction: column; align-items: center; padding: 28px 16px 40px; text-align: center; }
+body.dt .desktop .empty { display: flex; flex-direction: column; align-items: center; padding: 48px 16px 40px; text-align: center; }
 body.dt .desktop .empty svg { width: 160px; height: 124px; }
-body.dt .desktop .empty-title { font: 400 18px/24px var(--font); color: var(--dt-text); margin-top: 28px; }
+body.dt .desktop .empty-title { font: 400 18px/24px var(--font); color: var(--dt-text); margin-top: 21px; }
+body.dt .desktop .col:has(.empty) { min-height: 432px; box-sizing: border-box; }
 body.dt .desktop .empty-sub { font: 400 14px/20px var(--font); color: var(--dt-icon); margin-top: 16px; padding: 0 8px; }
 /* ---- inline editor ---- */
 body.dt .desktop .editor { margin: 0 8px 4px; padding: 6px 4px 8px 4px; border: 0; background: var(--dt-hover); border-radius: 0; gap: 0; position: relative; }
@@ -278,3 +279,20 @@ body.dt .desktop .trow .row-act.del-act { right: 10px; opacity: 0; }
 body.dt .desktop .trow.done:hover .del-act, body.dt .desktop .trow.done:focus-within .del-act { opacity: 1; }
 body.dt .desktop .col.raised .col-head .icon-btn { background: rgba(68,71,70,.16); }
 body.dt .trow.ghost .check { width: 28px; height: 28px; margin: 0 5px 0 0; }
+/* starred view: one wide card, add row, age sections */
+body.dt .desktop .col[data-col=starred] { width: 600px; padding: 16px; box-sizing: border-box; }
+body.dt .desktop .col[data-col=starred] .col-scroll { padding: 0; }
+body.dt .desktop .col[data-col=starred] .add-row { width: 176px; margin: 0; padding: 0 6px; }
+body.dt .desktop .star-sec { height: 36px; padding: 8px 8px 0; box-sizing: border-box; font: 500 14px/20px var(--font); color: var(--dt-icon); }
+body.dt .desktop .col[data-col=starred] { margin-top: 8px; }
+body.dt .desktop .col[data-col=starred] .add-row { height: 32px; margin: 0 0 4px; }
+body.dt .desktop .col[data-col=starred] .trow { padding: 7px 0 7px 0; min-height: 42px; align-items: center; }
+body.dt .desktop .col[data-col=starred] .trow .check { margin: 0 4px 0 0; }
+body.dt .desktop .col[data-col=starred] .trow:not(:hover) .star { visibility: hidden; }
+body.dt .desktop .col[data-col=starred] .trow .drag-handle { display: none; }
+body.dt .desktop .col[data-col=starred] .trow { height: 42px; min-height: 0; padding: 0; box-sizing: border-box; }
+body.dt .desktop .col[data-col=starred] .add-row { padding: 0 6px; gap: 0; }
+body.dt .desktop .col[data-col=starred] .add-row svg, body.dt .desktop .col[data-col=starred] .add-row .ic { width: 18px; height: 18px; margin: 0 16px 0 0; }
+body.dt .desktop .col[data-col=starred] .add-row { margin: 0; }
+body.dt .desktop .col[data-col=starred] .star-sec { height: 36px; padding-top: 8px; margin-top: 2px; }
+body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
