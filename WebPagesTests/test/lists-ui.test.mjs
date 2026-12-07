@@ -133,6 +133,35 @@ describe('lists UI (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_WEBK
     assert.equal(await page.locator('.band >> text=Pantry').count(), 1);
   });
 
+  it('lists: search filters live on name and note incl. crossed items under the eye, drops empty bands, clears via x and Escape, and resets on leaving', async () => {
+    await openList();
+    await page.click('.tb-ico[aria-label="Hide Crossed Off Items"]');
+    assert.equal(await page.locator('.row.item:has-text("Pasta")').count(), 0);
+    await page.click('.tb-ico[aria-label="Search"]');
+    assert.ok(await page.locator('.searchbar input').evaluate((e) => e === document.activeElement), 'field focused on the tap');
+    await page.fill('.searchbar input', 'PASTA');
+    assert.deepEqual(await page.$$eval('.row.item .nm', (e) => e.map((x) => x.textContent)), ['Pasta']);
+    assert.equal(await page.locator('.band').count(), 1);
+    await page.fill('.searchbar input', 'barista');
+    assert.deepEqual(await page.$$eval('.row.item .nm', (e) => e.map((x) => x.textContent)), ['Milk']);
+    await page.fill('.searchbar input', 'zzz');
+    assert.equal(await page.locator('.no-items').textContent(), 'No items');
+    await page.click('.searchbar .sx');
+    assert.equal(await page.locator('.searchbar:visible').count(), 0);
+    assert.equal(await page.locator('.row.item:has-text("Pasta")').count(), 0, 'hide-crossed applies again');
+    await page.click('.tb-ico[aria-label="Search"]');
+    await page.fill('.searchbar input', 'milk');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.searchbar:visible').count(), 0);
+    assert.ok((await page.locator('.row.item').count()) > 5);
+    await page.click('.tb-ico[aria-label="Search"]');
+    await page.fill('.searchbar input', 'milk');
+    await page.evaluate(() => window.ListsUI.back());
+    await openList();
+    assert.equal(await page.locator('.searchbar:visible').count(), 0);
+    assert.ok((await page.locator('.row.item').count()) > 5);
+  });
+
   it('lists: the eye button hides crossed items (and bands left empty), survives a reload, and shows them again', async () => {
     await openList();
     const names = () => page.$$eval('.row.item .nm', (ns) => ns.map((n) => n.textContent));

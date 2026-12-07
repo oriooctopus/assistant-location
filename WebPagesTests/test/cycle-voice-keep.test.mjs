@@ -29,12 +29,12 @@ let browser;
 before(async () => { browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser.close(); });
 
-let said = '', delay = 0, uploads = 0, status = 200; // what the box transcribes the next clip as ('' = 422), how long it takes, clips received, the status it answers with
+let said = '', hang = false, delay = 0, uploads = 0, status = 200; // what the box transcribes the next clip as ('' = 422), how long it takes, clips received, the status it answers with
 async function open(opts = {}) { // opts: shell (the shell version app.info reports), disk (clips the native side already holds), clips (kv voiceclips)
-  said = ''; delay = 0; status = opts.status || 200;
+  said = ''; hang = false; delay = 0; status = opts.status || 200;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript((sd) => {
-    window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
+    window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', transcribeTimeoutMs: 3000 };
     if (!localStorage.getItem('cycle:session')) for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
     window.__bridge = [];
     window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => {
@@ -87,6 +87,7 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
   uploads = 0;
   await context.route('https://box.test/transcribe', async (route) => {
     uploads++;
+    if (hang) return; // never answers, like a box that is down behind the Funnel
     if (delay) await new Promise((r) => setTimeout(r, delay));
     if (status >= 500) return route.fulfill({ status, contentType: 'application/json', body: '{"error":"down"}' });
     return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
@@ -317,3 +318,19 @@ for (const how of ['foreground', 'online']) {
     await context.close();
   });
 }
+
+test('a /transcribe that never answers times out: the spinner stops and the fight shows Retry for the kept clip', async () => {
+  const { context, page } = await open();
+  await openFight(page);
+  hang = true;
+  await page.click('[data-a="mic:more"]');
+  await page.waitForSelector('.mic.rec[data-a="mic:more"]');
+  await page.click('[data-a="mic:more"]');
+  await page.waitForSelector('.vclip [data-a^="clipretry"]', { timeout: 8000 });
+  assert.equal(await page.locator('.mic.busy').count(), 0, 'the mic spinner stopped');
+  assert.equal((await kept(page)).length, 1, 'the clip is still kept');
+  hang = false; said = 'at dinner';
+  await page.click('[data-a^="clipretry"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'We argued at dinner');
+  await context.close();
+});

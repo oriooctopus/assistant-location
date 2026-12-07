@@ -93,6 +93,7 @@
 		7FC06A76E3E7DBD2B91DC58A /* MarketplaceViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 34FE341E1F3C22BC52D8A5A5 /* MarketplaceViewController.m */; };
 		8396E97E4213098F7B47EF8B /* GripesStore.m in Sources */ = {isa = PBXBuildFile; fileRef = AA08EF9CDB7B481B1B2721F1 /* GripesStore.m */; };
 		83C569BE4981F5A71874BBC0 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 1A892EDE45B7DCBFE733CA6D /* main.m */; };
+		85717917D2B2704979241A89 /* ListenShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 3CF6B04ABDF9824F21C1D952 /* ListenShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8D38114A91893A3B6F8FFDF2 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B73196C3F2C0B1E24ACEB6 /* NotificationService.swift */; };
 		8EDAEB42F646D2273D90739A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BD5ED5E412D420CCECDE51C /* Assets.xcassets */; };
 		93F7E370C94468030109A9F8 /* GLComponents.m in Sources */ = {isa = PBXBuildFile; fileRef = 39F4214726EF9CE8ABE22F9A /* GLComponents.m */; };
@@ -110,8 +111,8 @@
 		A1B2C3D4E5F60718293A4B21 /* SubwayUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B01 /* SubwayUI.swift */; };
 		A1C0DE01B2D3E4F5A6B7C801 /* ListenDownloads.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE01B2D3E4F5A6B7C802 /* ListenDownloads.m */; };
 		A1C0DE01B2D3E4F5A6B7C811 /* ListenLinks.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE01B2D3E4F5A6B7C812 /* ListenLinks.m */; };
-		A1C0DE5EEC4000000000B002 /* CycleLiveTranscriber.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE5EEC4000000000F004 /* CycleLiveTranscriber.m */; };
 		A1C0DE5EEC4000000000B001 /* CycleSpeech.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE5EEC4000000000F002 /* CycleSpeech.m */; };
+		A1C0DE5EEC4000000000B002 /* CycleLiveTranscriber.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE5EEC4000000000F004 /* CycleLiveTranscriber.m */; };
 		A1EB2BDB66EA15EA70A987BB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E70E6E9899DAB913030A6D97 /* Assets.xcassets */; };
 		A63D3FE25194B9BE5E04205E /* GLDropUploader.m in Sources */ = {isa = PBXBuildFile; fileRef = 0FB0000100000000000BB01B /* GLDropUploader.m */; };
 		A757725B618B867AE68DF4C6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 63F01311BBAFDD01164EDC6B /* Assets.xcassets */; };
@@ -138,6 +139,8 @@
 		C77F8B92A4BF4DB1B7C3BFC6 /* GripesViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 36E26DEE3A40CC6E945CC86B /* GripesViewController.m */; };
 		CB7CA5FC7A36CCB5805088E5 /* SubwayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55219593C3B0D1C421C1B219 /* SubwayWidget.swift */; };
 		CCAD5ED6B47E63A4B83AEE8B /* ListsWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B18EC0121D14F8731D0FD40B /* ListsWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CF993D0E634037E42DCE101B /* ListenShareCore.m in Sources */ = {isa = PBXBuildFile; fileRef = 50F1004FFBE20E57A7131B27 /* ListenShareCore.m */; };
+		D1EB2FCA58A9CD183F187A8E /* ListenShareViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 7627F2319AE6299A2ED8EFA8 /* ListenShareViewController.m */; };
 		D226B88D069E012B579BA21D /* QuotesWidgetLoader.m in Sources */ = {isa = PBXBuildFile; fileRef = 3DC73AA48D5FEE5DA2D2D55C /* QuotesWidgetLoader.m */; };
 		D3B54E1CCA9E6A9BE049C42A /* CycleReceipt.m in Sources */ = {isa = PBXBuildFile; fileRef = AB28C2D3C22F31376C448054 /* CycleReceipt.m */; };
 		D3C648D717AE356C1F5953AD /* QuotesWidgetReload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CA6B7A4DC8EB14D7DA615D0 /* QuotesWidgetReload.swift */; };
@@ -169,20 +172,6 @@
 		FA91DA320E156C04C963878F /* gl-bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = DB8808BA69E492D0AE219AE6 /* gl-bridge.js */; };
 		FF1DAFD7C466DDF912CB8215 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 80954377A476E3728632FE31 /* main.m */; };
 		FFEA1C2CCEB59ACE4A0D5E14 /* QuotesModels.m in Sources */ = {isa = PBXBuildFile; fileRef = 454C17E2AC1F6610DCAA1209 /* QuotesModels.m */; };
-		84A6EA37426FF1E27747496A /* TasksCloneAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = F2F89B4CBC09F9D45E0A421C /* TasksCloneAppDelegate.m */; };
-		5B58FD7C96D2DE81E13E6883 /* TasksCloneStateStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 0B7487748811186C51EB1DB4 /* TasksCloneStateStore.m */; };
-		4EDC95BAD6C392EE18B4C7FC /* TasksCloneViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = B92D4D2503BD26603B3C90EE /* TasksCloneViewController.m */; };
-		B9E1B0EA6171D88AB702A0CB /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = A1942BE298CDD984E4C94400 /* main.m */; };
-		FFC7EE8EEC8DE2E56CF77B03 /* TasksCloneWidgetReload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8196F7FAC894E9DED2BDC3D6 /* TasksCloneWidgetReload.swift */; };
-		96F85B55F6165A83E20C3495 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 03AA5F7C6D038F7331BE4A6F /* Assets.xcassets */; };
-		A0D2452E29EAFDE3B9680B3B /* tasks-shell.js in Resources */ = {isa = PBXBuildFile; fileRef = 070BD943AA494AFBE904FF18 /* tasks-shell.js */; };
-		56599149966F2EA48163C27A /* web in Resources */ = {isa = PBXBuildFile; fileRef = 834A2EF2D0C17618BF64C6D3 /* web */; };
-		7DBCEB063E1C59D122A9EF51 /* GLDurableOutbox.m in Sources */ = {isa = PBXBuildFile; fileRef = 5D85831358157BECC21BE236 /* GLDurableOutbox.m */; };
-		79998A37AAD44C52BF1CAAF9 /* TasksCloneWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 015FC4FFC979227E6D90151C /* TasksCloneWidget.swift */; };
-		43CC30A0275A41F4CABB9EA3 /* TasksCloneWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB78972062CCBF58414C849 /* TasksCloneWidgetBundle.swift */; };
-		133C65C5C169391A05E2FA2E /* TasksCloneWidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FE885D14DF862F1DDA8B16 /* TasksCloneWidgetIntents.swift */; };
-		4FB582D338BE15B987CF3E52 /* TasksCloneWidgetModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CCE269CE341320F08FF75B6 /* TasksCloneWidgetModel.swift */; };
-		640B5BC4EBB78BCDE2C4F0A8 /* TasksCloneWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D412BDB1D984218679CE865E /* TasksCloneWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -192,6 +181,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 72FDF22E8274462CDE485AF7;
 			remoteInfo = DueSpikeNSE;
+		};
+		5AEB86CD2ADA18ADEA234AEF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0FFD314A1BAB7A34009B3A03 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2ABAA9FC3132F2BBCCE1DDCB;
+			remoteInfo = ListenShare;
 		};
 		6538E875B63DF94FF850AE3E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -242,13 +238,6 @@
 			remoteGlobalIDString = E2A90AC703FE0B33CEB9530F;
 			remoteInfo = CycleNSE;
 		};
-		12A30BCE8534AEF33920CEFE /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 0FFD314A1BAB7A34009B3A03 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 16A3EFA8914F15B88E4F7C3E;
-			remoteInfo = TasksCloneWidget;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -281,6 +270,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				E74EF92AA025DF6FA0830CC1 /* ListenControl.appex in Embed App Extensions */,
+				85717917D2B2704979241A89 /* ListenShare.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -316,17 +306,6 @@
 			dstSubfolderSpec = 13;
 			files = (
 				CCAD5ED6B47E63A4B83AEE8B /* ListsWidget.appex in Embed App Extensions */,
-			);
-			name = "Embed App Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		F0EF60648BC298A2B8DE7DC7 /* Embed App Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				640B5BC4EBB78BCDE2C4F0A8 /* TasksCloneWidget.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -425,6 +404,7 @@
 		3AF2E96E883BC7E6DD1EA31E /* DueSpikeApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DueSpikeApp.swift; path = DueSpikeApp/DueSpikeApp.swift; sourceTree = "<group>"; };
 		3CCE0D26F93B3FCD5A4A1D16 /* libPods-GPSLogger.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-GPSLogger.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3CF6873CBB3299FE398CC7B6 /* GripesStore.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GripesStore.h; path = GripesApp/GripesStore.h; sourceTree = "<group>"; };
+		3CF6B04ABDF9824F21C1D952 /* ListenShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ListenShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3DC73AA48D5FEE5DA2D2D55C /* QuotesWidgetLoader.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesWidgetLoader.m; path = QuotesWidget/QuotesWidgetLoader.m; sourceTree = "<group>"; };
 		4125DCC25907EF2E813707FC /* ListsWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = ListsWidget.entitlements; path = ListsWidget/ListsWidget.entitlements; sourceTree = "<group>"; };
 		41C42EBFA083617C1055042B /* CycleAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleAppDelegate.h; path = CycleApp/CycleAppDelegate.h; sourceTree = "<group>"; };
@@ -442,6 +422,7 @@
 		4DEC180A418550305993D2B4 /* QuotesWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QuotesWidgetBundle.swift; path = QuotesWidget/QuotesWidgetBundle.swift; sourceTree = "<group>"; };
 		4E36BDC53D2D976B756EABFE /* GoalsAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GoalsAppDelegate.m; path = GoalsApp/GoalsAppDelegate.m; sourceTree = "<group>"; };
 		50A3D310749579D9815359DA /* JournalControl.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = JournalControl.entitlements; path = JournalControl/JournalControl.entitlements; sourceTree = "<group>"; };
+		50F1004FFBE20E57A7131B27 /* ListenShareCore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenShareCore.m; path = ListenShare/ListenShareCore.m; sourceTree = "<group>"; };
 		52370A678E69E142A4EEB802 /* ShareToDesktop.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareToDesktop.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		53DE1C3EDEC2FC20DBBE3E4D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = QuotesApp/Info.plist; sourceTree = "<group>"; };
 		541EB8CD40ED8147F1DD190B /* stock-quotes.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "stock-quotes.json"; path = "QuotesApp/Sources/stock-quotes.json"; sourceTree = "<group>"; };
@@ -450,6 +431,7 @@
 		557A0353C5AA4C08AD032BC4 /* GLFormat.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GLFormat.m; path = Shared/GLFormat.m; sourceTree = "<group>"; };
 		57889160C257E5E5A8A0A306 /* GLKeyboardWebInset.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GLKeyboardWebInset.m; path = Shared/GLKeyboardWebInset.m; sourceTree = "<group>"; };
 		5793127957405AA155BBFA7B /* CycleNotifier.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleNotifier.h; path = CycleApp/CycleNotifier.h; sourceTree = "<group>"; };
+		5A11E0001A2B3C4D5E6F7081 /* Listen.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = Listen.entitlements; path = ListenApp/Listen.entitlements; sourceTree = "<group>"; };
 		5A17E00000000000000000F1 /* QuotesTheme.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesTheme.m; path = QuotesApp/Sources/QuotesTheme.m; sourceTree = "<group>"; };
 		5A42A58567064A0C6E8E5E5A /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = GripesApp/Info.plist; sourceTree = "<group>"; };
 		5A8B6626790188B865C5A36C /* gl-bridge.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "gl-bridge.js"; path = "Modules/WebPages/gl-bridge.js"; sourceTree = "<group>"; };
@@ -474,8 +456,10 @@
 		6ECB989B93C31A322B16FB01 /* QuotesAIFilterClient.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesAIFilterClient.m; path = QuotesApp/Sources/QuotesAIFilterClient.m; sourceTree = "<group>"; };
 		73E3DE8A2F5CE7C60EAF6605 /* ListenAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenAppDelegate.m; path = ListenApp/ListenAppDelegate.m; sourceTree = "<group>"; };
 		751EAD89F88E9C3963B9FD6B /* GoalsViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GoalsViewController.h; path = GoalsApp/GoalsViewController.h; sourceTree = "<group>"; };
+		7627F2319AE6299A2ED8EFA8 /* ListenShareViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenShareViewController.m; path = ListenShare/ListenShareViewController.m; sourceTree = "<group>"; };
 		765713EB8880A3A86854362B /* lists-dict.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "lists-dict.js"; path = "ListsApp/web/lists-dict.js"; sourceTree = "<group>"; };
 		772F99293EFB33B3E6ADF6E4 /* QuotesScheduleViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesScheduleViewController.m; path = QuotesApp/Sources/QuotesScheduleViewController.m; sourceTree = "<group>"; };
+		77C5C01D5814C649DF56A39C /* ListenShareCore.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenShareCore.h; path = ListenShare/ListenShareCore.h; sourceTree = "<group>"; };
 		789C39E2F3A01438999D40F1 /* ShareViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ShareViewController.h; path = ShareToDesktop/ShareViewController.h; sourceTree = "<group>"; };
 		78D013249414C7AF007C270F /* CycleStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = CycleStore.m; path = CycleApp/CycleStore.m; sourceTree = "<group>"; };
 		79802597C618D561D55FFB20 /* QuotesWidgetLoader.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = QuotesWidgetLoader.h; path = QuotesWidget/QuotesWidgetLoader.h; sourceTree = "<group>"; };
@@ -485,9 +469,11 @@
 		80954377A476E3728632FE31 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = QuotesApp/main.m; sourceTree = "<group>"; };
 		80F1845FA0F73F4031C38B48 /* questions.html */ = {isa = PBXFileReference; includeInIndex = 1; name = questions.html; path = Modules/WebPages/questions.html; sourceTree = "<group>"; };
 		81790464364EA8E68F4C7C18 /* Cycle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cycle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		81A648462B720E58D708ACB6 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = ListenShare/Info.plist; sourceTree = "<group>"; };
 		854A42D0AEE5B32C7124B468 /* GLHaptics.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GLHaptics.h; path = Shared/GLHaptics.h; sourceTree = "<group>"; };
 		860B1267E840F50EEA5F6077 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = DueSpikeApp/Info.plist; sourceTree = "<group>"; };
 		863A7E6E257A01040F982440 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = ListsApp/main.m; sourceTree = "<group>"; };
+		878B82C50DD5C570D80E830F /* ListenShareViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenShareViewController.h; path = ListenShare/ListenShareViewController.h; sourceTree = "<group>"; };
 		8ADFB248EF1E03CC707165E2 /* CycleNotifier.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = CycleNotifier.m; path = CycleApp/CycleNotifier.m; sourceTree = "<group>"; };
 		8C3D7DA0E2E44F97AF7F2CDC /* ListenSpeakPhrases.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenSpeakPhrases.h; path = ListenApp/ListenSpeakPhrases.h; sourceTree = "<group>"; };
 		8CA6B7A4DC8EB14D7DA615D0 /* QuotesWidgetReload.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QuotesWidgetReload.swift; path = App/QuotesWidgetReload.swift; sourceTree = "<group>"; };
@@ -514,15 +500,14 @@
 		A1C0DE01B2D3E4F5A6B7C803 /* ListenDownloads.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenDownloads.h; path = ListenApp/ListenDownloads.h; sourceTree = "<group>"; };
 		A1C0DE01B2D3E4F5A6B7C812 /* ListenLinks.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenLinks.m; path = ListenApp/ListenLinks.m; sourceTree = "<group>"; };
 		A1C0DE01B2D3E4F5A6B7C813 /* ListenLinks.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenLinks.h; path = ListenApp/ListenLinks.h; sourceTree = "<group>"; };
-		A1C0DE5EEC4000000000F004 /* CycleLiveTranscriber.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = CycleLiveTranscriber.m; path = CycleApp/CycleLiveTranscriber.m; sourceTree = "<group>"; };
-		A1C0DE5EEC4000000000F005 /* CycleLiveTranscriber.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleLiveTranscriber.h; path = CycleApp/CycleLiveTranscriber.h; sourceTree = "<group>"; };
 		A1C0DE5EEC4000000000F002 /* CycleSpeech.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = CycleSpeech.m; path = CycleApp/CycleSpeech.m; sourceTree = "<group>"; };
 		A1C0DE5EEC4000000000F003 /* CycleSpeech.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleSpeech.h; path = CycleApp/CycleSpeech.h; sourceTree = "<group>"; };
+		A1C0DE5EEC4000000000F004 /* CycleLiveTranscriber.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = CycleLiveTranscriber.m; path = CycleApp/CycleLiveTranscriber.m; sourceTree = "<group>"; };
+		A1C0DE5EEC4000000000F005 /* CycleLiveTranscriber.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleLiveTranscriber.h; path = CycleApp/CycleLiveTranscriber.h; sourceTree = "<group>"; };
 		A3685645F6C3C4D744095650 /* Quotes.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = Quotes.entitlements; path = QuotesApp/Quotes.entitlements; sourceTree = "<group>"; };
 		A896363372934C60F0B23685 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = QuotesApp/Assets.xcassets; sourceTree = "<group>"; };
 		A8B8175664CF1675785B1E13 /* page.css */ = {isa = PBXFileReference; includeInIndex = 1; name = page.css; path = Modules/WebPages/page.css; sourceTree = "<group>"; };
 		A9BF1AFE5F85A521BE4B1920 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = ListenApp/Info.plist; sourceTree = "<group>"; };
-		5A11E0001A2B3C4D5E6F7081 /* Listen.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = Listen.entitlements; path = ListenApp/Listen.entitlements; sourceTree = "<group>"; };
 		A9D43A5A6A6148412A94FA42 /* Lists.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lists.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA08EF9CDB7B481B1B2721F1 /* GripesStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GripesStore.m; path = GripesApp/GripesStore.m; sourceTree = "<group>"; };
 		AA6D686B07B52AA8BCABECC7 /* CycleNSE.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CycleNSE.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -540,6 +525,7 @@
 		B18EC0121D14F8731D0FD40B /* ListsWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ListsWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B21A2F8ECBA724FB48B0B9A1 /* ListenAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenAppDelegate.h; path = ListenApp/ListenAppDelegate.h; sourceTree = "<group>"; };
 		B52DBD3997FEB8955B35CEA8 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = GoalsApp/main.m; sourceTree = "<group>"; };
+		B6BB9CBC85561175BA48B137 /* ListenShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = ListenShare.entitlements; path = ListenShare/ListenShare.entitlements; sourceTree = "<group>"; };
 		B946A6FC6128EB16224B1507 /* QuotesImportParser.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesImportParser.m; path = QuotesApp/Sources/QuotesImportParser.m; sourceTree = "<group>"; };
 		B97D72F12ECA621B121093D9 /* GoalsAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GoalsAppDelegate.h; path = GoalsApp/GoalsAppDelegate.h; sourceTree = "<group>"; };
 		B9AE40E9F9DD31A3EB1971A2 /* ListsAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListsAppDelegate.h; path = ListsApp/ListsAppDelegate.h; sourceTree = "<group>"; };
@@ -592,28 +578,6 @@
 		FB7C16E670E4622ACAE3837D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = ListenControl/Info.plist; sourceTree = "<group>"; };
 		FC1C3E3DFAA6171ED1009517 /* GLKeyboardWebInset.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GLKeyboardWebInset.h; path = Shared/GLKeyboardWebInset.h; sourceTree = "<group>"; };
 		FDE72BEFF07638FD4DABF8D5 /* GLTheme.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GLTheme.m; path = Shared/GLTheme.m; sourceTree = "<group>"; };
-		F2F89B4CBC09F9D45E0A421C /* TasksCloneAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = TasksCloneAppDelegate.m; path = TasksCloneApp/TasksCloneAppDelegate.m; sourceTree = "<group>"; };
-		0B7487748811186C51EB1DB4 /* TasksCloneStateStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = TasksCloneStateStore.m; path = TasksCloneApp/TasksCloneStateStore.m; sourceTree = "<group>"; };
-		B92D4D2503BD26603B3C90EE /* TasksCloneViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = TasksCloneViewController.m; path = TasksCloneApp/TasksCloneViewController.m; sourceTree = "<group>"; };
-		A1942BE298CDD984E4C94400 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = TasksCloneApp/main.m; sourceTree = "<group>"; };
-		8196F7FAC894E9DED2BDC3D6 /* TasksCloneWidgetReload.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TasksCloneWidgetReload.swift; path = TasksCloneApp/TasksCloneWidgetReload.swift; sourceTree = "<group>"; };
-		629C98BB9AA5A51AF5232027 /* TasksCloneAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = TasksCloneAppDelegate.h; path = TasksCloneApp/TasksCloneAppDelegate.h; sourceTree = "<group>"; };
-		D358A29C044A2E51F98CB690 /* TasksCloneStateStore.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = TasksCloneStateStore.h; path = TasksCloneApp/TasksCloneStateStore.h; sourceTree = "<group>"; };
-		670837421CB044821C8D80AB /* TasksCloneViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = TasksCloneViewController.h; path = TasksCloneApp/TasksCloneViewController.h; sourceTree = "<group>"; };
-		021504EDA62EE723E1BD38B3 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = TasksCloneApp/Info.plist; sourceTree = "<group>"; };
-		9CBF51DAE5996E59D6C63642 /* TasksClone.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = TasksClone.entitlements; path = TasksCloneApp/TasksClone.entitlements; sourceTree = "<group>"; };
-		03AA5F7C6D038F7331BE4A6F /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = TasksCloneApp/Assets.xcassets; sourceTree = "<group>"; };
-		070BD943AA494AFBE904FF18 /* tasks-shell.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "tasks-shell.js"; path = "TasksCloneApp/tasks-shell.js"; sourceTree = "<group>"; };
-		834A2EF2D0C17618BF64C6D3 /* web */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = web; path = TasksCloneApp/web; sourceTree = "<group>"; };
-		5D85831358157BECC21BE236 /* GLDurableOutbox.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GLDurableOutbox.m; path = Modules/GLDurableOutbox.m; sourceTree = "<group>"; };
-		015FC4FFC979227E6D90151C /* TasksCloneWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TasksCloneWidget.swift; path = TasksCloneWidget/TasksCloneWidget.swift; sourceTree = "<group>"; };
-		6EB78972062CCBF58414C849 /* TasksCloneWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TasksCloneWidgetBundle.swift; path = TasksCloneWidget/TasksCloneWidgetBundle.swift; sourceTree = "<group>"; };
-		09FE885D14DF862F1DDA8B16 /* TasksCloneWidgetIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TasksCloneWidgetIntents.swift; path = TasksCloneWidget/TasksCloneWidgetIntents.swift; sourceTree = "<group>"; };
-		3CCE269CE341320F08FF75B6 /* TasksCloneWidgetModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TasksCloneWidgetModel.swift; path = TasksCloneWidget/TasksCloneWidgetModel.swift; sourceTree = "<group>"; };
-		66B02A3C9718CA4701A6F6BB /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = TasksCloneWidget/Info.plist; sourceTree = "<group>"; };
-		C13F1DBE01A1BA559B509644 /* TasksCloneWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = TasksCloneWidget.entitlements; path = TasksCloneWidget/TasksCloneWidget.entitlements; sourceTree = "<group>"; };
-		618C375C606171A01DAE646F /* TasksClone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TasksClone.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		D412BDB1D984218679CE865E /* TasksCloneWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TasksCloneWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -646,6 +610,13 @@
 				0FFD317A1BAB7C7F009B3A03 /* libsqlite3.tbd in Frameworks */,
 				0FFD317B1BAB7C7F009B3A03 /* UIKit.framework in Frameworks */,
 				F87824B3678FD75F13286822 /* libPods-Overland.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		114630B47DBDE58187D8D2A1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -754,20 +725,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		4D58FBCB05006E9DFD4791A2 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		4C66586D30DEF2F22FF36C5B /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -860,8 +817,7 @@
 				8448E537B0FD86EBD0E4E4CA /* ListenControl */,
 				7207F2380F59BA4DF7E0476D /* ListsApp */,
 				88AF7FEEA173F6E43305AFF2 /* ListsWidget */,
-				1CF5A9D4A8A6AD200AF615F7 /* TasksCloneApp */,
-				26AABAE8B71A5DEAAB3DC057 /* TasksCloneWidget */,
+				2E60950D9838AC8754A70019 /* ListenShare */,
 			);
 			sourceTree = "<group>";
 		};
@@ -885,8 +841,7 @@
 				DF4B079444AD6AB55F365589 /* ListenControl.appex */,
 				A9D43A5A6A6148412A94FA42 /* Lists.app */,
 				B18EC0121D14F8731D0FD40B /* ListsWidget.appex */,
-				618C375C606171A01DAE646F /* TasksClone.app */,
-				D412BDB1D984218679CE865E /* TasksCloneWidget.appex */,
+				3CF6B04ABDF9824F21C1D952 /* ListenShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -957,7 +912,7 @@
 				01702F6755566F66715FE7C3 /* ListenVoiceListener.h */,
 				7E1D9F3A2B6C4058A7E19D3B /* ListenSpeakTurn.h */,
 				A9BF1AFE5F85A521BE4B1920 /* Info.plist */,
-				 5A11E0001A2B3C4D5E6F7081 /* Listen.entitlements */,
+				5A11E0001A2B3C4D5E6F7081 /* Listen.entitlements */,
 				7B788AE7710A993523260764 /* PROTOCOL.md */,
 				0EE1BD7EC52C880580A7B995 /* Assets.xcassets */,
 			);
@@ -986,6 +941,19 @@
 				ABF6D7BD5B21E5D5B36842A4 /* gl-bridge.js */,
 			);
 			name = GripesApp;
+			sourceTree = SOURCE_ROOT;
+		};
+		2E60950D9838AC8754A70019 /* ListenShare */ = {
+			isa = PBXGroup;
+			children = (
+				81A648462B720E58D708ACB6 /* Info.plist */,
+				B6BB9CBC85561175BA48B137 /* ListenShare.entitlements */,
+				77C5C01D5814C649DF56A39C /* ListenShareCore.h */,
+				878B82C50DD5C570D80E830F /* ListenShareViewController.h */,
+				50F1004FFBE20E57A7131B27 /* ListenShareCore.m */,
+				7627F2319AE6299A2ED8EFA8 /* ListenShareViewController.m */,
+			);
+			name = ListenShare;
 			sourceTree = SOURCE_ROOT;
 		};
 		41744AB01A90A61F2AF04D0D /* VoiceToDesktop */ = {
@@ -1241,39 +1209,6 @@
 			name = MarketplaceApp;
 			sourceTree = SOURCE_ROOT;
 		};
-		1CF5A9D4A8A6AD200AF615F7 /* TasksCloneApp */ = {
-			isa = PBXGroup;
-			children = (
-				F2F89B4CBC09F9D45E0A421C /* TasksCloneAppDelegate.m */,
-				0B7487748811186C51EB1DB4 /* TasksCloneStateStore.m */,
-				B92D4D2503BD26603B3C90EE /* TasksCloneViewController.m */,
-				A1942BE298CDD984E4C94400 /* main.m */,
-				8196F7FAC894E9DED2BDC3D6 /* TasksCloneWidgetReload.swift */,
-				629C98BB9AA5A51AF5232027 /* TasksCloneAppDelegate.h */,
-				D358A29C044A2E51F98CB690 /* TasksCloneStateStore.h */,
-				670837421CB044821C8D80AB /* TasksCloneViewController.h */,
-				021504EDA62EE723E1BD38B3 /* Info.plist */,
-				9CBF51DAE5996E59D6C63642 /* TasksClone.entitlements */,
-				03AA5F7C6D038F7331BE4A6F /* Assets.xcassets */,
-				070BD943AA494AFBE904FF18 /* tasks-shell.js */,
-				834A2EF2D0C17618BF64C6D3 /* web */,
-			);
-			name = TasksCloneApp;
-			sourceTree = SOURCE_ROOT;
-		};
-		26AABAE8B71A5DEAAB3DC057 /* TasksCloneWidget */ = {
-			isa = PBXGroup;
-			children = (
-				015FC4FFC979227E6D90151C /* TasksCloneWidget.swift */,
-				6EB78972062CCBF58414C849 /* TasksCloneWidgetBundle.swift */,
-				09FE885D14DF862F1DDA8B16 /* TasksCloneWidgetIntents.swift */,
-				3CCE269CE341320F08FF75B6 /* TasksCloneWidgetModel.swift */,
-				66B02A3C9718CA4701A6F6BB /* Info.plist */,
-				C13F1DBE01A1BA559B509644 /* TasksCloneWidget.entitlements */,
-			);
-			name = TasksCloneWidget;
-			sourceTree = SOURCE_ROOT;
-		};
 /* End PBXGroup section */
 
 /* Begin PBXHeadersBuildPhase section */
@@ -1379,11 +1314,29 @@
 			);
 			dependencies = (
 				C52914EA694207FFA81ED3F1 /* PBXTargetDependency */,
+				7A9120C1D50A4370AB9BFF17 /* PBXTargetDependency */,
 			);
 			name = Listen;
 			productName = Listen;
 			productReference = B13CECCE228EBC90B9722D3A /* Listen.app */;
 			productType = "com.apple.product-type.application";
+		};
+		2ABAA9FC3132F2BBCCE1DDCB /* ListenShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 60D97859E3BBDA64D169A75A /* Build configuration list for PBXNativeTarget "ListenShare" */;
+			buildPhases = (
+				DF326C09F0B82959752B2D62 /* Sources */,
+				114630B47DBDE58187D8D2A1 /* Frameworks */,
+				9AB428ED5E59F98289EDC73A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ListenShare;
+			productName = ListenShare;
+			productReference = 3CF6B04ABDF9824F21C1D952 /* ListenShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		4B03125E0607B4000E59DC43 /* Cycle */ = {
 			isa = PBXNativeTarget;
@@ -1597,42 +1550,6 @@
 			productReference = AA6D686B07B52AA8BCABECC7 /* CycleNSE.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		1620124C3DEEE0EC5A3BEA56 /* TasksClone */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 5240EC5B6015880F280C3207 /* Build configuration list for PBXNativeTarget "TasksClone" */;
-			buildPhases = (
-				2F7F416EC9F78006CB16E76E /* Sources */,
-				4D58FBCB05006E9DFD4791A2 /* Frameworks */,
-				BE523A45A4CFE154824ABB32 /* Resources */,
-				F0EF60648BC298A2B8DE7DC7 /* Embed App Extensions */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				6AF5FAE0AB7E8941D531BACA /* PBXTargetDependency */,
-			);
-			name = TasksClone;
-			productName = TasksClone;
-			productReference = 618C375C606171A01DAE646F /* TasksClone.app */;
-			productType = "com.apple.product-type.application";
-		};
-		16A3EFA8914F15B88E4F7C3E /* TasksCloneWidget */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 3FFA0E23F338B785EE9A5D8F /* Build configuration list for PBXNativeTarget "TasksCloneWidget" */;
-			buildPhases = (
-				0FA1604500FCF9778D6F3655 /* Sources */,
-				4C66586D30DEF2F22FF36C5B /* Frameworks */,
-				8A479AED352DD8A9F3751BB3 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = TasksCloneWidget;
-			productName = TasksCloneWidget;
-			productReference = D412BDB1D984218679CE865E /* TasksCloneWidget.appex */;
-			productType = "com.apple.product-type.app-extension";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -1691,8 +1608,7 @@
 				057764C365D399D24DA68738 /* ListenControl */,
 				9C1E0187D52188F60C9EC779 /* Lists */,
 				8FF768A12F8B5F252861B6D2 /* ListsWidget */,
-				1620124C3DEEE0EC5A3BEA56 /* TasksClone */,
-				16A3EFA8914F15B88E4F7C3E /* TasksCloneWidget */,
+				2ABAA9FC3132F2BBCCE1DDCB /* ListenShare */,
 			);
 		};
 /* End PBXProject section */
@@ -1784,6 +1700,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9AB428ED5E59F98289EDC73A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B25C5F548DD277C1DAA9CB63 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1846,23 +1769,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F8B13A2C395D7E76866D25A1 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		BE523A45A4CFE154824ABB32 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				96F85B55F6165A83E20C3495 /* Assets.xcassets in Resources */,
-				A0D2452E29EAFDE3B9680B3B /* tasks-shell.js in Resources */,
-				56599149966F2EA48163C27A /* web in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		8A479AED352DD8A9F3751BB3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -2163,27 +2069,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		2F7F416EC9F78006CB16E76E /* Sources */ = {
+		DF326C09F0B82959752B2D62 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				84A6EA37426FF1E27747496A /* TasksCloneAppDelegate.m in Sources */,
-				5B58FD7C96D2DE81E13E6883 /* TasksCloneStateStore.m in Sources */,
-				4EDC95BAD6C392EE18B4C7FC /* TasksCloneViewController.m in Sources */,
-				B9E1B0EA6171D88AB702A0CB /* main.m in Sources */,
-				FFC7EE8EEC8DE2E56CF77B03 /* TasksCloneWidgetReload.swift in Sources */,
-				7DBCEB063E1C59D122A9EF51 /* GLDurableOutbox.m in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0FA1604500FCF9778D6F3655 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				79998A37AAD44C52BF1CAAF9 /* TasksCloneWidget.swift in Sources */,
-				43CC30A0275A41F4CABB9EA3 /* TasksCloneWidgetBundle.swift in Sources */,
-				133C65C5C169391A05E2FA2E /* TasksCloneWidgetIntents.swift in Sources */,
-				4FB582D338BE15B987CF3E52 /* TasksCloneWidgetModel.swift in Sources */,
+				CF993D0E634037E42DCE101B /* ListenShareCore.m in Sources */,
+				D1EB2FCA58A9CD183F187A8E /* ListenShareViewController.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2214,6 +2105,12 @@
 			target = E2A90AC703FE0B33CEB9530F /* CycleNSE */;
 			targetProxy = ED49F9228A0BFF425CE3F8D0 /* PBXContainerItemProxy */;
 		};
+		7A9120C1D50A4370AB9BFF17 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ListenShare;
+			target = 2ABAA9FC3132F2BBCCE1DDCB /* ListenShare */;
+			targetProxy = 5AEB86CD2ADA18ADEA234AEF /* PBXContainerItemProxy */;
+		};
 		7DF00ACF12DAEE76810C3680 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = ListsWidget;
@@ -2237,12 +2134,6 @@
 			name = VoiceToDesktop;
 			target = 8BE9BE028670C5A5882323AA /* VoiceToDesktop */;
 			targetProxy = 95E0825F66F3FA73C6FBCAE0 /* PBXContainerItemProxy */;
-		};
-		6AF5FAE0AB7E8941D531BACA /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			name = TasksCloneWidget;
-			target = 16A3EFA8914F15B88E4F7C3E /* TasksCloneWidget */;
-			targetProxy = 12A30BCE8534AEF33920CEFE /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -2687,6 +2578,37 @@
 			};
 			name = Debug;
 		};
+		24D6516B8DB5CDC68E832034 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ListenShare/ListenShare.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = J66WVM2DTX;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/ListenApp",
+				);
+				INFOPLIST_FILE = ListenShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.listen.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "Listen Share AdHoc";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		40474598438047894BA2E0EC /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2960,6 +2882,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ListenApp/Listen.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = J66WVM2DTX;
@@ -2970,7 +2893,6 @@
 					"$(SRCROOT)/Shared",
 					"$(SRCROOT)/ListenApp",
 				);
-				CODE_SIGN_ENTITLEMENTS = ListenApp/Listen.entitlements;
 				INFOPLIST_FILE = ListenApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3131,6 +3053,36 @@
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		CE39118DBC8A609CC8CD3478 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ListenShare/ListenShare.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = J66WVM2DTX;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/ListenApp",
+				);
+				INFOPLIST_FILE = ListenShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.listen.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "Listen Share AdHoc";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -3328,6 +3280,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = ListenApp/Listen.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = J66WVM2DTX;
@@ -3338,7 +3291,6 @@
 					"$(SRCROOT)/Shared",
 					"$(SRCROOT)/ListenApp",
 				);
-				CODE_SIGN_ENTITLEMENTS = ListenApp/Listen.entitlements;
 				INFOPLIST_FILE = ListenApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -3437,134 +3389,6 @@
 			};
 			name = Debug;
 		};
-		45F84E85DE2018A38F6AD5AF /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = TasksCloneApp/TasksClone.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Distribution";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = J66WVM2DTX;
-				ENABLE_BITCODE = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/App",
-					"$(SRCROOT)/Shared",
-					"$(SRCROOT)/Modules",
-					"$(SRCROOT)/TasksCloneApp",
-				);
-				INFOPLIST_FILE = TasksCloneApp/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.tasksclone;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "TasksClone AdHoc";
-				SDKROOT = iphoneos;
-				SWIFT_OBJC_INTERFACE_HEADER_NAME = "TasksClone-Swift.h";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Debug;
-		};
-		2EAF1B7135EFA5C9BCDEF785 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = TasksCloneApp/TasksClone.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Distribution";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = J66WVM2DTX;
-				ENABLE_BITCODE = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				HEADER_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/App",
-					"$(SRCROOT)/Shared",
-					"$(SRCROOT)/Modules",
-					"$(SRCROOT)/TasksCloneApp",
-				);
-				INFOPLIST_FILE = TasksCloneApp/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.tasksclone;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "TasksClone AdHoc";
-				SDKROOT = iphoneos;
-				SWIFT_OBJC_INTERFACE_HEADER_NAME = "TasksClone-Swift.h";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		733A64E12CF1527317044412 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = TasksCloneWidget/TasksCloneWidget.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Distribution";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = J66WVM2DTX;
-				ENABLE_BITCODE = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = TasksCloneWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.tasksclone.widget;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "TasksClone Widget AdHoc";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Debug;
-		};
-		781EE4A06810F6CE15CA5FB8 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = TasksCloneWidget/TasksCloneWidget.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Distribution";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = J66WVM2DTX;
-				ENABLE_BITCODE = NO;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = TasksCloneWidget/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.tasksclone.widget;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "TasksClone Widget AdHoc";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -3636,6 +3460,15 @@
 			buildConfigurations = (
 				1816B368F35ADBE116CA57A7 /* Release */,
 				40474598438047894BA2E0EC /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		60D97859E3BBDA64D169A75A /* Build configuration list for PBXNativeTarget "ListenShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				24D6516B8DB5CDC68E832034 /* Release */,
+				CE39118DBC8A609CC8CD3478 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3726,24 +3559,6 @@
 			buildConfigurations = (
 				DC1375CD1DBBBFD10F241115 /* Release */,
 				23635A6BFBEA683ADF4E3BE3 /* Debug */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		5240EC5B6015880F280C3207 /* Build configuration list for PBXNativeTarget "TasksClone" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				2EAF1B7135EFA5C9BCDEF785 /* Release */,
-				45F84E85DE2018A38F6AD5AF /* Debug */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		3FFA0E23F338B785EE9A5D8F /* Build configuration list for PBXNativeTarget "TasksCloneWidget" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				781EE4A06810F6CE15CA5FB8 /* Release */,
-				733A64E12CF1527317044412 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

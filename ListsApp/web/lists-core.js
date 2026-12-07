@@ -562,8 +562,14 @@
     return months[d.getMonth()] + ' ' + d.getDate() + ', ' + clock;
   }
 
+  // Live list search: case-insensitive substring on name or note; empty query matches all.
+  function matchItem(it, q) {
+    q = q.trim().toLowerCase();
+    return !q || it.name.toLowerCase().indexOf(q) >= 0 || (it.note || '').toLowerCase().indexOf(q) >= 0;
+  }
+
   return {
-    OTHER_ID: OTHER_ID, DEFAULT_LIST_ID: DEFAULT_LIST_ID, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
+    matchItem: matchItem, OTHER_ID: OTHER_ID, DEFAULT_LIST_ID: DEFAULT_LIST_ID, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     setEnv: function (o) { if (o.now) env.now = o.now; if (o.uid) env.uid = o.uid; },
     normName: normName, find: find, newState: newState, normalizeLoaded: normalizeLoaded,
     liveLists: liveLists, itemLive: itemLive, reapOrphans: reapOrphans, liveCategories: liveCategories, listCategories: listCategories, categoryOf: categoryOf, itemCounts: itemCounts,

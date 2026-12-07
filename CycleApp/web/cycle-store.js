@@ -1011,13 +1011,15 @@ var CycleStore = (function () {
     await ensureFresh();
     var bin = atob(rec.audio), bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    var r;
+    var r, ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, cfg.transcribeTimeoutMs || 90000);
+    // A box that is down behind the Funnel can hang the request forever (2026-12-06): the clip then stays in clipsInflight, so
+    // it is never stranded and shows no Retry. The timeout turns the hang into the Offline error, which keeps the clip with Retry.
     try {
-      r = await fetch(cfg.boxUrl + '/transcribe', { method: 'POST', headers: { 'Content-Type': rec.mime, Authorization: 'Bearer ' + S.session.access_token }, body: new Blob([bytes], { type: rec.mime }) });
+      r = await fetch(cfg.boxUrl + '/transcribe', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': rec.mime, Authorization: 'Bearer ' + S.session.access_token }, body: new Blob([bytes], { type: rec.mime }) });
     } catch (e) {
-      if (e instanceof TypeError) throw new Error('Offline');
+      if (e instanceof TypeError || e.name === 'AbortError') throw new Error('Offline');
       throw e;
-    }
+    } finally { clearTimeout(timer); }
     if (r.status === 422) return '';
     if (!r.ok) throw new Error('Transcription failed');
     return (await r.json()).text;

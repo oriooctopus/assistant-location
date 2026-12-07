@@ -1,13 +1,14 @@
 name: ota-listen
 
 # Builds the standalone Listen app (com.oliverullman.listen) as an ad-hoc ipa for
-# over-the-air install. Same cert/ASC-key flow as ota.yml; no Pods; embeds the ListenControl extension.
+# over-the-air install. Same cert/ASC-key flow as ota.yml; no Pods; embeds the ListenControl and ListenShare extensions.
 on:
   push:
     branches: [main]
     paths:
       - "ListenApp/**"
       - "ListenControl/**"
+      - "ListenShare/**"
       - "Shared/GLLog.h"
       - "Shared/GLOfflineShell.*"
       - "Overland.xcodeproj/**"
