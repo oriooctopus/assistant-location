@@ -54,4 +54,9 @@
     XCTAssertEqualObjects(([ListenRewind nameForSteps:@[@"vocab", @"clear"] slow:10]), (@"Vocab → Clear (original 10% slower)"));
 }
 
+- (void)testEnglishThenAgainReplaysTheNarrationAfterEnglish {
+    XCTAssertEqualObjects(([ListenRewind englishThenAgainStepsHasOriginal:YES]), ((@[@"translation", @"original"])));
+    XCTAssertEqualObjects(([ListenRewind englishThenAgainStepsHasOriginal:NO]), ((@[@"translation", @"clear"])), @"audiobooks narrate with clear");
+}
+
 @end

@@ -22,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<NSString *> *)playableKindsForSteps:(NSArray<NSString *> *)steps hasVocab:(BOOL)hasVocab;
 /// "English → Original", "Original 20% slower", "English → Original (original 20% slower)".
 + (NSString *)nameForSteps:(NSArray<NSString *> *)steps slow:(NSInteger)slow;
+/// The lock screen's back button: English, then the section's narration again (`original`, or `clear` when it has none).
++ (NSArray<NSString *> *)englishThenAgainStepsHasOriginal:(BOOL)hasOriginal;
 
 @end
 

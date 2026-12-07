@@ -585,6 +585,12 @@ static NSString *ListenValidateSections(NSArray *sections) {
     return [self rewindSteps:presets[index][@"steps"] slow:[presets[index][@"slow"] integerValue]];
 }
 
+/// English, then the section once more in its own language: the `original` clip, or `clear` where there is none (audiobooks).
+- (NSString *)englishThenAgain {
+    if (!_sections) return @"no item loaded";
+    return [self rewindSteps:[ListenRewind englishThenAgainStepsHasOriginal:[self urlForKind:@"original" idx:_idx] != nil] slow:0];
+}
+
 - (NSString *)replayOriginalSlowed {
     return [self rewindSteps:@[@"original"] slow:[_settings[@"pocketReplaySlowdown"] integerValue]];
 }
@@ -1455,8 +1461,9 @@ static NSString *ListenStepLabel(NSString *step) {
     }];
     center.skipBackwardCommand.enabled = YES;
     center.skipBackwardCommand.preferredIntervals = @[@15];
+    // The lock screen's back button: the section in English, then once more as narrated.
     [center.skipBackwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) {
-        [weakSelf reportIfError:[weakSelf replay:@"original"]];
+        [weakSelf reportIfError:[weakSelf englishThenAgain]];
         return MPRemoteCommandHandlerStatusSuccess;
     }];
 

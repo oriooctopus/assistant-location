@@ -87,7 +87,7 @@ Song modes (both optional, absent = false; non-bool values are rejected like oth
 
 ## Now Playing / remote commands (native)
 
-Title = item title; artist = "<step label> · <section idx+1>/<count>" (labels: Vocab, Clear, English, Original; "Done" once ended); album = "Listen"; artwork = the `load` artwork once fetched (URLSession's cache keeps it for offline), else the app icon. Enabled commands: play, pause, togglePlayPause (AirPods send play/pause, not toggle), nextTrack (= next), previousTrack (= replay original), skipForward 15 (= next), skipBackward 15 (= replay original). No others.
+Title = item title; artist = "<step label> · <section idx+1>/<count>" (labels: Vocab, Clear, English, Original; "Done" once ended); album = "Listen"; artwork = the `load` artwork once fetched (URLSession's cache keeps it for offline), else the app icon. Enabled commands: play, pause, togglePlayPause (AirPods send play/pause, not toggle), nextTrack (= next), previousTrack (= replay original), skipForward 15 (= next), skipBackward 15 (= `rewind {steps:["translation", X], slow:0}` with X = `original`, or `clear` when the section has no original clip: English, then the section once more; the lock screen's back button). No others.
 
 The audio session is never deactivated once playback has started (pause, episode end, clip error, a new `load`, a voice command or speak turn while paused), because iOS drops the lock-screen card the moment it goes inactive and refuses to start background audio on an inactive session. Other apps' audio therefore does not auto-resume when Listen stops.
 
