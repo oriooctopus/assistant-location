@@ -5,8 +5,10 @@ import { describe, it as nodeIt, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { CAN_RUN, BASE, startServer, launch, serverState, serverOps, until } from './tasks-clone-env.mjs';
 
-// A hung wait fails one test in 20s instead of eating the whole file's budget.
-const it = (name, fn) => nodeIt(name, { timeout: 20000 }, fn);
+// A hung wait fails one test instead of eating the whole file's budget. 40s, not 20s: the four test files run in
+// parallel on one box, each launching chromium, and multi-step tests (picker flows) measured 20s+ under that load, which
+// is what failed this suite in 2 of 3 four-file runs while the file alone always passed.
+const it = (name, fn) => nodeIt(name, { timeout: 40000 }, fn);
 
 describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server and playwright' }, () => {
   let srv, browser, ctx, page, listId;
