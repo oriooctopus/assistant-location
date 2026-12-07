@@ -233,7 +233,7 @@
       openEditor(prefs.shown[0] || lists[0].id, null);
     }
     function createListDialog() {
-      var input = h('input', { class: 'field', placeholder: 'Enter title', 'aria-label': 'List title', onkeydown: function (e) { if (e.key === 'Enter') d.el.querySelector('[data-act=Done]').click(); } });
+      var input = h('input', { class: 'field', placeholder: 'Enter name', 'aria-label': 'List title', oninput: function () { d.el.querySelector('[data-act=Done]').disabled = !input.value.trim(); }, onkeydown: function (e) { if (e.key === 'Enter') d.el.querySelector('[data-act=Done]').click(); } });
       var d = U.dialog({ title: 'Create new list', cls: 'list-dialog', body: h('div', { class: 'dlg-body' }, input), actions: [
         { label: 'Cancel', onClick: function () {} },
         { label: 'Done', primary: true, onClick: function () {
@@ -242,10 +242,11 @@
           store.dispatch('list.create', { id: id, title: v });
           prefs.view = 'lists'; prefs.shown.push(id); savePrefs(); render();
         } }] });
+      d.el.querySelector('[data-act=Done]').disabled = true;
       setTimeout(function () { input.focus(); });
     }
     function deleteListDialog(l) {
-      U.dialog({ title: 'Delete this list?', cls: 'confirm-dialog', body: h('div', { class: 'dlg-body' }, 'All tasks in this list will be permanently deleted.'), actions: [
+      U.dialog({ title: 'Delete this list?', cls: 'confirm-dialog', body: h('div', { class: 'dlg-body' }, 'All tasks in this list will be permanently deleted'), actions: [
         { label: 'Cancel', onClick: function () {} },
         { label: 'Delete', primary: true, onClick: function () {
           store.dispatch('list.delete', { id: l.id });
