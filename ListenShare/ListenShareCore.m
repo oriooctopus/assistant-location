@@ -47,8 +47,41 @@ NSString *const ListenShareErrorDomain = @"ListenShare";
     req.timeoutInterval = 30;
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     if (guestCookie.length) [req setValue:[@"listen_guest=" stringByAppendingString:guestCookie] forHTTPHeaderField:@"Cookie"];
-    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"url": url.absoluteString, @"opId": opId} options:0 error:nil];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"url": url.absoluteString, @"opId": opId, @"notifyWhenReady": @YES} options:0 error:nil];
     return req;
+}
+
++ (NSURLRequest *)statusRequestForItemId:(NSString *)itemId bakedBaseURL:(NSString *)bakedBaseURL bakedHost:(NSString *)bakedHost
+                                    port:(NSInteger)port guestCookie:(NSString *)guestCookie {
+    NSURL *base = [self baseURLWithBakedBaseURL:bakedBaseURL bakedHost:bakedHost port:port];
+    if (!base) return nil;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"api/items/%@?watching=1", itemId] relativeToURL:base]];
+    req.timeoutInterval = 15;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    if (guestCookie.length) [req setValue:[@"listen_guest=" stringByAppendingString:guestCookie] forHTTPHeaderField:@"Cookie"];
+    return req;
+}
+
++ (NSString *)itemIdFromCreateReply:(NSData *)data {
+    id body = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    id itemId = [body isKindOfClass:NSDictionary.class] ? body[@"id"] : nil;
+    return [itemId isKindOfClass:NSString.class] ? itemId : nil;
+}
+
++ (NSString *)labelForItemStatus:(NSString *)status {
+    NSDictionary *labels = @{@"queued": @"Queued", @"transcribing": @"Transcribing", @"enriching": @"Writing clear versions",
+                             @"tts": @"Generating audio", @"ready": @"Ready", @"failed": @"Failed"};
+    return labels[status] ?: status;
+}
+
++ (NSString *)hostBundleIdForExtensionBundleId:(NSString *)extensionBundleId {
+    NSRange dot = [extensionBundleId rangeOfString:@"." options:NSBackwardsSearch];
+    return dot.location == NSNotFound ? extensionBundleId : [extensionBundleId substringToIndex:dot.location];
+}
+
++ (NSURL *)deepLinkForItemId:(NSString *)itemId extensionBundleId:(NSString *)extensionBundleId {
+    if (![itemId rangeOfString:@"^[\\w-]{8,64}$" options:NSRegularExpressionSearch].length) return nil;
+    return [NSURL URLWithString:[NSString stringWithFormat:@"%@://item/%@", [self hostBundleIdForExtensionBundleId:extensionBundleId], itemId]];
 }
 
 + (NSString *)failureForResponse:(NSHTTPURLResponse *)response data:(NSData *)data error:(NSError *)error {

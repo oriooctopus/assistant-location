@@ -54,7 +54,7 @@
     XCTAssertEqualObjects([r valueForHTTPHeaderField:@"Content-Type"], @"application/json");
     XCTAssertNil([r valueForHTTPHeaderField:@"Cookie"]);
     XCTAssertEqualObjects([NSJSONSerialization JSONObjectWithData:r.HTTPBody options:0 error:nil],
-                          (@{@"url": @"https://youtu.be/x", @"opId": @"op-1"}));
+                          (@{@"url": @"https://youtu.be/x", @"opId": @"op-1", @"notifyWhenReady": @YES}));
 }
 
 - (void)testGuestRequestCarriesTheCookieAndBasePath {
@@ -83,6 +83,45 @@
     XCTAssertEqualObjects([ListenShareCore failureForResponse:down data:[@"<html>" dataUsingEncoding:NSUTF8StringEncoding] error:nil], @"The server answered 502.");
     NSError *net = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorNotConnectedToInternet userInfo:@{NSLocalizedDescriptionKey: @"offline"}];
     XCTAssertEqualObjects([ListenShareCore failureForResponse:nil data:nil error:net], @"offline");
+}
+
+- (void)testStatusRequestWatchesTheItem {
+    NSURLRequest *r = [ListenShareCore statusRequestForItemId:@"abcdef123456" bakedBaseURL:@"" bakedHost:@"box.example" port:9315 guestCookie:@"tok"];
+    XCTAssertEqualObjects(r.URL, U(@"https://box.example:9315/api/items/abcdef123456?watching=1"));
+    XCTAssertEqualObjects(r.HTTPMethod, @"GET");
+    XCTAssertEqualObjects([r valueForHTTPHeaderField:@"Cookie"], @"listen_guest=tok");
+    XCTAssertNil([ListenShareCore statusRequestForItemId:@"abcdef123456" bakedBaseURL:@"" bakedHost:@"NO_HOST_BAKED_IN" port:9315 guestCookie:@""]);
+}
+
+- (void)testItemIdFromCreateReply {
+    XCTAssertEqualObjects([ListenShareCore itemIdFromCreateReply:[@"{\"id\":\"abcdef123456\",\"status\":\"queued\"}" dataUsingEncoding:NSUTF8StringEncoding]], @"abcdef123456");
+    XCTAssertNil([ListenShareCore itemIdFromCreateReply:[@"{\"status\":\"queued\"}" dataUsingEncoding:NSUTF8StringEncoding]]);
+    XCTAssertNil([ListenShareCore itemIdFromCreateReply:nil]);
+}
+
+- (void)testStatusLabels {
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"queued"], @"Queued");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"transcribing"], @"Transcribing");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"enriching"], @"Writing clear versions");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"tts"], @"Generating audio");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"ready"], @"Ready");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"failed"], @"Failed");
+    XCTAssertEqualObjects([ListenShareCore labelForItemStatus:@"mystery"], @"mystery");
+}
+
+- (void)testDeepLinkUsesTheHostBundleId {
+    XCTAssertEqualObjects([ListenShareCore hostBundleIdForExtensionBundleId:@"com.oliverullman.listen.share"], @"com.oliverullman.listen");
+    XCTAssertEqualObjects([ListenShareCore deepLinkForItemId:@"abcdef123456" extensionBundleId:@"com.oliverullman.listen.share"],
+                          U(@"com.oliverullman.listen://item/abcdef123456"));
+    // The guest copy is a second app: its link carries its own bundle id.
+    XCTAssertEqualObjects([ListenShareCore deepLinkForItemId:@"abcdef123456" extensionBundleId:@"com.oliverullman.listen.guest.share"],
+                          U(@"com.oliverullman.listen.guest://item/abcdef123456"));
+}
+
+- (void)testDeepLinkRefusesABadItemId {
+    XCTAssertNil([ListenShareCore deepLinkForItemId:@"short" extensionBundleId:@"com.x.listen.share"]);
+    XCTAssertNil([ListenShareCore deepLinkForItemId:@"../../etc/passwd" extensionBundleId:@"com.x.listen.share"]);
+    XCTAssertNil([ListenShareCore deepLinkForItemId:@"" extensionBundleId:@"com.x.listen.share"]);
 }
 
 @end
