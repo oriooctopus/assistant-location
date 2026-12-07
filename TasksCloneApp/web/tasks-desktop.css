@@ -74,7 +74,7 @@ body.dt .desktop .nav-list .grow { display: none; }
 body.dt .desktop .cbox { width: 18px; height: 18px; border: 2px solid var(--dt-icon); border-radius: 2px; margin: 0 3px; }
 body.dt .desktop .cbox.on { background: var(--dt-icon); border-color: var(--dt-icon); color: var(--dt-bg); }
 body.dt .desktop .cbox .ic, body.dt .desktop .cbox svg { width: 14px; height: 14px; }
-body.dt .desktop .nav-count { margin-left: auto; margin-right: 8px; font: 500 11px/16px var(--font-flex); letter-spacing: .1px; color: var(--dt-icon); }
+body.dt .desktop .nav-count { margin-left: -8px; margin-right: 8px; font: 500 11px/16px var(--font-flex); letter-spacing: .1px; color: var(--dt-icon); }
 body.dt .desktop .new-list { margin: 4px 0 8px; }
 /* ---- columns ---- */
 body.dt .desktop .main { gap: 8px; padding: 0 16px 0 16px; align-items: flex-start; scrollbar-width: thin; }
