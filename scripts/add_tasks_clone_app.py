@@ -173,8 +173,8 @@ insert_before("/* End PBXGroup section */",
     group_block(grp_app, "TasksCloneApp", app_children) + group_block(grp_ext, "TasksCloneWidget", w_children))
 add_to_list_after(r"\t\t\t\t88AF7FEEA173F6E43305AFF2 /\* ListsWidget \*/,\n", "\t\t\t\t%s /* TasksCloneApp */,\n\t\t\t\t%s /* TasksCloneWidget */,\n" % (grp_app, grp_ext))
 add_to_list_after(r"\t\t\t\tB18EC0121D14F8731D0FD40B /\* ListsWidget.appex \*/,\n", "\t\t\t\t%s /* TasksClone.app */,\n\t\t\t\t%s /* TasksCloneWidget.appex */,\n" % (app_prod, ext_prod))
-text = text.replace("\t\t\t\t8FF768A12F8B5F252861B6D2 /* ListsWidget */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */",
-    "\t\t\t\t8FF768A12F8B5F252861B6D2 /* ListsWidget */,\n\t\t\t\t%s /* TasksClone */,\n\t\t\t\t%s /* TasksCloneWidget */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */" % (app_t, ext_t), 1)
+text = text.replace("\t\t\t);\n\t\t};\n/* End PBXProject section */",
+    "\t\t\t\t%s /* TasksClone */,\n\t\t\t\t%s /* TasksCloneWidget */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */" % (app_t, ext_t), 1)
 assert "%s /* TasksClone */," % app_t in text, "project targets list not updated"
 insert_before("/* End PBXNativeTarget section */",
     "\t\t%s /* TasksClone */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildConfigurationList = %s /* Build configuration list for PBXNativeTarget \"TasksClone\" */;\n\t\t\tbuildPhases = (\n\t\t\t\t%s /* Sources */,\n\t\t\t\t%s /* Frameworks */,\n\t\t\t\t%s /* Resources */,\n\t\t\t\t%s /* Embed App Extensions */,\n\t\t\t);\n\t\t\tbuildRules = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t\t%s /* PBXTargetDependency */,\n\t\t\t);\n\t\t\tname = TasksClone;\n\t\t\tproductName = TasksClone;\n\t\t\tproductReference = %s /* TasksClone.app */;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n" % (app_t, cl_app, app_src_ph, app_fw_ph, app_res_ph, embed_ph, dep, app_prod)
