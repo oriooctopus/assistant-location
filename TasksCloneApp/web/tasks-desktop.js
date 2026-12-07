@@ -17,7 +17,7 @@
     function loadPrefs() {
       var p = {};
       try { p = JSON.parse(localStorage.getItem('tasks.prefs.v1') || '{}'); } catch (e) { p = {}; }
-      return { navOpen: p.navOpen !== false, listsOpen: p.listsOpen !== false, shown: p.shown || [], view: p.view || 'lists', done: p.done || {} };
+      return { navOpen: p.navOpen !== false, listsOpen: p.listsOpen !== false, shown: p.shown || null, view: p.view || 'lists', done: p.done || {} };
     }
     function savePrefs() { localStorage.setItem('tasks.prefs.v1', JSON.stringify(prefs)); }
     function S() { return store.state(); }
@@ -32,6 +32,7 @@
       }
       var keep = captureFocus(), scroll = captureScroll();
       var lists = C.liveLists(S());
+      if (!prefs.shown) prefs.shown = lists.map(function (l) { return l.id; }); // fresh browser: like the reference, every list is shown
       prefs.shown = prefs.shown.filter(function (id) { return C.listLive(S(), id); });
       if (!prefs.shown.length && lists.length && prefs.view === 'lists') prefs.shown = [lists[0].id];
       document.body.classList.add('dt');
@@ -47,9 +48,10 @@
       return o;
     }
     function restoreScroll(o) {
-      var m = app.querySelector('.main'); if (m) m.scrollLeft = o.main;
-      app.querySelectorAll('.col').forEach(function (c) { var s = c.querySelector('.col-scroll'); if (o.cols[c.dataset.col] !== undefined) s.scrollTop = o.cols[c.dataset.col]; });
-      var n = app.querySelector('.nav-lists'); if (n) n.scrollTop = o.nav;
+      // Fresh nodes start at 0, so only non-zero positions are written (a write forces a layout of every row).
+      var m = app.querySelector('.main'); if (m && o.main) m.scrollLeft = o.main;
+      app.querySelectorAll('.col').forEach(function (c) { var s = c.querySelector('.col-scroll'); if (o.cols[c.dataset.col]) s.scrollTop = o.cols[c.dataset.col]; });
+      var n = app.querySelector('.nav-lists'); if (n && o.nav) n.scrollTop = o.nav;
     }
     function captureFocus() {
       var a = document.activeElement;
