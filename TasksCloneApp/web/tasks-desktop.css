@@ -76,7 +76,7 @@ body.dt .desktop .new-list { margin: 4px 0 8px; }
 /* ---- columns ---- */
 body.dt .desktop .main { gap: 8px; padding: 0 16px 0 16px; align-items: flex-start; scrollbar-width: thin; }
 body.dt .desktop .col { width: 300px; background: var(--dt-col); border: 1px solid var(--dt-col-border); border-radius: 16px; max-height: calc(100% - 16px); position: relative; transition: box-shadow .2s; }
-body.dt .desktop .col:focus-within { border-color: #c4c7c5; }
+body.dt .desktop .col:focus-within { border-color: var(--dt-sep); }
 body.dt .desktop .col.raised { box-shadow: 0 1px 2px 0 rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15); }
 body.dt .desktop .col-grip { position: absolute; top: 4px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--dt-sep); opacity: 0; transition: opacity .2s; }
 body.dt .desktop .col:hover .col-grip { opacity: 1; }
@@ -392,6 +392,7 @@ body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
 /* Dark overrides for the picker colours that are alpha-of-ink values in light (disabled / other-month / selected rows).
    53 gives the Save text as rgba(227,227,227,.38); the 12% fills and the selected menu row are assumed by analogy, not measured. */
 @media (prefers-color-scheme: dark) {
+  body.dt .desktop .drag-handle, body.dt .desktop .editor.edit .edit-handle { color: var(--dt-sep); }
   body.dt .cd-save:disabled { background: rgba(227,227,227,.12); color: rgba(227,227,227,.38); }
   body.dt .cal-day.other, body.dt .rr-date:disabled, body.dt .rr-occ { color: rgba(227,227,227,.38); }
   body.dt .rr-num:disabled { color: rgba(227,227,227,.38); -webkit-text-fill-color: rgba(227,227,227,.38); }
