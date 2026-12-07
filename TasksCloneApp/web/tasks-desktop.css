@@ -387,7 +387,8 @@ body.dt .desktop .col[data-col=starred] .trow { height: 42px; min-height: 0; pad
 body.dt .desktop .col[data-col=starred] .add-row { padding: 0 6px; gap: 0; }
 body.dt .desktop .col[data-col=starred] .add-row svg, body.dt .desktop .col[data-col=starred] .add-row .ic { width: 18px; height: 18px; margin: 0 16px 0 0; }
 body.dt .desktop .col[data-col=starred] .add-row { margin: 0; }
-body.dt .desktop .col[data-col=starred] .star-sec { height: 35px; padding-top: 8px; margin-top: 1px; }
+body.dt .desktop .col[data-col=starred] { border-width: 0; }
+body.dt .desktop .col[data-col=starred] .star-sec { height: 36px; padding-top: 8px; margin-top: 2px; }
 body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
 /* Dark overrides for the picker colours that are alpha-of-ink values in light (disabled / other-month / selected rows).
    53 gives the Save text as rgba(227,227,227,.38); the 12% fills and the selected menu row are assumed by analogy, not measured. */
