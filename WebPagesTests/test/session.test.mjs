@@ -782,6 +782,45 @@ test('the recent-sessions list groups like the agents view: Needs input, Working
   await context.close();
 });
 
+test('a session pinned from its detail header shows first under Pinned, stays after the box drops it from Recent, and unpins', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const now = Date.now();
+  let sessions = [
+    { id: 'aaa11111', sessionId: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 60000 },
+    { id: 'ccc33333', sessionId: 'ccc33333', name: 'Old done', project: 'p', state: 'done', kind: 'background', startedAt: now - 86400000 },
+  ];
+  await context.route(`${API_BASE}/sessions/recent*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) }));
+  await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
+  const page = await newSessionPage(context);
+  const groups = () => page.$$eval('.gl-recent-group', (els) => els.map((g) => [
+    g.querySelector('.gl-recent-group-label').textContent,
+    Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
+  ]));
+  await page.waitForSelector('.gl-recent-group');
+  await page.click('.gl-row-label:text("Old done")');
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'false');
+  await page.click('#detail-pin');
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'true');
+  await page.click('#gl-back-btn');
+  assert.deepEqual(await groups(), [['Pinned', ['Old done']], ['Working', ['Fix the bug']]]);
+
+  sessions = sessions.slice(0, 1); // the box's recent list no longer carries it
+  await page.reload();
+  await page.waitForResponse((r) => r.url().includes('/sessions/recent'));
+  assert.deepEqual(await groups(), [['Pinned', ['Old done']], ['Working', ['Fix the bug']]]);
+
+  await page.click('.gl-row-label:text("Old done")');
+  await page.click('#detail-pin');
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'false');
+  await page.click('#gl-back-btn');
+  assert.deepEqual(await groups(), [['Working', ['Fix the bug']]]);
+  await context.close();
+});
+
 test("loadProjects()/loadRecent() clear a stale error banner on the NEXT successful load -- regression for the review round's clearError fix", async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));

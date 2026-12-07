@@ -426,7 +426,12 @@
   body.detail-mode { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
   #gl-detail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .gl-detail-head { padding: 0 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
-  .gl-detail-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .gl-detail-title-row { display: flex; align-items: flex-start; gap: 8px; }
+  .gl-detail-name { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  #detail-pin { flex: 0 0 auto; width: 36px; height: 36px; margin: -10px -11px 0 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
+  #detail-pin svg { width: 20px; height: 20px; }
+  #detail-pin[aria-pressed="true"] { color: var(--gl-accent); }
+  #detail-pin[aria-pressed="true"] svg { fill: currentColor; }
   .gl-detail-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; font-size: 13px; color: var(--gl-text-dim); }
   #detail-open-claude {
     display: inline-block; margin-top: 8px; padding: 7px 14px; border-radius: 10px;
@@ -714,7 +719,12 @@
 
 <div id="gl-detail" class="gl-hidden">
   <div class="gl-detail-head">
-    <div class="gl-detail-name" id="detail-name"></div>
+    <div class="gl-detail-title-row">
+      <div class="gl-detail-name" id="detail-name"></div>
+      <button id="detail-pin" type="button" aria-label="Pin" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z"/><path d="M8 4h8"/></svg>
+      </button>
+    </div>
     <div class="gl-detail-meta"><span id="detail-state" class="gl-state-pill"></span><span id="detail-project"></span></div>
     <a id="detail-open-claude" class="gl-hidden" target="_blank" rel="noopener">Open in Claude</a>
   </div>
@@ -3603,6 +3613,19 @@
     { label: 'Completed', match: function (s) { return s.kind !== 'interactive'; } },
     { label: 'Terminal', match: function () { return true; } },
   ];
+  // Pinned sessions live on this phone only: sessionId -> the row as last seen,
+  // so a pin outlives the box's 30-row recent list.
+  var PINS_KEY = 'gl-session-pins-v1';
+  function readPins() { return JSON.parse(localStorage.getItem(PINS_KEY) || '{}'); }
+  function writePins(pins) { localStorage.setItem(PINS_KEY, JSON.stringify(pins)); }
+  function rowSessionId(s) { return s.sessionId || s.id; }
+  function isPinned(s) { return s.kind !== 'pending' && s.kind !== 'submission' && Object.prototype.hasOwnProperty.call(readPins(), rowSessionId(s)); }
+  function togglePin(s) {
+    var pins = readPins();
+    var id = rowSessionId(s);
+    if (pins[id]) delete pins[id]; else pins[id] = s;
+    writePins(pins);
+  }
   var RECENT_GLYPHS = { blocked: '✻', working: '●', busy: '●', done: '✻', failed: '✕', sending: '●', starting: '●', interrupted: '✕' };
   var lastSessions = []; // the last server list, so the queue can re-render Recent without a fetch
   var startsOffline = false; // the last Start flush hit a network error
@@ -3806,15 +3829,24 @@
     sessions = pending.concat(sessions.filter(function (s) {
       return !(s.kind === 'submission' && (pending.some(function (p) { return p.key === s.key; }) || answered.indexOf(s.key) !== -1));
     }));
-    if (!sessions.length) {
+    if (!sessions.length && !Object.keys(readPins()).length) {
       recentListEl.classList.add('gl-hidden');
       recentEmptyEl.classList.remove('gl-hidden');
       return shown;
     }
     recentEmptyEl.classList.add('gl-hidden');
     recentListEl.classList.remove('gl-hidden');
+    // Pinned rows the live list no longer carries show from their saved copy;
+    // ones it does carry refresh that copy.
+    var pins = readPins();
+    var pinsChanged = false;
+    sessions.forEach(function (s) { if (isPinned(s)) { pins[rowSessionId(s)] = s; pinsChanged = true; } });
+    if (pinsChanged) writePins(pins);
+    Object.keys(pins).forEach(function (id) {
+      if (!sessions.some(function (s) { return isPinned(s) && rowSessionId(s) === id; })) sessions.push(pins[id]);
+    });
     var left = sessions.slice().sort(function (a, b) { return (b.activityAt || b.startedAt || 0) - (a.activityAt || a.startedAt || 0); });
-    RECENT_GROUPS.forEach(function (g) {
+    [{ label: 'Pinned', match: isPinned }].concat(RECENT_GROUPS).forEach(function (g) {
       var members = left.filter(g.match);
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
@@ -3880,6 +3912,12 @@
   var detailStateEl = document.getElementById('detail-state');
   var detailProjectEl = document.getElementById('detail-project');
   var openClaudeEl = document.getElementById('detail-open-claude');
+  var detailPinBtn = document.getElementById('detail-pin');
+  detailPinBtn.addEventListener('click', function () {
+    togglePin(detail.info);
+    renderDetailHeader();
+    rerenderRecent();
+  });
   var detailScrollEl = document.getElementById('detail-scroll');
   var detailHintEl = document.getElementById('detail-hint');
   var replyEl = document.getElementById('detail-reply');
@@ -4134,6 +4172,9 @@
     detailStateEl.className = 'gl-state-pill ' + st;
     detailStateEl.textContent = stateLabel(st);
     detailProjectEl.textContent = info.project || '';
+    var pinned = isPinned(info);
+    detailPinBtn.setAttribute('aria-pressed', String(pinned));
+    detailPinBtn.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin');
     if (info.bridgeUrl) {
       openClaudeEl.href = info.bridgeUrl;
       openClaudeEl.classList.remove('gl-hidden');
