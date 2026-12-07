@@ -4903,14 +4903,26 @@ test('a native startVoiceMode logs its timing to /debug-log, queued while the bo
   await context.close();
 });
 
-test('box unreachable at the network level shows "Not on Tailscale"; the next answer from the box hides it', async () => {
+test('box unreachable at the network level for 15s shows "Not on Tailscale" (a single failure does not); the next answer from the box hides it', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   let down = true;
   await context.route(`${API_BASE}/sessions/**`, (route) => down
     ? route.abort('addressunreachable')
     : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [] }) }));
+  await context.addInitScript(() => {
+    const realNow = Date.now;
+    window.__skew = 0;
+    Date.now = () => realNow() + window.__skew;
+  });
   const page = await newSessionPage(context);
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  // One failure, and the retries inside the 15s grace, never raise the banner.
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#gl-tailnet-banner').isHidden(), true);
+  // Still unreachable 15s on: the next failure raises it.
+  await page.evaluate(() => { window.__skew = 16000; window.dispatchEvent(new Event('online')); });
   await page.waitForSelector('#gl-tailnet-banner:not(.gl-hidden)');
   assert.equal(await page.locator('#gl-tailnet-banner').textContent(), 'Not on Tailscale');
   down = false;
