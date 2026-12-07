@@ -4925,9 +4925,23 @@ test('box unreachable at the network level for 15s shows "Not on Tailscale" (a s
   await page.evaluate(() => { window.__skew = 16000; window.dispatchEvent(new Event('online')); });
   await page.waitForSelector('#gl-tailnet-banner:not(.gl-hidden)');
   assert.equal(await page.locator('#gl-tailnet-banner').textContent(), 'Not on Tailscale');
+  // With the error banner also up, the two read as one compact box: no gap between them.
+  const gap = await page.evaluate(() => document.getElementById('gl-error').getBoundingClientRect().top - document.getElementById('gl-tailnet-banner').getBoundingClientRect().bottom);
+  assert.equal(gap, 0);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/banners.png', clip: { x: 0, y: 0, width: 390, height: 220 } });
   down = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForSelector('#gl-tailnet-banner.gl-hidden', { state: 'attached' });
+  await context.close();
+});
+
+test('the session detail has no per-reply model picker', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await context.route(`${API_BASE}/sessions/**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [] }) }));
+  const page = await newSessionPage(context);
+  assert.equal(await page.locator('#detail-model-select').count(), 0);
+  assert.equal(await page.getByText('Model for this reply').count(), 0);
   await context.close();
 });
 

@@ -489,8 +489,17 @@
     border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text);
   }
   #detail-send { flex: 0 0 auto; min-height: 44px; }
-  .gl-reply-model { display: flex; gap: 8px; align-items: center; padding: 0 2px 6px 2px; font-size: 12px; color: var(--gl-text-dim); }
-  .gl-reply-model .gl-picker-select { flex: 0 0 auto; width: auto; min-height: 32px; }
+  /* Both banners up at once merge into one compact box split by a hairline. */
+  #gl-banners:has(.gl-error-banner:not(.gl-hidden) ~ .gl-error-banner:not(.gl-hidden)) .gl-error-banner {
+    padding: 7px 12px; font-size: 13px;
+  }
+  #gl-tailnet-banner:not(.gl-hidden):has(~ #gl-error:not(.gl-hidden)) {
+    margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+  }
+  #gl-tailnet-banner:not(.gl-hidden) ~ #gl-error:not(.gl-hidden) {
+    border-top: 1px solid rgba(255, 59, 48, 0.22); border-top-left-radius: 0; border-top-right-radius: 0;
+  }
+  #gl-tailnet-banner:not(.gl-hidden) ~ #gl-error:not(.gl-hidden) .gl-btn-plain { font-size: 13px; padding: 0; }
   #detail-reply:disabled, #detail-send:disabled { opacity: 0.45; }
   /* Detail composer icons reuse .gl-icon-btn; the thumb row is the launcher's, minus its page margins. */
   #detail-composer .gl-icon-btn { flex: 0 0 auto; }
@@ -587,7 +596,7 @@
   <button id="gl-refresh-btn" class="gl-back-btn" type="button" style="text-align:right;">Refresh</button>
 </div>
 
-<div class="gl-body" style="padding-bottom:0;flex:0 0 auto">
+<div class="gl-body" id="gl-banners" style="padding-bottom:0;flex:0 0 auto">
   <div id="gl-tailnet-banner" class="gl-error-banner gl-hidden" role="status"></div>
   <div id="gl-error" class="gl-error-banner gl-hidden">
     <span id="gl-error-text"></span>
@@ -712,16 +721,6 @@
   <div id="detail-scroll"></div>
   <div id="detail-composer">
     <div id="detail-hint" class="gl-hidden"></div>
-    <div class="gl-reply-model">
-      <label for="detail-model-select">Model for this reply</label>
-      <select id="detail-model-select" class="gl-picker-select">
-        <option value="">Keep current</option>
-        <option value="opus" selected>Opus</option>
-        <option value="fable">Fable</option>
-        <option value="sonnet">Sonnet</option>
-        <option value="haiku">Haiku</option>
-      </select>
-    </div>
     <div id="detail-record-status" class="gl-hidden"></div>
     <input id="detail-attach-input" type="file" accept="image/*" multiple class="gl-hidden">
     <div id="detail-thumbs" class="gl-thumb-row"></div>
@@ -1862,7 +1861,7 @@
     var shots = live ? d.attachments.slice() : [];
     var rec = {
       localId: randomIdempotencyKey(), sessionId: d.sessionId, voiceId: null,
-      prefix: live ? replyEl.value.trim() : '', model: live ? replyModelEl.value : '',
+      prefix: live ? replyEl.value.trim() : '', model: '',
       shots: shots.map(function (a) { return { localId: a.localId, fileName: a.fileName }; }),
       status: 'transcribing', error: null, at: Date.now()
     };
@@ -1876,7 +1875,6 @@
     if (live) {
       replyEl.value = '';
       replyEl.dispatchEvent(new Event('input')); // drops the saved draft: the record owns the text now
-      replyModelEl.value = '';
       d.attachments = []; // blobs stay in IndexedDB: the record points at them
       shots.forEach(function (a) { if (a.objectUrl) { try { URL.revokeObjectURL(a.objectUrl); } catch (e) { /* ignore */ } } });
       renderReplyThumbs();
@@ -1951,7 +1949,6 @@
       replyEl.value = [rec.prefix, replyEl.value.trim()].filter(Boolean).join(' ');
       replyEl.dispatchEvent(new Event('input'));
       rec.shots.forEach(function (a) { d.attachments.push({ localId: a.localId, fileName: a.fileName, objectUrl: null }); });
-      if (rec.model) replyModelEl.value = rec.model;
       removeReplyLaunch(rec.localId);
       renderReplyThumbs();
       renderDetail(true);
@@ -3886,7 +3883,6 @@
   var detailScrollEl = document.getElementById('detail-scroll');
   var detailHintEl = document.getElementById('detail-hint');
   var replyEl = document.getElementById('detail-reply');
-  var replyModelEl = document.getElementById('detail-model-select');
   var sendBtn = document.getElementById('detail-send');
   var detailAttachBtn = document.getElementById('detail-attach-btn');
   var detailAttachInput = document.getElementById('detail-attach-input');
@@ -4424,12 +4420,11 @@
       entry = {
         text: text, draft: typed, status: 'pending', key: randomIdempotencyKey(),
         baseline: d.messages.filter(function (m) { return m.role === 'user' && m.text === text; }).length,
-        model: replyModelEl.value,
+        model: '',
         pending: shots.map(function (a) { return { localId: a.localId, id: null }; })
       };
       d.local.push(entry);
       replyEl.value = '';
-      replyModelEl.value = '';
       d.attachments = [];
       shots.forEach(function (a) { if (a.objectUrl) { try { URL.revokeObjectURL(a.objectUrl); } catch (e) { /* ignore */ } } });
       renderReplyThumbs();
