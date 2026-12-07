@@ -501,7 +501,8 @@
         ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
         // Slot from the ghost's top edge shifted up half its height: the reference drops above a row the ghost's top only
         // just passes, while the raw pointer sat one row lower (41).
-        tgt = target(rb.top + dy - rb.height / 2, dx);
+        // The shift grows from 0 with the drag distance, so a purely horizontal drag (indent/unindent) keeps the row's own slot.
+        tgt = target(rb.top + dy - Math.min(Math.abs(dy), rb.height) / 2, dx);
         var sb = scroller.getBoundingClientRect();
         var yy = tgt.i === 0 ? (cand[0] ? cand[0].top : sb.top) : cand[tgt.i - 1].bottom;
         line.style.top = (yy - sb.top + scroller.scrollTop) + 'px';
