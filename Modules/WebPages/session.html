@@ -3156,6 +3156,11 @@
       clearError('start-queue');
       if (!result.ok) { onStartRejected(entry, result); flushStarts(); return; }
       dequeue(PENDING_STARTS_KEY, entry.key);
+      // Load-bearing: drop the Sending row now. Without it the row (still saying
+      // "Waiting for connection" from the failed attempt) stays on screen until
+      // loadRecent's fetch answers, which after a resume from background could be
+      // many seconds or never, so a Start that went through looked stuck.
+      rerenderRecent();
       (entry.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
       // The box has the request: only now may the recording go.
       if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { console.warn('voiceAck failed: ' + err.message); });

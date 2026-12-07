@@ -2407,6 +2407,24 @@ test('OFFLINE Start: the saved request also replays on the "online" event withou
   await context.close();
 });
 
+test('a queued Start that goes through on retry drops its Sending row at once, without waiting on /sessions/recent', async () => {
+  let offline = true;
+  let holdRecent = false;
+  const { context, page } = await startPageWithStartRoute((route) => (offline ? route.abort('connectionrefused') : OK_START(route)));
+  // Registered after routeRecent, so it wins: once holdRecent is set, /sessions/recent never answers (a phone just back from background).
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => (holdRecent ? new Promise(() => {}) : route.fallback()));
+  await page.fill('#session-prompt', 'sent while backgrounded');
+  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+  await page.click('#session-start-btn');
+  await page.waitForSelector('text=Waiting for connection');
+  holdRecent = true;
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction((k) => localStorage.getItem(k) === null, START_QUEUE);
+  await page.waitForFunction(() => !/Waiting for connection|Saved on this phone/.test(document.body.innerText));
+  await context.close();
+});
+
 test('Start rejected by the server (HTTP 400) is NOT retried by itself: the request stays queued as Failed, Discard removes it', async () => {
   const { context, page, calls } = await startPageWithStartRoute((route) =>
     route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'bad project' }) }));
