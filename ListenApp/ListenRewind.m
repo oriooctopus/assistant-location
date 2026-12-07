@@ -65,7 +65,7 @@ static NSArray<NSString *> *ListenRewindKinds(void) {
 }
 
 + (NSArray<NSString *> *)englishThenAgainStepsHasOriginal:(BOOL)hasOriginal {
-    return @[@"translation", hasOriginal ? @"original" : @"clear"];
+    return @[@"translation", hasOriginal ? @"clear" : @"original"];
 }
 
 @end
