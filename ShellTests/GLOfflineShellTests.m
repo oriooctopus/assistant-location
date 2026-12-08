@@ -396,6 +396,47 @@ static NSURL *GLTempDir(void) {
     XCTAssertEqualObjects([_cache cachedHTMLForPageURL:url], GLShellPage(@"old"));
 }
 
+// The refresh is also the reachability check, so it must not re-download a megabyte-plus page each time: it sends the
+// saved copy's ETag and a 304 counts as reachable and unchanged, keeping the copy.
+- (void)testShellRefreshIsConditionalOnSavedETag {
+    NSURL *url = [self liveURL];
+    __weak GLTestHTTPServer *server = _server;
+    __block NSString *current = @"v1";
+    _server.handler = ^GLTestHTTPResponse *(NSString *m, NSString *p) {
+        NSString *tag = [NSString stringWithFormat:@"\"%@\"", current];
+        if ([server.requestedIfNoneMatch.lastObject isEqual:tag]) {
+            GLTestHTTPResponse *r = [GLTestHTTPResponse status:304 contentType:@"text/html" body:@""];
+            r.headers = @{@"ETag": tag};
+            return r;
+        }
+        GLTestHTTPResponse *r = [GLTestHTTPResponse html:GLShellPage(current)];
+        r.headers = @{@"ETag": tag};
+        return r;
+    };
+    __block NSNumber *result = nil;
+    void (^refresh)(void) = ^{
+        result = nil;
+        [self->_cache refreshShellForPageURL:url session:[NSURLSession sharedSession] completion:^(GLOfflineShellRefreshResult r) { result = @(r); }];
+        XCTAssertTrue(GLWaitFor(15, ^BOOL { return result != nil; }));
+    };
+
+    refresh();
+    XCTAssertEqual(result.integerValue, GLOfflineShellRefreshUpdated);
+    XCTAssertEqualObjects(_server.requestedIfNoneMatch.lastObject, [NSNull null], @"first fetch had nothing to validate");
+    XCTAssertEqualObjects([_cache etagForPageURL:url], @"\"v1\"");
+
+    refresh();
+    XCTAssertEqual(result.integerValue, GLOfflineShellRefreshNotModified);
+    XCTAssertEqualObjects(_server.requestedIfNoneMatch.lastObject, @"\"v1\"");
+    XCTAssertEqualObjects([_cache cachedHTMLForPageURL:url], GLShellPage(@"v1"), @"a 304 must keep the saved copy");
+
+    current = @"v2";
+    refresh();
+    XCTAssertEqual(result.integerValue, GLOfflineShellRefreshUpdated);
+    XCTAssertEqualObjects([_cache cachedHTMLForPageURL:url], GLShellPage(@"v2"));
+    XCTAssertEqualObjects([_cache etagForPageURL:url], @"\"v2\"");
+}
+
 - (void)testCacheKeyIgnoresQueryAndSeparatesApps {
     NSURL *light = [NSURL URLWithString:@"http://100.1.2.3:8312/?theme=light"];
     NSURL *dark = [NSURL URLWithString:@"http://100.1.2.3:8312/?theme=dark&demo=1"];

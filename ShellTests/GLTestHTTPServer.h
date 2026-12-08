@@ -10,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSInteger status;
 @property(nonatomic, copy) NSString *contentType;
 @property(nonatomic, copy) NSData *body;
+/// Extra response header lines, e.g. @{@"ETag": @"\"v1\""}.
+@property(nonatomic, copy, nullable) NSDictionary<NSString *, NSString *> *headers;
 + (instancetype)html:(NSString *)html;
 + (instancetype)status:(NSInteger)status contentType:(NSString *)contentType body:(NSString *)body;
 @end
@@ -22,6 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) uint16_t port;
 /// Paths (with query) received so far, in order.
 @property(nonatomic, readonly) NSArray<NSString *> *requestedPaths;
+/// Request If-None-Match values so far, in order (NSNull when absent).
+@property(nonatomic, readonly) NSArray *requestedIfNoneMatch;
 
 /// port 0 picks a free one; pass a previous server's port to bring it back.
 - (BOOL)startOnPort:(uint16_t)port error:(NSError **)error;

@@ -27,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSInteger, GLOfflineShellRefreshResult) {
     /// 200 + text/html: saved.
     GLOfflineShellRefreshUpdated,
+    /// 304: the saved copy is the server's current one (its ETag was sent as
+    /// If-None-Match), so nothing was downloaded. The server is reachable.
+    GLOfflineShellRefreshNotModified,
     /// The server answered but not with a usable shell (404 when that app has
     /// no shell yet, wrong content type, ...). Any old copy is kept.
     GLOfflineShellRefreshUnavailable,
@@ -54,6 +57,12 @@ typedef NS_ENUM(NSInteger, GLOfflineShellRefreshResult) {
 
 /// Atomically saves `data` (must be UTF-8) and its JSON sidecar.
 - (BOOL)storeShellData:(NSData *)data forPageURL:(NSURL *)pageURL error:(NSError **)error;
+/// Same, recording the response's ETag so the next refresh is a conditional
+/// request: the page is over a megabyte, and the refresh doubles as the
+/// reachability check, so re-downloading it every time clogs a weak connection.
+- (BOOL)storeShellData:(NSData *)data etag:(nullable NSString *)etag forPageURL:(NSURL *)pageURL error:(NSError **)error;
+/// The saved copy's ETag, nil when none was recorded.
+- (nullable NSString *)etagForPageURL:(NSURL *)pageURL;
 
 /// Fetches the shell in the background and saves it. `completion` runs on the
 /// main queue.

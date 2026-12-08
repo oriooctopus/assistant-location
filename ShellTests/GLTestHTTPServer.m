@@ -24,6 +24,7 @@
     dispatch_source_t _acceptSource;
     dispatch_queue_t _queue;
     NSMutableArray<NSString *> *_paths;
+    NSMutableArray *_inm;
     NSMutableArray<NSNumber *> *_heldFDs;  // connections we deliberately never answer
 }
 
@@ -33,6 +34,7 @@
         _listenFD = -1;
         _queue = dispatch_queue_create("GLTestHTTPServer", DISPATCH_QUEUE_CONCURRENT);
         _paths = [NSMutableArray array];
+        _inm = [NSMutableArray array];
         _heldFDs = [NSMutableArray array];
     }
     return self;
@@ -40,6 +42,10 @@
 
 - (NSArray<NSString *> *)requestedPaths {
     @synchronized(self) { return [_paths copy]; }
+}
+
+- (NSArray *)requestedIfNoneMatch {
+    @synchronized(self) { return [_inm copy]; }
 }
 
 - (NSURL *)URLForPath:(NSString *)path {
@@ -104,17 +110,25 @@
     NSArray<NSString *> *first = [[head componentsSeparatedByString:@"\r\n"].firstObject componentsSeparatedByString:@" "];
     if (first.count < 2) { close(client); return; }
     NSString *method = first[0], *path = first[1];
-    @synchronized(self) { [_paths addObject:path]; }
+    id inm = [NSNull null];
+    for (NSString *line in [head componentsSeparatedByString:@"\r\n"]) {
+        if ([[line lowercaseString] hasPrefix:@"if-none-match:"]) {
+            inm = [[line substringFromIndex:14] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        }
+    }
+    @synchronized(self) { [_paths addObject:path]; [_inm addObject:inm]; }
 
     GLTestHTTPResponse *response = self.handler ? self.handler(method, path) : nil;
     if (!response) {
         @synchronized(self) { [_heldFDs addObject:@(client)]; }
         return;
     }
-    NSString *reason = response.status == 200 ? @"OK" : (response.status == 404 ? @"Not Found" : @"Status");
+    NSString *reason = response.status == 200 ? @"OK" : (response.status == 404 ? @"Not Found" : (response.status == 304 ? @"Not Modified" : @"Status"));
+    NSMutableString *extra = [NSMutableString string];
+    [response.headers enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSString *v, BOOL *stop) { [extra appendFormat:@"%@: %@\r\n", k, v]; }];
     NSString *header = [NSString stringWithFormat:
-        @"HTTP/1.1 %ld %@\r\nContent-Type: %@\r\nContent-Length: %lu\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        (long)response.status, reason, response.contentType, (unsigned long)response.body.length];
+        @"HTTP/1.1 %ld %@\r\nContent-Type: %@\r\nContent-Length: %lu\r\nCache-Control: no-store\r\n%@Connection: close\r\n\r\n",
+        (long)response.status, reason, response.contentType, (unsigned long)response.body.length, extra];
     NSMutableData *out = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
     [out appendData:response.body];
     const char *p = out.bytes;

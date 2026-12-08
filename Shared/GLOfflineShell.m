@@ -92,16 +92,31 @@
     }
 }
 
+- (NSString *)etagForPageURL:(NSURL *)pageURL {
+    @synchronized(self) {
+        NSData *data = [NSData dataWithContentsOfURL:[self sidecarFileForPageURL:pageURL]];
+        if (!data) return nil;
+        NSDictionary *sidecar = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSString *etag = [sidecar isKindOfClass:[NSDictionary class]] ? sidecar[@"etag"] : nil;
+        return [etag isKindOfClass:[NSString class]] ? etag : nil;
+    }
+}
+
 - (BOOL)storeShellData:(NSData *)data forPageURL:(NSURL *)pageURL error:(NSError **)error {
+    return [self storeShellData:data etag:nil forPageURL:pageURL error:error];
+}
+
+- (BOOL)storeShellData:(NSData *)data etag:(NSString *)etag forPageURL:(NSURL *)pageURL error:(NSError **)error {
     if (![[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]) {
         if (error) *error = [NSError errorWithDomain:@"GLOfflineShell" code:1
                                             userInfo:@{NSLocalizedDescriptionKey: @"shell is not valid UTF-8"}];
         return NO;
     }
-    NSDictionary *sidecar = @{
+    NSMutableDictionary *sidecar = [@{
         @"fetchedAt": [[[NSISO8601DateFormatter alloc] init] stringFromDate:[NSDate date]],
         @"url": [GLOfflineShellCache shellURLForPageURL:pageURL].absoluteString,
-    };
+    } mutableCopy];
+    if (etag) sidecar[@"etag"] = etag;
     NSData *sidecarData = [NSJSONSerialization dataWithJSONObject:sidecar options:0 error:error];
     if (!sidecarData) return NO;
     @synchronized(self) {
@@ -117,6 +132,11 @@
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:shellURL
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:10];
+    // Conditional: an unchanged copy comes back as a bodiless 304 instead of the whole page.
+    NSString *etag = [self etagForPageURL:pageURL];
+    if (etag && [[NSFileManager defaultManager] fileExistsAtPath:[self htmlFileForPageURL:pageURL].path]) {
+        [request setValue:etag forHTTPHeaderField:@"If-None-Match"];
+    }
     NSURLSessionDataTask *task = [session dataTaskWithRequest:request
                                             completionHandler:^(NSData *_Nullable data, NSURLResponse *_Nullable response, NSError *_Nullable error) {
         GLOfflineShellRefreshResult result;
@@ -126,9 +146,11 @@
         } else {
             NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
             NSString *type = [http.MIMEType lowercaseString];
-            if (http.statusCode == 200 && [type isEqualToString:@"text/html"] && data.length > 0) {
+            if (http.statusCode == 304) {
+                result = GLOfflineShellRefreshNotModified;
+            } else if (http.statusCode == 200 && [type isEqualToString:@"text/html"] && data.length > 0) {
                 NSError *storeError = nil;
-                if ([self storeShellData:data forPageURL:pageURL error:&storeError]) {
+                if ([self storeShellData:data etag:[http valueForHTTPHeaderField:@"ETag"] forPageURL:pageURL error:&storeError]) {
                     result = GLOfflineShellRefreshUpdated;
                 } else {
                     GLLog(@"shell from %@ not saved: %@", shellURL, storeError);
