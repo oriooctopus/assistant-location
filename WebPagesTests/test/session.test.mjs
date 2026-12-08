@@ -5421,3 +5421,68 @@ test('the New session voice shortcut, fired on a launcher scrolled down, scrolls
   assert.equal(await page.evaluate(() => window.scrollY), 0);
   await context.close();
 });
+
+// Search box over Recent sessions: the loaded rows filter on every keystroke (so it
+// works offline), and GET /sessions/recent?q= adds older matches the 30-row list
+// does not carry.
+test('Search: typing filters Recent at once, an older session the box finds joins, No matches when none, clearing restores', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const recent = [SESS({ sessionId: 's1', name: 'Fix the football scores' }), SESS({ sessionId: 's2', name: 'Listen podcast import', summary: 'Imported 3 episodes' })];
+  const searches = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await context.route(`${API_BASE}/sessions/recent*`, async (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (!q) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: recent }) });
+    searches.push(q);
+    await gate;
+    const older = q === 'football' ? [SESS({ sessionId: 's9', name: 'Football ticket alerts', startedAt: Date.now() - 9 * 86400000 })] : [];
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: older }) });
+  });
+  const page = await newSessionPage(context);
+  const names = () => page.locator('#session-recent-list .gl-row-label').allTextContents();
+  await page.waitForSelector('#session-recent-list .gl-row');
+
+  await page.fill('#session-recent-search', 'FOOTball');
+  // Before the server answers: the loaded rows are filtered and the box spins.
+  assert.deepEqual(await names(), ['Fix the football scores']);
+  assert.equal(await page.locator('#session-recent-search-wrap.searching').count(), 1);
+  release();
+  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 2);
+  assert.deepEqual(await names(), ['Fix the football scores', 'Football ticket alerts']);
+  assert.equal(await page.locator('#session-recent-search-wrap.searching').count(), 0);
+  assert.deepEqual(searches, ['football']);
+
+  await page.fill('#session-recent-search', 'episodes'); // matches a summary
+  assert.deepEqual(await names(), ['Listen podcast import']);
+
+  await page.fill('#session-recent-search', 'zzz');
+  await page.waitForFunction(() => document.getElementById('session-recent-empty').textContent === 'No matches');
+  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 0);
+
+  await page.click('#session-recent-search-clear');
+  assert.equal(await page.inputValue('#session-recent-search'), '');
+  assert.equal(await page.locator('#session-recent-search-clear').isHidden(), true);
+  assert.deepEqual(await names(), ['Fix the football scores', 'Listen podcast import']);
+  assert.equal(await page.locator('#session-recent-empty').isHidden(), true);
+  await context.close();
+});
+
+test('Search offline: the loaded rows still filter and the failed box search shows an error', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => {
+    if (new URL(route.request().url()).searchParams.get('q')) return route.abort('internetdisconnected');
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' }), SESS({ sessionId: 's2', name: 'Beta' })] }) });
+  });
+  const page = await newSessionPage(context);
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.fill('#session-recent-search', 'beta');
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  assert.match(await page.locator('#gl-error-text').textContent(), /Couldn't search older sessions/);
+  assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Beta']);
+  await context.close();
+});
