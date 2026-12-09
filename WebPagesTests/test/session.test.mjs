@@ -2091,6 +2091,30 @@ test('detail view opens scrolled to the bottom', async () => {
   await context.close();
 });
 
+test('keyboard up (visualViewport shrinks): the composer and reply box stay above the keyboard and the transcript stays at the bottom', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ uuid: 'u' + i, role: i % 2 ? 'assistant' : 'user', text: 'line ' + i + ' lorem ipsum dolor sit amet', tools: [], at: 'x' }));
+  const { context, page } = await openDetailPage({ messages: many });
+  const before = await page.evaluate(() => document.getElementById('detail-composer').getBoundingClientRect().bottom);
+  assert.ok(before > 800, 'composer sits at the bottom of the screen without a keyboard, bottom=' + before);
+  // WKWebView keyboard: the visual viewport shrinks, the layout viewport (innerHeight) does not.
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 500 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  const r = await page.evaluate(() => {
+    const c = document.getElementById('detail-composer').getBoundingClientRect();
+    const t = document.getElementById('detail-reply').getBoundingClientRect();
+    const e = document.getElementById('detail-scroll');
+    return { cBottom: c.bottom, cTop: c.top, tTop: t.top, tBottom: t.bottom, gap: e.scrollHeight - e.scrollTop - e.clientHeight, kb: document.documentElement.classList.contains('kb') };
+  });
+  assert.ok(r.cBottom <= 500, 'composer bottom above the keyboard, got ' + r.cBottom);
+  assert.ok(r.tTop >= r.cTop && r.tBottom <= r.cBottom, 'reply box fully inside the composer');
+  assert.equal(r.kb, true);
+  assert.equal(await page.locator('#detail-open-claude').isVisible(), false, 'Open in Claude hidden while the keyboard is up');
+  assert.ok(r.gap < 5, 'transcript still at the bottom, gap=' + r.gap);
+  await context.close();
+});
+
 test('Back in the detail view returns to the list WITHOUT calling goBack; on the list (a tab root) Back is hidden', async () => {
   const { context, page } = await openDetailPage();
   assert.equal(await page.locator('#gl-back-btn').isVisible(), true);
