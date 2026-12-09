@@ -33,6 +33,15 @@ final class NotificationService: UNNotificationServiceExtension {
             Sweep.run(timeout: 8) { ok, summary in
                 NSLog("due-nse: sweep \(ok ? "ok" : "failed"): \(summary)")
                 self?.deliver()
+                // A "✓ done" replacement exists only to overwrite a stale nag. Remove it once shown; iOS may suspend the
+                // extension first, in which case it stays until the next sweep (app foreground or next nag push).
+                if content.userInfo["selfDismiss"] != nil {
+                    let id = request.identifier
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+                        NSLog("due-nse: self-dismissed \(id)")
+                    }
+                }
             }
         }
     }
