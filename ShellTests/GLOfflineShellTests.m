@@ -470,6 +470,11 @@ static NSURL *GLTempDir(void) {
     XCTAssertTrue(cold.loader.showingShell);
 }
 
+// What iOS posts when the user leaves the app: the only moment the loader may reload the page.
+static void GLPostEnterBackground(void) {
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification object:nil];
+}
+
 - (void)testForegroundSwapsToLiveOnlyAfterTheMinimumTimeAndWhenReachable {
     [self liveLoadAndSaveShell];
     uint16_t port = _server.port;
@@ -501,9 +506,12 @@ static NSURL *GLTempDir(void) {
     XCTAssertEqual(_server.requestedPaths.count, before, @"a swap was attempted before the minimum time: %@", _server.requestedPaths);
     XCTAssertTrue(cold.loader.showingShell);
 
-    // Long enough and reachable: goes live, indicator gone.
+    // Long enough and reachable: the page he is looking at stays; it goes live once the app is in the background.
     cold.loader.minShellSecondsBeforeAutoSwap = 0;
     [cold.loader swapToLiveIfReachable];
+    GLSpin(2);
+    XCTAssertTrue(cold.loader.showingShell, @"went live while the app was in the foreground");
+    GLPostEnterBackground();
     XCTAssertTrue(GLWaitFor(15, ^BOOL { return !cold.loader.showingShell; }), @"never swapped to the live page");
     XCTAssertTrue(cold.loader.indicatorView.hidden);
     XCTAssertEqualObjects(GLPollJS(cold.webView, @"document.body.innerText.indexOf('live page') >= 0", @YES, 15), @YES,
@@ -653,10 +661,17 @@ static NSURL *GLTempDir(void) {
     GLSpin(1.5);
     XCTAssertEqual(cold.finished, finishedBefore, @"an unchanged shell was reloaded");
 
+    // A deploy changed the shell: in the foreground nothing reloads (it threw him off the screen he was on); the new
+    // copy shows once the app has gone to the background.
     _shellVersion = @"v2";
+    finishedBefore = cold.finished;
     [cold.loader swapToLiveIfReachable];
+    GLSpin(2);
+    XCTAssertEqual(cold.finished, finishedBefore, @"the page reloaded while the app was in the foreground");
+    XCTAssertEqualObjects(GLEvalJS(cold.webView, @"document.body.innerText.indexOf('shell v1') >= 0"), @YES);
+    GLPostEnterBackground();
     XCTAssertEqualObjects(GLPollJS(cold.webView, @"document.body.innerText.indexOf('shell v2') >= 0", @YES, 15), @YES,
-                          @"the changed shell was not shown after foreground");
+                          @"the changed shell was not shown after going to the background");
     XCTAssertTrue(cold.loader.showingShell);
     for (NSString *path in _server.requestedPaths) {
         XCTAssertFalse([self isLiveRequestPath:path], @"foreground did a live load: %@", _server.requestedPaths);
@@ -685,6 +700,8 @@ static NSURL *GLTempDir(void) {
     XCTAssertTrue(GLWaitFor(5, ^BOOL { return [self->_server.requestedPaths containsObject:@"/slow"]; }),
                   @"the page's navigation never reached the server: %@", _server.requestedPaths);
     [cold.loader swapToLiveIfReachable];
+    GLSpin(1);  // the probe finds v2 and holds it
+    GLPostEnterBackground();
     XCTAssertEqualObjects(GLPollJS(cold.webView, @"document.body.innerText.indexOf('shell v2') >= 0", @YES, 15), @YES);
     GLSpin(1);
     XCTAssertGreaterThanOrEqual(cold.cancellations, 1, @"nothing was cancelled, so this test proved nothing");

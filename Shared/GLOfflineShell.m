@@ -192,6 +192,13 @@
     BOOL _cacheFirstShell;     // the shell on screen was chosen up front, not as an offline fallback
     NSString *_shownShellHTML; // what the shell on screen was loaded from
     BOOL _recheckPending;      // a -showPillAndScheduleRecheck timer is armed
+    // A page the user may be looking at is never reloaded (a deploy reloading it threw him off a flipped card, and off
+    // whatever view he had just reopened the app on). An update found while the app is in the foreground waits here
+    // and is loaded when the app goes to the background (-appDidEnterBackground), so the next open shows it with no
+    // visible reload. Tracked here from UIApplication notifications so neither host has to forward them.
+    BOOL _inBackground;
+    NSString *_pendingShellHTML; // a changed saved shell, waiting for the background
+    BOOL _pendingLive;           // the server answered while an offline shell was up: go live in the background
 }
 
 - (instancetype)initWithWebView:(WKWebView *)webView
@@ -208,6 +215,13 @@
         _offlineRecheckSeconds = 15;
         _superseded = [NSHashTable weakObjectsHashTable];
         [self buildIndicatorInHostView:hostView];
+        // iOS can launch the app straight into the background (Listen's background refresh): nobody is looking then.
+        _inBackground = UIApplication.sharedApplication.applicationState == UIApplicationStateBackground;
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        [nc addObserver:self selector:@selector(appDidEnterBackground)
+                   name:UIApplicationDidEnterBackgroundNotification object:nil];
+        [nc addObserver:self selector:@selector(appWillEnterForeground)
+                   name:UIApplicationWillEnterForegroundNotification object:nil];
     }
     return self;
 }
@@ -236,6 +250,31 @@
         [pill.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
     ]];
     _indicatorView = pill;
+}
+
+#pragma mark Deferred updates
+
+- (void)appWillEnterForeground {
+    _inBackground = NO;
+}
+
+// The page is off screen: apply whatever update was held back while it was visible. iOS still runs the app for a few
+// seconds after this, enough for a local loadSimulatedRequest; a live load that has not finished by then completes on
+// the next foreground (the same as the old foreground swap, so no worse).
+- (void)appDidEnterBackground {
+    _inBackground = YES;
+    NSString *html = _pendingShellHTML;
+    _pendingShellHTML = nil;
+    // Re-checked: a Refresh or a live load since may have replaced the shell, and an update must never go over it.
+    if (html && _cacheFirstShell && self.showingShell) [self showShellHTML:html];
+    if (_pendingLive && self.showingShell && !_cacheFirstShell) [self loadLiveRequest:_request];
+    _pendingLive = NO;
+}
+
+- (void)showShellHTML:(NSString *)html {
+    _shownShellHTML = html;
+    _shellNavigation = [_webView loadSimulatedRequest:_request responseHTMLString:html];
+    _shellShownAt = [NSDate date];
 }
 
 - (BOOL)showingShell {
@@ -343,10 +382,9 @@
         strongSelf->_indicatorView.hidden = YES;
         NSString *html = [strongSelf->_cache cachedHTMLForPageURL:strongSelf->_request.URL];
         if (html && ![html isEqualToString:strongSelf->_shownShellHTML]) {
-            strongSelf->_shownShellHTML = html;
-            strongSelf->_shellNavigation = [strongSelf->_webView loadSimulatedRequest:strongSelf->_request
-                                                                   responseHTMLString:html];
-            strongSelf->_shellShownAt = [NSDate date];
+            // Load-bearing: in the foreground the new copy only waits (see _inBackground).
+            if (strongSelf->_inBackground) [strongSelf showShellHTML:html];
+            else strongSelf->_pendingShellHTML = html;
         }
     }];
 }
@@ -398,7 +436,9 @@
         strongSelf->_probing = NO;
         // Any HTTP answer means the server is reachable; only a transport error does not.
         if (result == GLOfflineShellRefreshUnreachable || !strongSelf.showingShell) return;
-        [strongSelf loadLiveRequest:strongSelf->_request];
+        // The offline copy keeps working, so going live waits for the background too (see _inBackground).
+        if (strongSelf->_inBackground) [strongSelf loadLiveRequest:strongSelf->_request];
+        else strongSelf->_pendingLive = YES;
     }];
 }
 

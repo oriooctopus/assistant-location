@@ -15,9 +15,10 @@
 // While the saved copy is up a small native "Offline copy" pill shows. The
 // page is never swapped for the live one mid-session (that would interrupt
 // typing); it goes live on the next cold launch, on the host's Refresh
-// control (which calls -loadLiveRequest: again), or when the app returns to
-// the foreground after the copy has been up a while and the server answers
-// (-swapToLiveIfReachable).
+// control (which calls -loadLiveRequest: again), or, once the copy has been up
+// a while and the server answers (-swapToLiveIfReachable), the next time the
+// app goes to the background. No automatic update ever reloads a page while
+// the app is in the foreground.
 
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
@@ -125,7 +126,9 @@ typedef NS_ENUM(NSInteger, GLOfflineShellRefreshResult) {
 /// If the shell has been up for minShellSecondsBeforeAutoSwap and the server
 /// answers a shell fetch, loads the live page. Call on app foreground.
 /// For a cache-first shell it never loads live: it refreshes the saved copy
-/// at once (no minimum time) and, if that changed, reloads the new copy instantly.
+/// at once (no minimum time) and, if that changed, shows the new copy.
+/// Either load happens only while the app is in the background: one found in
+/// the foreground waits for UIApplicationDidEnterBackgroundNotification.
 - (void)swapToLiveIfReachable;
 
 // Forward from the host's WKNavigationDelegate. Only navigations started via
