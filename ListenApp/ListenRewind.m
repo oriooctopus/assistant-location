@@ -31,6 +31,22 @@ static NSArray<NSString *> *ListenRewindKinds(void) {
     return nil;
 }
 
++ (NSString *)validatePart:(id)part sectionStart:(double)sectionStart sectionEnd:(double)sectionEnd {
+    if (![part isKindOfClass:[NSDictionary class]]) return @"part: expected an object";
+    id start = part[@"start"], end = part[@"end"], translation = part[@"translation"];
+    if (![start isKindOfClass:[NSNumber class]] || ![end isKindOfClass:[NSNumber class]] ||
+        !isfinite([start doubleValue]) || !isfinite([end doubleValue]) || !([start doubleValue] < [end doubleValue])) {
+        return [NSString stringWithFormat:@"part needs finite start < end, got %@..%@", start, end];
+    }
+    if ([start doubleValue] < sectionStart || [end doubleValue] > sectionEnd) {
+        return [NSString stringWithFormat:@"part %@..%@ is outside the section (%g-%g)", start, end, sectionStart, sectionEnd];
+    }
+    if (![translation isKindOfClass:[NSString class]] || [(NSString *)translation length] == 0 || [NSURL URLWithString:translation] == nil) {
+        return @"part needs a translation url";
+    }
+    return nil;
+}
+
 + (NSString *)validatePresets:(id)value {
     if (![value isKindOfClass:[NSArray class]] || [(NSArray *)value count] < 1 || (NSInteger)[(NSArray *)value count] > [self maxPresets]) {
         return [NSString stringWithFormat:@"settings.rewinds: expected 1...%ld presets", (long)[self maxPresets]];

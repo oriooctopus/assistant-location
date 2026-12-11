@@ -70,6 +70,8 @@ static void *ListenItemStatusContext = &ListenItemStatusContext;
     NSURL *_queuedURL;
     NSString *_clipKind;
     double _clipStart;
+    NSDictionary *_part;     // the replay in flight plays one part of the section: {start, end, translation}
+    BOOL _partTail;          // ... and the interrupted clip was the original: after it, the original continues from part.end
     double _clipEnd;
     double _clipRate;
     BOOL _clipReady;         // status ready and seeked to the clip start
@@ -321,6 +323,13 @@ static NSString *ListenValidateSections(NSArray *sections) {
     return steps;
 }
 
+/// The part clip's own url (rewind `part`.translation), through the same downloaded-copy lookup.
+- (NSURL *)urlForKind:(NSString *)kind part:(NSDictionary *)part {
+    NSURL *remote = [NSURL URLWithString:part[@"translation"]];
+    NSURL *local = [ListenDownloads localURLForRemote:remote];
+    return local ?: remote;
+}
+
 - (NSURL *)urlForKind:(NSString *)kind idx:(NSInteger)idx {
     id value = _sections[idx][@"audio"][kind];
     if (![value isKindOfClass:[NSString class]]) return nil;
@@ -491,6 +500,10 @@ static NSString *ListenValidateSections(NSArray *sections) {
 }
 
 - (NSString *)rewindSteps:(NSArray<NSString *> *)steps slow:(NSInteger)slow after:(NSString *)after {
+    return [self rewindSteps:steps slow:slow after:after part:nil];
+}
+
+- (NSString *)rewindSteps:(NSArray<NSString *> *)steps slow:(NSInteger)slow after:(NSString *)after part:(NSDictionary *)part {
     if (!_sections) return @"no item loaded";
     if (![after isEqual:@"resume"] && ![after isEqual:@"advance"]) {
         return [NSString stringWithFormat:@"rewind: unknown rewind after \"%@\"", after];
@@ -498,11 +511,16 @@ static NSString *ListenValidateSections(NSArray *sections) {
     NSString *error = [ListenRewind validateSteps:steps slow:@(slow)];
     if (error) return [@"rewind: " stringByAppendingString:error];
     NSDictionary *audio = _sections[_idx][@"audio"];
+    if (part) {
+        error = [ListenRewind validatePart:part sectionStart:[_sections[_idx][@"start"] doubleValue] sectionEnd:[_sections[_idx][@"end"] doubleValue]];
+        if (error) return [@"rewind: " stringByAppendingString:error];
+    }
     BOOL hasVocab = [audio[@"vocab"] isKindOfClass:[NSDictionary class]] || [audio[@"vocab"] isKindOfClass:[NSString class]];
     NSArray<NSString *> *kinds = [ListenRewind playableKindsForSteps:steps hasVocab:hasVocab];
     if (kinds.count == 0) return @"rewind: no playable steps for this section";
     for (NSString *k in kinds) {
         // vocab is spoken, so it has no url to check; hasVocab above already dropped it for sections without any.
+        if (part && [k isEqual:@"translation"]) continue; // the part's own url plays instead
         if (!([k isEqual:@"vocab"] && [audio[@"vocab"] isKindOfClass:[NSDictionary class]]) && ![self urlForKind:k idx:_idx]) return [NSString stringWithFormat:@"rewind: section %ld has no %@ clip", (long)_idx, k];
     }
     error = [self activateSession];
@@ -510,7 +528,14 @@ static NSString *ListenValidateSections(NSArray *sections) {
     [self registerRemoteCommandsIfNeeded];
     if (_replayKind == nil) {
         _resumeAfterReplay = _playing;
+        // The step in flight is the original (a clip, not a gap): once the part is replayed it continues from part.end.
+        NSArray<NSString *> *current = _sections.count ? [self effectiveStepsForIdx:_idx] : @[];
+        _partTail = part && _playing && !_loop && ![self continuous] && [after isEqual:@"resume"] && _currentItem && !_clipEnded &&
+                    current.count > 0 && [current[MIN(_stepIdx, (NSInteger)current.count - 1)] isEqual:@"original"];
+    } else if (!part) {
+        _partTail = NO;
     }
+    _part = [part copy];
     _playing = NO;
     _replayAdvance = [after isEqual:@"advance"];
     _replayKind = [kinds[0] copy];
@@ -830,6 +855,14 @@ static NSString *ListenValidateSections(NSArray *sections) {
             _repeatDone = 0;
             _loopRun = _loop;
             if (_loop) _stepIdx = 0;
+            if (_partTail) {
+                // Part replayed over an original in flight: that original carries on from part.end to the section end, once.
+                NSInteger times = [_settings[@"times"][@"original"] integerValue] ?: 1;
+                _hasContinue = YES;
+                _continueStart = [_part[@"end"] doubleValue];
+                _repeatDone = MAX(0, times - 1); // the tail counts as the last repeat
+            }
+            _partTail = NO;
             // after:"advance": count the section as finished, unless looping (then back to looping it).
             if (advance && !_loop && ![self finishSection]) {
                 [self publish];
@@ -948,7 +981,8 @@ static NSString *ListenValidateSections(NSArray *sections) {
     if ([self adoptQueuedItemForKind:kind]) return;
     [self cancelGap];
     [self discardCurrentItem]; // also drops any queued item: removeAllItems below clears it from the player
-    NSURL *url = [self urlForKind:kind idx:_idx];
+    BOOL partClip = _replayKind != nil && _part != nil;
+    NSURL *url = partClip && [kind isEqual:@"translation"] ? [self urlForKind:@"translation" part:_part] : [self urlForKind:kind idx:_idx];
     if (!url) {
         _playing = NO;
         _replayKind = nil;
@@ -964,8 +998,9 @@ static NSString *ListenValidateSections(NSArray *sections) {
     BOOL ranged = isOriginal && _loop && _hasLoopRange && _replayKind == nil;
     BOOL cont = isOriginal && _hasContinue && _replayKind == nil;
     _hasContinue = NO;
-    _clipStart = isOriginal ? (cont ? _continueStart : ranged ? _loopRangeStart : [section[@"start"] doubleValue]) : 0;
-    _clipEnd = isOriginal ? (ranged && !cont ? _loopRangeEnd : [section[@"end"] doubleValue]) : 0;
+    BOOL partOriginal = isOriginal && partClip;
+    _clipStart = isOriginal ? (partOriginal ? [_part[@"start"] doubleValue] : cont ? _continueStart : ranged ? _loopRangeStart : [section[@"start"] doubleValue]) : 0;
+    _clipEnd = isOriginal ? (partOriginal ? [_part[@"end"] doubleValue] : ranged && !cont ? _loopRangeEnd : [section[@"end"] doubleValue]) : 0;
     _clipRate = [self rateForKind:kind];
     _clipReady = NO;
     _clipEnded = NO;

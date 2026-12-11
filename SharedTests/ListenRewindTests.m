@@ -59,4 +59,19 @@
     XCTAssertEqualObjects(([ListenRewind englishThenAgainStepsHasOriginal:NO]), ((@[@"translation", @"clear"])), @"audiobooks narrate with clear");
 }
 
+- (void)testPartValidation {
+    NSDictionary *ok = @{@"start": @12.5, @"end": @20, @"translation": @"https://x.test/audio/a/tts/0-translation-p1.mp3"};
+    XCTAssertNil([ListenRewind validatePart:ok sectionStart:10 sectionEnd:30]);
+    XCTAssertNil([ListenRewind validatePart:@{@"start": @10, @"end": @30, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"whole section is inside");
+    XCTAssertNotNil([ListenRewind validatePart:@"x" sectionStart:10 sectionEnd:30], @"not an object");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @20, @"end": @20, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"start == end");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @21, @"end": @20, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"start > end");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @"1", @"end": @20, @"translation": @"u"} sectionStart:0 sectionEnd:30], @"string start");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @(NAN), @"end": @20, @"translation": @"u"} sectionStart:0 sectionEnd:30], @"NaN");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @9, @"end": @20, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"before section");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @12, @"end": @31, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"after section");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @12, @"end": @20} sectionStart:10 sectionEnd:30], @"no translation");
+    XCTAssertNotNil([ListenRewind validatePart:@{@"start": @12, @"end": @20, @"translation": @""} sectionStart:10 sectionEnd:30], @"empty translation");
+}
+
 @end

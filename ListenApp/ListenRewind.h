@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// nil when `value` is a valid rewinds array (1...4 presets), else an error message.
 + (nullable NSString *)validatePresets:(nullable id)value;
 /// nil when `steps`/`slow` are a valid rewind (non-empty known kinds, slow int 0...50), else an error message.
+/// nil when `part` ({start, end, translation}, the rewind `part` param) is valid for a section spanning sectionStart...sectionEnd: finite start < end inside the section, a translation url string; else an error message.
++ (nullable NSString *)validatePart:(nullable id)part sectionStart:(double)sectionStart sectionEnd:(double)sectionEnd;
 + (nullable NSString *)validateSteps:(nullable id)steps slow:(nullable id)slow;
 /// `steps` minus `vocab` when the section has no vocab clip, order kept.
 + (NSArray<NSString *> *)playableKindsForSteps:(NSArray<NSString *> *)steps hasVocab:(BOOL)hasVocab;

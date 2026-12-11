@@ -550,7 +550,9 @@ static NSTimeInterval const kOpenWindowSeconds = 20;
         id after = params[@"after"];
         if (after == nil) after = @"resume";
         if (![after isKindOfClass:[NSString class]]) return [NSString stringWithFormat:@"rewind: unknown rewind after %@", after];
-        return [_player rewindSteps:steps slow:slow.integerValue after:after];
+        id part = params[@"part"];
+        if (part != nil && ![part isKindOfClass:[NSDictionary class]]) return @"rewind: part: expected an object";
+        return [_player rewindSteps:steps slow:slow.integerValue after:after part:part];
     }
     if ([method isEqual:@"loop"]) {
         NSNumber *on = params[@"on"];
