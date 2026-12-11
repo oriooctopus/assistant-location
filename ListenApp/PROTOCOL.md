@@ -21,7 +21,8 @@ Reload reason: when the web content process is killed (iOS does this to an app l
 ```
 Section = {idx:int, start:number, end:number, text:string, translation:string,
            difficulty:int, repeat?:bool (absent = false; a repeated line of a song, see Song modes), vocab:[{term,lemma,gloss}],
-           audio:{original:url, clear:url, translation:url, vocab:{target:locale, native:locale}|url|null}}
+           audio:{original:url, clear:url, translation:url, vocab:{target:locale, native:locale}|url|null},
+           parts?:[{start:number, end:number, translation:url}] (a long section the page shows one chunk at a time: every chunk, in time order, same shape and validation as rewind `part`, each inside [start,end]; absent for a section shown whole. The lock-screen back button replays only the part being heard: the one containing the original's playhead, else the last one starting at or before where the original last was, else the last part once the original played to its end, else the first; then it is `rewind {steps:[translation, original|clear], slow:0, after:"resume", part}`. A section without `parts` replays whole.)}
   // `original` is the FULL episode mp3 URL (supports Range); native plays only [start,end].
 Settings = {steps:["vocab","clear","translation","original"] (ordered subset),
             autoAdvance:bool, holdAfter?:[int] (section indexes after which the step loop pauses as if autoAdvance were off; Listen & speak stops), speakStops?:[{afterIdx:int>=0, kind:"repeat"|"summary", from:int>=0, to:int>=from}] (the full Listen & speak plan; the stop after section afterIdx; native runs it hands-free when the page cannot, see Speak turn), rate:number (0.5-1.5, applies to `original` only),

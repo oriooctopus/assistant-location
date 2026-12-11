@@ -74,4 +74,18 @@
     XCTAssertNotNil([ListenRewind validatePart:@{@"start": @12, @"end": @20, @"translation": @""} sectionStart:10 sectionEnd:30], @"empty translation");
 }
 
+- (void)testPartPickedForTheLockScreenBackButton {
+    NSArray *parts = @[@{@"start": @0, @"end": @10.15}, @{@"start": @9.85, @"end": @20.15}, @{@"start": @19.85, @"end": @30}];
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:0 ended:NO], 0, @"playhead at the start");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:5 ended:NO], 0, @"inside part 0");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:12 ended:NO], 1, @"inside part 1");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:10 ended:NO], 1, @"in the padding overlap the later part wins");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:29.9 ended:NO], 2, @"inside the last part");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:99 ended:NO], 2, @"past the end: the last part started");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:-1 ended:NO], 0, @"before the first start: the first part");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:5 ended:YES], 2, @"the original ended: the last part, whatever the last playhead");
+    XCTAssertEqual([ListenRewind partIndexForParts:parts originalTime:NAN ended:NO], 0, @"the original has not played: the first part");
+    XCTAssertEqual([ListenRewind partIndexForParts:@[parts[0]] originalTime:50 ended:NO], 0, @"a single part");
+}
+
 @end

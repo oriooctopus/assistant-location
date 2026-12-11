@@ -70,6 +70,8 @@ static void *ListenItemStatusContext = &ListenItemStatusContext;
     NSURL *_queuedURL;
     NSString *_clipKind;
     double _clipStart;
+    double _lastOriginalTime; // absolute episode second the original had reached when it last stopped being the current clip (NAN: not played in this section)
+    BOOL _originalEnded;      // the section's original played to its end (a plain run, not a replay clip)
     NSDictionary *_part;     // the replay in flight plays one part of the section: {start, end, translation}
     BOOL _partTail;          // ... and the interrupted clip was the original: after it, the original continues from part.end
     double _clipEnd;
@@ -216,6 +218,8 @@ static void *ListenItemStatusContext = &ListenItemStatusContext;
     return nil;
 }
 
+static double ListenFinite(double v);
+
 static NSString *ListenValidateSections(NSArray *sections) {
     if (![sections isKindOfClass:[NSArray class]] || sections.count == 0) return @"sections: expected a non-empty array";
     for (NSUInteger i = 0; i < sections.count; i++) {
@@ -232,6 +236,14 @@ static NSString *ListenValidateSections(NSArray *sections) {
             NSString *url = audio[key];
             if (![url isKindOfClass:[NSString class]] || [NSURL URLWithString:url] == nil) {
                 return [NSString stringWithFormat:@"sections[%lu].audio.%@: expected a URL string, got %@", (unsigned long)i, key, url];
+            }
+        }
+        if (sec[@"parts"] != nil) {
+            NSArray *parts = sec[@"parts"];
+            if (![parts isKindOfClass:[NSArray class]] || parts.count == 0) return [NSString stringWithFormat:@"sections[%lu].parts: expected a non-empty array", (unsigned long)i];
+            for (NSUInteger k = 0; k < parts.count; k++) {
+                NSString *error = [ListenRewind validatePart:parts[k] sectionStart:start.doubleValue sectionEnd:end.doubleValue];
+                if (error) return [NSString stringWithFormat:@"sections[%lu].parts[%lu]: %@", (unsigned long)i, (unsigned long)k, error];
             }
         }
         if (sec[@"repeat"] != nil && ![sec[@"repeat"] isKindOfClass:[NSNumber class]]) {
@@ -309,6 +321,8 @@ static NSString *ListenValidateSections(NSArray *sections) {
     _furthest = MAX(_furthest, idx);
     _hasLoopRange = NO; // a word's span means nothing in another section
     _hasContinue = NO;
+    _lastOriginalTime = NAN;
+    _originalEnded = NO;
 }
 
 - (NSArray<NSString *> *)effectiveStepsForIdx:(NSInteger)idx {
@@ -368,6 +382,8 @@ static NSString *ListenValidateSections(NSArray *sections) {
     _loopRun = NO;
     _hasLoopRange = NO;
     _hasContinue = NO;
+    _lastOriginalTime = NAN;
+    _originalEnded = NO;
     _stepIdx = 0;
     _repeatDone = 0;
     _finished = NO;
@@ -613,7 +629,18 @@ static NSString *ListenValidateSections(NSArray *sections) {
 /// English, then the section once more in its own language: the `original` clip, or `clear` where there is none (audiobooks).
 - (NSString *)englishThenAgain {
     if (!_sections) return @"no item loaded";
-    return [self rewindSteps:[ListenRewind englishThenAgainStepsHasOriginal:[self urlForKind:@"original" idx:_idx] != nil] slow:0];
+    NSArray<NSString *> *steps = [ListenRewind englishThenAgainStepsHasOriginal:[self urlForKind:@"original" idx:_idx] != nil];
+    NSArray *parts = _sections[_idx][@"parts"];
+    if (!parts) return [self rewindSteps:steps slow:0];
+    // A section shown in parts: replay only the one being heard (the original's playhead, else where it last was).
+    double time = _lastOriginalTime;
+    BOOL ended = _originalEnded;
+    if (_currentItem && [_clipKind isEqual:@"original"] && !_clipEnded && _clipReady) {
+        time = ListenFinite(CMTimeGetSeconds(_player.currentTime));
+        ended = NO;
+    }
+    NSInteger k = [ListenRewind partIndexForParts:parts originalTime:time ended:ended];
+    return [self rewindSteps:steps slow:0 after:@"resume" part:parts[k]];
 }
 
 - (NSString *)replayOriginalSlowed {
@@ -837,6 +864,7 @@ static NSString *ListenValidateSections(NSArray *sections) {
 }
 
 - (void)clipDidEnd {
+    if (_replayKind == nil && [_clipKind isEqual:@"original"]) _originalEnded = YES;
     _clipEnded = YES;
     if (_replayKind && _replayQueue.count > 0) {
         _replayKind = _replayQueue[0];
@@ -1217,6 +1245,10 @@ static NSString *ListenValidateSections(NSArray *sections) {
 }
 
 - (void)discardCurrentItem {
+    if (_currentItem && [_clipKind isEqual:@"original"] && !_clipEnded && _clipReady) {
+        _lastOriginalTime = ListenFinite(CMTimeGetSeconds(_player.currentTime));
+        _originalEnded = NO;
+    }
     _queuedItem = nil; // removeAllItems below takes it out of the player
     _queuedURL = nil;
     [_player pause];

@@ -19,6 +19,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// nil when `steps`/`slow` are a valid rewind (non-empty known kinds, slow int 0...50), else an error message.
 /// nil when `part` ({start, end, translation}, the rewind `part` param) is valid for a section spanning sectionStart...sectionEnd: finite start < end inside the section, a translation url string; else an error message.
 + (nullable NSString *)validatePart:(nullable id)part sectionStart:(double)sectionStart sectionEnd:(double)sectionEnd;
+/// Which of a section's `parts` ({start, end, translation} each, in time order) the lock-screen back button replays: the last part
+/// starting at or before `originalTime` (the original's last playhead, absolute episode seconds; NAN when the original has not
+/// played in this section, which picks the first part), or the last part when `ended` (the original played to its end).
++ (NSInteger)partIndexForParts:(NSArray<NSDictionary *> *)parts originalTime:(double)originalTime ended:(BOOL)ended;
 + (nullable NSString *)validateSteps:(nullable id)steps slow:(nullable id)slow;
 /// `steps` minus `vocab` when the section has no vocab clip, order kept.
 + (NSArray<NSString *> *)playableKindsForSteps:(NSArray<NSString *> *)steps hasVocab:(BOOL)hasVocab;

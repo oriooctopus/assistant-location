@@ -47,6 +47,17 @@ static NSArray<NSString *> *ListenRewindKinds(void) {
     return nil;
 }
 
++ (NSInteger)partIndexForParts:(NSArray<NSDictionary *> *)parts originalTime:(double)originalTime ended:(BOOL)ended {
+    NSParameterAssert(parts.count > 0);
+    if (ended) return (NSInteger)parts.count - 1;
+    if (isnan(originalTime)) return 0;
+    NSInteger picked = 0;
+    for (NSInteger i = 0; i < (NSInteger)parts.count; i++) {
+        if ([parts[i][@"start"] doubleValue] <= originalTime) picked = i;
+    }
+    return picked;
+}
+
 + (NSString *)validatePresets:(id)value {
     if (![value isKindOfClass:[NSArray class]] || [(NSArray *)value count] < 1 || (NSInteger)[(NSArray *)value count] > [self maxPresets]) {
         return [NSString stringWithFormat:@"settings.rewinds: expected 1...%ld presets", (long)[self maxPresets]];
