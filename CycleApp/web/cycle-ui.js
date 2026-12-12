@@ -3251,7 +3251,7 @@ SCREEN.evaldetail = function () {
   }).join('');
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
-  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>' + esc(s.title || 'Eval') + '</h2></div></header>' + insRedoHtml() +
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
     ta('situation', 'Situation', s.situation) + ta('message', 'Message', s.message) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
