@@ -1,0 +1,161 @@
+// Evals screen on the real page (WebKit): grouped list, pick/drop shows before the box answers, +New and typed fields autosave and survive a reload, a failed save keeps the text and shows Retry.
+// WebKit only (GL_WEBKIT_PW/GL_WEBKIT_EXEC, see ~/.claude/bin/cycle-webkit.sh); skipped without it.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const URL_ = 'file://' + path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web/index.html');
+const CSS = fs.readFileSync(fileURLToPath(new URL('../../CycleApp/web/cycle.css', import.meta.url)), 'utf8') + '\n#fx{display:none}';
+const haveWebkit = !!(process.env.GL_WEBKIT_PW && process.env.GL_WEBKIT_EXEC);
+const pw = haveWebkit ? await import(process.env.GL_WEBKIT_PW) : null;
+
+const OLIVER = '78b76b33-e11c-4491-baa4-28aa38bd17c6', ESME = '31f233a3-8acf-4d0f-a609-1f3854c6613e';
+const NOW = '2026-11-23T15:00:00Z';
+const COUPLE = { id: 'c1', tz: 'America/New_York', created_at: '2026-01-01T00:00:00Z', hold_ask_min: 60, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 };
+const MEMBERS = [{ user_id: OLIVER, name: 'Oliver', checkin_time: '21:00', hits_self: false }, { user_id: ESME, name: 'Esme', checkin_time: '21:00', hits_self: true }];
+const EMPTY = ['items', 'todos', 'todo_events', 'todo_comments', 'todo_nudges', 'checkins', 'fight_markers', 'fight_notes', 'rewards', 'redemptions', 'nudges', 'nudge_sends', 'nudge_replies', 'nudge_awards', 'challenges', 'challenge_logs', 'upsets', 'issues', 'kudos'];
+function seed(uid, convs) {
+  const rows = Object.fromEntries(EMPTY.map((t) => [t, {}]));
+  const sd = {
+    session: { access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: uid, email: 'x@x.test' } },
+    ['shared.' + uid]: { couple: COUPLE, members: MEMBERS, rows, cursors: {}, outbox: [], deadLetters: [] },
+    ['priv.' + uid]: { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], drafts: {} },
+  };
+  if (convs) sd['ins.' + uid] = convs;
+  return sd;
+}
+
+describe('evals (webkit)', { skip: !haveWebkit }, () => {
+  let browser;
+  before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
+  after(async () => { await browser.close(); });
+
+  // box(req) -> {status, body}; held answers: return a promise to keep the request open. Every box call lands in `boxCalls`.
+  async function open({ uid = OLIVER, box, convs, live } = {}) {
+    const boxCalls = [];
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await context.clock.setFixedTime(new Date(NOW));
+    await context.addInitScript(({ sd }) => {
+      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [] };
+      if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k])); }
+    }, { sd: seed(uid, convs) });
+    // live: POST /insights answers with a stream the test feeds by hand (window.__sc), so a half-finished answer can be looked at.
+    if (live) await context.addInitScript(() => {
+      const real = window.fetch; window.__posts = [];
+      window.fetch = (u, o) => {
+        if (String(u).endsWith('/insights') && o && o.method === 'POST') {
+          window.__posts.push(JSON.parse(o.body));
+          return Promise.resolve(new Response(new ReadableStream({ start(c) { window.__sc = c; } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+        }
+        return real.call(window, u, o);
+      };
+    });
+    await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
+    await context.route('https://x.test/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(new URL(r.request().url()).pathname.endsWith('couples') ? [COUPLE] : new URL(r.request().url()).pathname.endsWith('members') ? MEMBERS : []) }));
+    await context.route('https://box.test/**', async (route) => {
+      const req = route.request(), u = new URL(req.url()), rec = { method: req.method(), path: u.pathname, query: u.search, body: req.postData() ? JSON.parse(req.postData()) : null };
+      boxCalls.push(rec);
+      const r = box && u.pathname.startsWith('/insights') ? await box(rec) : undefined; // other box paths (state backups) are refused, as when offline
+      if (!r) return route.abort();
+      if (r.sse) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: r.sse.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
+      return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => { throw e; }); if (process.env.DBG) page.on('console', (m) => console.log('CONSOLE', m.text()));
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.tabbar');
+    return { context, page, boxCalls };
+  }
+
+  const sc = (id, status, title, message, o = {}) => ({ id, status, title, situation: '', message, fields: [], source: '', created_at: '2026-11-20T10:00:0' + id.slice(-1) + 'Z', updated_at: '2026-11-20T10:00:00Z', history: [{ at: '2026-11-20T10:00:00.000Z', change: 'created' }], ...o });
+  const A = '00000000-0000-4000-8000-000000000001', B = '00000000-0000-4000-8000-000000000002', C = '00000000-0000-4000-8000-000000000003', D = '00000000-0000-4000-8000-000000000004';
+  const seedX = (evals) => ({ convs: [], byId: {}, x: { gems: [], techniques: [], rules: {}, changelog: [], lessons: [], text: 'Rita', followup: null, views: [], therapy: [], evals } });
+  const NOWISO = '2026-11-23T15:00:00.000Z';
+  // The fake box keeps the scenarios and applies what the page sends, so a reload reads what was persisted.
+  const boxFor = (state) => async (req) => {
+    if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
+    if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
+    if (!req.path.startsWith('/insights/evals')) return undefined;
+    if (state.hold) await state.hold;
+    if (state.fail) return { status: 502, body: { error: 'down' } };
+    if (req.method === 'POST') { const s = { ...sc(req.body.id, req.body.status, '', ''), ...req.body, history: [{ at: NOWISO, change: 'created' }] }; state.list.push(s); return { status: 200, body: { scenario: s } }; }
+    const s = state.list.find((x) => req.path.endsWith(x.id));
+    if (req.method === 'PATCH') { Object.assign(s, req.body); s.history.push({ at: NOWISO, change: 'edited' }); return { status: 200, body: { scenario: s } }; }
+    if (req.method === 'DELETE') { state.list.splice(state.list.indexOf(s), 1); return { status: 200, body: { ok: true } }; }
+  };
+  const openEvals = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:evals"]'); await o.page.waitForSelector('.evrow'); };
+  const titles = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.querySelector('.grow').firstChild.textContent), sel);
+
+  test('list groups Picked / Seeds, Dropped is collapsed; Pick shows on the tap while the box is held and PATCHes the status', async () => {
+    const state = { list: [sc(A, 'picked', 'Late again', 'she was late'), sc(B, 'seed', 'Seed one', 'first seed msg'), sc(C, 'seed', 'Seed two', 'second'), sc(D, 'dropped', 'Old one', 'x')] };
+    let release; state.hold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.insgh')].map((h) => h.textContent.trim())), ['Picked 1', 'Seeds 2', 'Dropped 1 +']);
+    assert.deepEqual(await titles(o.page, '.evrow'), ['Late again', 'Seed one', 'Seed two']);
+    assert.match(await o.page.textContent('.evrow[data-ev="' + A + '"] small'), /she was late/);
+    await o.page.click('[data-a="evstatus:' + B + '|picked"]');
+    assert.deepEqual(await titles(o.page, '.evrow'), ['Late again', 'Seed one', 'Seed two'], 'still three rows');
+    assert.equal(await o.page.textContent('.insgh'), 'Picked 2', 'moved to Picked on the tap, box still held');
+    release();
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => [c.path.slice(-1), c.body]), [['2', { status: 'picked' }]]);
+    await o.page.click('[data-a="evdroptog"]');
+    assert.deepEqual(await titles(o.page, '.evrow'), ['Late again', 'Seed one', 'Seed two', 'Old one']);
+    await o.context.close();
+  });
+
+  test('+New opens a blank picked scenario; typed title and a chip field autosave to the box and survive a reload', async () => {
+    const state = { list: [] };
+    const o = await open({ convs: seedX([]), box: boxFor(state) });
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:evals"]');
+    await o.page.click('[data-a="evnew"]');
+    await o.page.waitForSelector('[data-d$=":title"]');
+    await o.page.fill('[data-d$=":title"]', 'Money fight');
+    await o.page.fill('[data-d$=":message"]', 'I need the money back');
+    await o.page.click('[data-a="evfadd:Ideal reply"]');
+    assert.equal(await o.page.inputValue('.evfh .inp'), 'Ideal reply');
+    await o.page.keyboard.type('Ask what happened first');
+    await o.page.waitForFunction(() => document.activeElement && document.activeElement.tagName === 'TEXTAREA' && /first$/.test(document.activeElement.value));
+    await o.page.waitForTimeout(900);
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.equal(state.list.length, 1);
+    const s = state.list[0];
+    assert.equal(s.status, 'picked'); assert.equal(s.title, 'Money fight'); assert.equal(s.message, 'I need the money back');
+    assert.deepEqual(s.fields.map((f) => [f.label, f.text]), [['Ideal reply', 'Ask what happened first']]);
+    assert.equal(o.boxCalls.filter((c) => c.method === 'POST').length, 1, 'created once');
+    await o.page.reload(); await o.page.waitForSelector('.tabbar');
+    await openEvals(o);
+    await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('[data-d$=":title"]');
+    assert.equal(await o.page.inputValue('[data-d$=":title"]'), 'Money fight');
+    assert.equal(await o.page.inputValue('.evf textarea'), 'Ask what happened first');
+    assert.ok((await o.page.textContent('.evp')).includes('created'), 'history shows');
+    await o.context.close();
+  });
+
+  test('a failed save keeps the typed text and shows Retry; Retry sends it; delete asks twice then removes', async () => {
+    const state = { list: [sc(A, 'picked', 'Late again', 'she was late')] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.click('.evrow .grow');
+    state.fail = true;
+    await o.page.fill('[data-d$=":situation"]', 'typed while the box is down');
+    await o.page.waitForSelector('.im.err');
+    assert.equal(await o.page.inputValue('[data-d$=":situation"]'), 'typed while the box is down');
+    state.fail = false;
+    await o.page.click('.im.err');
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.equal(state.list[0].situation, 'typed while the box is down');
+    await o.page.click('[data-a="evdel"]');
+    assert.equal(state.list.length, 1, 'first tap only asks');
+    assert.equal((await o.page.textContent('[data-a="evdel"]')).trim(), 'Confirm delete');
+    await o.page.click('[data-a="evdel"]');
+    await o.page.waitForSelector('.evp .empty');
+    await o.page.waitForTimeout(300);
+    assert.equal(state.list.length, 0);
+    await o.context.close();
+  });
+});

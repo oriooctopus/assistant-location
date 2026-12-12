@@ -1577,3 +1577,13 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   .thb .thblk.cur .thsum{display:flex}
   .thb .thblk.cur .thbody{padding:2px 16px 16px}
 }
+
+.evp .evl{margin:10px 0 2px;font:600 13px "Space Grotesk",sans-serif;color:#8a8a8a}
+.evp textarea.inp{display:block;width:100%;box-sizing:border-box;min-height:64px;padding:10px 12px;background:#141414;border:1px solid #333;border-radius:12px;color:#fff;font:500 16px "Space Grotesk",sans-serif;line-height:1.35;resize:none;outline:none;overflow:hidden}
+.evp .evf{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.evp .evfh{display:flex;align-items:center;gap:12px}
+.evp .evfh .inp{flex:1;min-width:0;font-weight:700}
+.evp .evfh .txtbtn,.evp .evdel{font-size:14px}
+.evp .evdel{align-self:flex-start;margin-top:10px}
+.evp .evt{flex:none;padding:5px 11px;border:1px solid #333;border-radius:14px;color:#fff;font:600 13px "Space Grotesk",sans-serif;cursor:pointer}
+.evp .evchips span,.evp .evchips{font-size:14px}

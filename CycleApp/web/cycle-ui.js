@@ -544,9 +544,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -599,11 +599,11 @@ function tabTap(id) {
 // reload keeps the exact parent chain; a bare hash (a link, a fresh load) falls back to the route's parent. Every distinct screen is one
 // history entry: browser back = in-app back.
 var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, tododetail: { t: 'todoId' }, challenge: { c: 'chId' }, insights: { i: 'insId', g: 'insGem' },
-  viewpage: { v: 'viewId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
+  viewpage: { v: 'viewId' }, evaldetail: { e: 'evId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', evaldetail: 'evals', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -2957,7 +2957,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
+function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
   var t = xs('techniques').filter(function (x) { return x.id === f.id; })[0];
@@ -3157,6 +3157,105 @@ SCREEN.techedit = function () {
     '<textarea class="inp" data-d="tech_how" rows="4" placeholder="How" aria-label="How">' + esc(val('tech_how', t.how)) + '</textarea>' +
     '<input class="inp" data-d="tech_src" value="' + esc(val('tech_src', t.source)) + '" placeholder="Source" aria-label="Source">' +
     '<div class="insmenu">' + TECH_TAGS.map(function (g) { return '<span class="' + (tags.indexOf(g) >= 0 ? 'on' : '') + '" data-a="techtag:' + g + '">' + g + '</span>'; }).join('') + '</div>');
+};
+// ---- Evals: scenarios Oliver curates for the Insights responder (box: server/insights-evals.mjs, Oliver-only). The cached list (St.ins.x('evals'))
+// is the source of truth while typing: every keystroke edits the cached scenario in place, marks the changed keys in s._d, and a debounced
+// flush (and blur) sends them. A failed send puts the keys back in _d and shows Retry, so typed text is never lost; a scenario created here
+// carries _new until the box has accepted its POST (the client picks the id). The box's answer only updates history, never text. ----
+var EV_STATUS = [['seed', 'Seed'], ['picked', 'Picked'], ['dropped', 'Dropped']];
+var EV_CHIPS = ['Good answer', 'Bad answer', 'Ideal reply', 'Must include', 'Must avoid', 'Context', 'Notes'];
+var evSt = {}; // id -> { timer, chain, fn }
+function evList() { return xs('evals'); }
+function evById(id) { return evList().filter(function (x) { return x.id === id; })[0] || null; }
+function evDirty(s) { return s._new || (s._d && s._d.length); }
+function evFit(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+// Reads the box list once per opening; scenarios with unsent edits keep their local copy and are sent again.
+function evLoad() {
+  ui.insXFor = ui.insXFor || {};
+  if (ui.insXFor.evals || navigator.onLine === false) return;
+  ui.insXFor.evals = 1;
+  guard(function () {
+    return St.ins.call('GET', '/insights/evals').then(function (r) {
+      var mine = {}; evList().forEach(function (x) { if (evDirty(x)) mine[x.id] = x; });
+      var out = r.scenarios.map(function (x) { var m = mine[x.id]; delete mine[x.id]; return m || x; }).concat(Object.keys(mine).map(function (id) { return mine[id]; }));
+      return St.ins.setX('evals', out).then(function () { render(); out.forEach(function (x) { if (evDirty(x)) evFlush(x.id); }); });
+    });
+  })();
+}
+function evMark(s, key) { s._d = s._d || []; if (s._d.indexOf(key) < 0) s._d.push(key); }
+function evSchedule(id, ms) { var st = evSt[id] = evSt[id] || {}; clearTimeout(st.timer); st.timer = setTimeout(function () { evFlush(id); }, ms); }
+// k = "ev:<id>:title" | situation | message | source | "f.<fieldId>.label" | "f.<fieldId>.text"
+function evTyped(k, v) {
+  var p = k.split(':'), s = evById(p[1]); if (!s) return;
+  var m = /^f\.(.+)\.(label|text)$/.exec(p[2]);
+  if (m) { var f = s.fields.filter(function (x) { return x.id === m[1]; })[0]; if (!f) return; f[m[2]] = v; evMark(s, 'fields'); }
+  else { s[p[2]] = v; evMark(s, p[2]); }
+  evSchedule(s.id, 600);
+}
+function evFlush(id) {
+  var st = evSt[id] = evSt[id] || {}; clearTimeout(st.timer);
+  st.fn = st.fn || function () { return evChain(id); };
+  return insTry('Couldn’t save', st.fn);
+}
+function evFlushAll() { evList().forEach(function (s) { if (evDirty(s)) evFlush(s.id); }); }
+// Sends run one after another per scenario. The catch only isolates this send from an earlier one that failed: that failure was already
+// shown by its own insTry, and its keys are back in _d for this send to carry.
+function evChain(id) { var st = evSt[id]; var p = (st.chain || Promise.resolve()).catch(function () {}).then(function () { return evSend(id); }); st.chain = p; return p; }
+function evSend(id) {
+  var s = evById(id); if (!s || !evDirty(s)) return Promise.resolve();
+  var keys = s._d || [], isNew = !!s._new, body = {};
+  if (isNew) body = { id: s.id, title: s.title, situation: s.situation, message: s.message, status: s.status, fields: s.fields, source: s.source };
+  else keys.forEach(function (k) { body[k] = s[k]; });
+  s._d = []; s._new = false;
+  return St.ins.setX('evals', evList()).then(function () {
+    return St.ins.call(isNew ? 'POST' : 'PATCH', isNew ? '/insights/evals' : '/insights/evals/' + id, body);
+  }).then(function (r) {
+    var c = evById(id); if (!c) return;
+    c.history = r.scenario.history; c.updated_at = r.scenario.updated_at;
+    return St.ins.setX('evals', evList()).then(render);
+  }, function (e) {
+    var c = evById(id); if (c) { c._new = isNew; c._d = keys.concat((c._d || []).filter(function (k) { return keys.indexOf(k) < 0; })); St.ins.setX('evals', evList()); }
+    throw e;
+  });
+}
+function evStatus(id, status) {
+  var s = evById(id); if (!s || s.status === status) return;
+  s.status = status; evMark(s, 'status'); render(); return evFlush(id);
+}
+function evRow(s) {
+  var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status;
+  var btn = function (to, label) { return '<span class="evt" data-a="evstatus:' + s.id + '|' + to + '" role="button">' + label + '</span>'; };
+  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + '<small>' + esc(prev) + '</small></span>' +
+    (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
+}
+SCREEN.evals = function () {
+  var ready = insBoot(); if (ready) evLoad();
+  var loaded = ready && St.ins.x('evals'), all = loaded ? evList().slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) : [];
+  var grp = function (st) { return all.filter(function (x) { return x.status === st; }); };
+  var sec = function (st, name, open) {
+    var l = grp(st); if (!l.length) return '';
+    return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? '<div class="list">' + l.map(evRow).join('') + '</div>' : '');
+  };
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() +
+    (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
+};
+SCREEN.evaldetail = function () {
+  var ready = insBoot(); if (ready) evLoad();
+  var loaded = ready && St.ins.x('evals'), s = loaded ? evById(ui.evId) : null;
+  if (!s) return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + (loaded ? '<p class="empty">None</p>' : '<div class="im a ld"><i class="spin"></i></div>'));
+  var dk = function (w) { return 'ev:' + s.id + ':' + w; };
+  var ta = function (w, label, v) { return '<p class="evl">' + label + '</p><textarea class="inp" data-d="' + dk(w) + '" rows="2" maxlength="8000" aria-label="' + label + '">' + esc(v) + '</textarea>'; };
+  var fields = s.fields.map(function (f) {
+    return '<div class="evf" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
+      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
+  }).join('');
+  var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
+  var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>' + esc(s.title || 'Eval') + '</h2></div></header>' + insRedoHtml() +
+    '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
+    ta('situation', 'Situation', s.situation) + ta('message', 'Message', s.message) + fields + '<p class="evl">Add field</p>' + chips +
+    '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
+    '<span class="txtbtn evdel" data-a="evdel">' + (ui.evDelAsk ? 'Confirm delete' : 'Delete') + '</span>');
 };
 // Hold a gem tile to lift it, drag over another to swap, let go to save the order. The DOM moves while dragging (a render() would drop the
 // lifted tile); the order is saved on release. The tile follows the finger through a transform measured from its natural slot.
@@ -4348,6 +4447,7 @@ function render() {
   // Before scrollTop is restored below: a box still at its min height would make .scr too short and clamp it.
   app.querySelectorAll('.ta.nt textarea').forEach(fitNote);
   app.querySelectorAll('.insbar textarea').forEach(insFit);
+  app.querySelectorAll('.evp textarea').forEach(evFit);
   var ns = document.querySelector('.scr');
   // The sheet scrolls itself (not .scr): the same sheet redrawn by a sync or the repaint keeps its place; a different one starts at the top.
   var nsb = sbc && document.querySelector('.sheetlayer .bs'); if (nsb && nsb.className === sbc && lastKey.split('|')[0] === name) nsb.scrollTop = sbt;
@@ -4473,6 +4573,8 @@ St.on(function () {
   // answer, or the next step, only showed after the box lost focus. A change of the talk's STATE (ttSig) is worth the re-render;
   // render() puts the typed text (ui.d) back and restores focus and caret, so nothing typed is lost.
   if (typing()) { if (ui.route === 'talkthrough' && ttSig() !== ui.ttSigSeen) render(); else ui.dirty = true; } else render(); });
+document.addEventListener('focusout', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-d'); if (k && k.indexOf('ev:') === 0) evFlush(k.split(':')[1]); });
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') evFlushAll(); });
 document.addEventListener('focusout', function () { setTimeout(function () { if (ui.dirty && !typing()) { ui.dirty = false; render(); } }, 0); });
 app.addEventListener('focusin', function (e) { if (e.target.tagName === 'TEXTAREA') growTa(e.target); });
 // The any-emoji field: the first emoji typed becomes the reaction; anything else is dropped.
@@ -4494,6 +4596,7 @@ app.addEventListener('input', function (e) {
     return;
   }
   var k = e.target.getAttribute('data-d'); if (!k) return;
+  if (k.indexOf('ev:') === 0) { evTyped(k, e.target.value); if (e.target.tagName === 'TEXTAREA') evFit(e.target); return; } // eval text lives in the cached scenario, not in ui.d or a draft
   ui.d[k] = e.target.value;
   saveDraft(draftKey());
   if (ui.route === 'talkthrough') { ttStamp(); ttFieldSync(k); }
@@ -5001,6 +5104,31 @@ var ACT = {
   },
   // ---- Batch A ----
   insto: function (r) { ui.insXFor = {}; go(r); },
+  evnew: function () {
+    var t = new Date().toISOString(), id = St.uuid();
+    evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
+    return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
+  },
+  evopen: function (id) { go('evaldetail', { evId: id, evDelAsk: false }); },
+  evdroptog: function () { ui.evDrop = !ui.evDrop; render(); },
+  evstatus: function (a) { var p = a.split('|'); return evStatus(p[0], p[1]); },
+  evfadd: function (label) {
+    var s = evById(ui.evId), f = { id: St.uuid(), label: label, text: '' }; if (!s) return;
+    s.fields.push(f); evMark(s, 'fields'); render();
+    var el = document.querySelector('[data-d="ev:' + s.id + ':f.' + f.id + '.' + (label ? 'text' : 'label') + '"]'); if (el) el.focus();
+    return evFlush(s.id);
+  },
+  evfdel: function (fid) { var s = evById(ui.evId); if (!s) return; s.fields = s.fields.filter(function (f) { return f.id !== fid; }); evMark(s, 'fields'); render(); return evFlush(s.id); },
+  evdel: function () {
+    var id = ui.evId, s = evById(id); if (!s) return;
+    if (!ui.evDelAsk) { ui.evDelAsk = true; render(); return; }
+    ui.evDelAsk = false; clearTimeout((evSt[id] || {}).timer);
+    var fresh = s._new && !(evSt[id] && evSt[id].chain);
+    return St.ins.setX('evals', evList().filter(function (x) { return x.id !== id; })).then(function () {
+      back(); if (fresh) return;
+      return insTry('Couldn’t delete', function () { return ((evSt[id] || {}).chain || Promise.resolve()).catch(function () {}).then(function () { return St.ins.call('DELETE', '/insights/evals/' + id); }); });
+    });
+  },
   thopen: function (id) { ui.thOpen = ui.thOpen || {}; ui.thOpen[id] = !ui.thOpen[id]; render(); },
   thblk: function (id) { ui.thBlk = ui.thBlk || {}; var b = xs('therapy'), cur = b[0] && b[0].id === id; ui.thBlk[id] = !(ui.thBlk[id] === undefined ? cur : ui.thBlk[id]); render(); },
   thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0]; return thPatch(p[0], { op: 'tick', item: p[1], done: !it.done }); },
