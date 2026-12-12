@@ -3246,10 +3246,10 @@ function evCtxRun(sid, cid) {
     }, function (e) { delete ui.evBusy[cid]; render(); throw e; });
   });
 }
-function evCtxAdd(kind, file) {
+function evCtxAdd(kind, file, label) {
   var s = evById(ui.evId); if (!s) return;
   var to = s.at || new Date().toISOString(), win = kind === 'texts' || kind === 'ee';
-  var c = { id: St.uuid(), kind: kind, label: kind === 'fight' ? 'Fight ' + file.slice(0, 10) : EV_CTX[kind], from: win ? new Date(Date.parse(to) - 6 * 3600000).toISOString() : '', to: win ? to : '', text: '', _file: file };
+  var c = { id: St.uuid(), kind: kind, label: kind === 'fight' ? label : EV_CTX[kind], from: win ? new Date(Date.parse(to) - 6 * 3600000).toISOString() : '', to: win ? to : '', text: '', _file: file };
   evCtx(s).push(c);
   return evCtxRun(s.id, c.id);
 }
@@ -5187,7 +5187,7 @@ var ACT = {
       return St.ins.call('POST', '/insights/evals/context', { source: 'fight-list', at: s.at || new Date().toISOString() }).then(function (r) { ui.evFights = r.fights; render(); }, function (e) { ui.evFights = null; render(); throw e; });
     });
   },
-  evcfight: function (file) { ui.evFights = null; return evCtxAdd('fight', file); },
+  evcfight: function (file) { var f = ui.evFights.filter(function (x) { return x.file === file; })[0]; ui.evFights = null; return evCtxAdd('fight', file, f.label); },
   evcpull: function (cid) { var s = evById(ui.evId); if (s) return evCtxRun(s.id, cid); },
   evcdel: function (cid) { var s = evById(ui.evId); if (!s) return; s.context = evCtx(s).filter(function (c) { return c.id !== cid; }); evMark(s, 'context'); render(); return evFlush(s.id); },
   evdel: function () {

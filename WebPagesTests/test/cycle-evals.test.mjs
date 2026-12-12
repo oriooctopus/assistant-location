@@ -80,6 +80,8 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     if (!req.path.startsWith('/insights/evals')) return undefined;
     if (req.path === '/insights/evals/context') {
       if (state.ctxHold) await state.ctxHold;
+      if (req.body.source === 'fight-list') return { status: 200, body: { fights: [{ file: '2026-11-23-aaaa1111.md', label: 'Fight Nov 23, 9:59am' }] } };
+      if (req.body.source === 'fight') return { status: 200, body: { text: '# Fight 2026-11-23 09:59\nbody', label: 'Fight Nov 23, 9:59am' } };
       return { status: 200, body: { text: '[2026-11-23 09:00 Esme] pulled ' + req.body.source + ' ' + req.body.from + '..' + req.body.to, label: 'Texts' } };
     }
     if (req.path === '/insights/evals/import-chats') {
@@ -223,6 +225,18 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     const y = await o.page.evaluate(() => { const top = (s) => document.querySelector(s).getBoundingClientRect().top; return { msg: top('[data-d$=":message"]'), ideal: top('.evideal textarea'), at: top('[data-d$=":at"]') }; });
     assert.ok(y.msg < y.ideal && y.ideal < y.at, JSON.stringify(y));
     assert.equal(await o.page.inputValue('[data-d$=":message"]'), 'what do I do');
+    await o.context.close();
+  });
+
+  test('+ Fight lists the fights the box offers and the attachment keeps that label (Mon D, time), not the file date', async () => {
+    const state = { list: [{ ...sc(A, 'picked', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [] }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.click('.evrow .grow');
+    await o.page.click('[data-a="evcfights"]');
+    await o.page.click('[data-a^="evcfight:"]');
+    await o.page.waitForFunction(() => /body/.test((document.querySelector('.evc textarea') || {}).value || ''));
+    assert.equal(await o.page.textContent('.evc .evcl'), 'Fight Nov 23, 9:59am');
     await o.context.close();
   });
 });
