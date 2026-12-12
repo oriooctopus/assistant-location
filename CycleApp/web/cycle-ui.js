@@ -3169,15 +3169,31 @@ function evList() { return xs('evals'); }
 function evById(id) { return evList().filter(function (x) { return x.id === id; })[0] || null; }
 function evDirty(s) { return s._new || (s._d && s._d.length); }
 function evFit(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
-// Reads the box list once per opening; scenarios with unsent edits keep their local copy and are sent again.
+// Server copy is the base; only the keys he changed locally (_d) are laid over it, so a context/field/history change made on the box
+// (an import, another tab) shows up even when a local edit is pending. A pull in flight has no text yet and isn't on the box, so the
+// context key counts as local while any item is busy. A scenario still unsent (_new), or being created right now, is local wholesale.
+function evMerge(srv, loc) {
+  if (!loc) return srv;
+  if (loc._new) return loc;
+  var keys = (loc._d || []).concat((evSt[loc.id] || {}).sent || []); // sent: keys in flight, which an older GET may not carry yet
+  if (keys.indexOf('context') < 0 && evCtx(loc).some(function (c) { return (ui.evBusy || {})[c.id]; })) keys.push('context');
+  keys.forEach(function (k) { srv[k] = loc[k]; });
+  srv._d = (loc._d || []).slice();
+  return srv;
+}
+// Reads the box list on every entry to the evals screens (a copy kept across an import or another device would go stale) and when the app
+// comes back to the foreground; the cache paints meanwhile. evSeen is the route the last fetch was for: it resets whenever another screen shows.
+var evSeen = null;
 function evLoad() {
   ui.insXFor = ui.insXFor || {};
+  if (evSeen !== ui.route) { evSeen = ui.route; delete ui.insXFor.evals; }
   if (ui.insXFor.evals || navigator.onLine === false) return;
   ui.insXFor.evals = 1;
   guard(function () {
     return St.ins.call('GET', '/insights/evals').then(function (r) {
-      var mine = {}; evList().forEach(function (x) { if (evDirty(x)) mine[x.id] = x; });
-      var out = r.scenarios.map(function (x) { var m = mine[x.id]; delete mine[x.id]; return m || x; }).concat(Object.keys(mine).map(function (id) { return mine[id]; }));
+      var local = {}; evList().forEach(function (x) { local[x.id] = x; });
+      var out = r.scenarios.map(function (x) { return evMerge(x, local[x.id]); });
+      evList().forEach(function (x) { if ((x._new || (evSt[x.id] || {}).sent) && !out.some(function (o) { return o.id === x.id; })) out.push(x); });
       return St.ins.setX('evals', out).then(function () { render(); out.forEach(function (x) { if (evDirty(x)) evFlush(x.id); }); });
     });
   })();
@@ -3215,13 +3231,15 @@ function evSend(id) {
   if (isNew) body = { id: s.id, title: s.title, situation: s.situation, message: s.message, status: s.status, fields: s.fields, source: s.source, at: s.at || '', context: evCtxBody(s) };
   else keys.forEach(function (k) { body[k] = k === 'context' ? evCtxBody(s) : k === 'at' ? s.at || '' : s[k]; });
   s._d = []; s._new = false;
+  var st = evSt[id] = evSt[id] || {}; st.sent = isNew ? ['title', 'situation', 'message', 'status', 'fields', 'source', 'at', 'context'] : keys; // in flight until the box answers
   return St.ins.setX('evals', evList()).then(function () {
     return St.ins.call(isNew ? 'POST' : 'PATCH', isNew ? '/insights/evals' : '/insights/evals/' + id, body);
   }).then(function (r) {
-    var c = evById(id); if (!c) return;
-    c.history = r.scenario.history; c.updated_at = r.scenario.updated_at;
+    var i = evList().findIndex(function (x) { return x.id === id; }); if (i < 0) return;
+    evList()[i] = evMerge(r.scenario, evList()[i]); evSt[id].sent = null; // the saved copy is the base; edits typed while it was in flight stay on top
     return St.ins.setX('evals', evList()).then(render);
   }, function (e) {
+    evSt[id].sent = null;
     var c = evById(id); if (c) { c._new = isNew; c._d = keys.concat((c._d || []).filter(function (k) { return keys.indexOf(k) < 0; })); St.ins.setX('evals', evList()); }
     throw e;
   });
@@ -4459,6 +4477,7 @@ function syncDraft() {
 
 function render() {
   if (!ui.ready) return;
+  if (ui.route !== 'evals' && ui.route !== 'evaldetail') evSeen = null; // the next entry to an evals screen reads the box again
   if (pendIgnore && ui.route !== 'todo' && ui.route !== 'home') commitIgnore(true); // left the screens that swipe: never lose it
   syncDraft();
   // Oliver's private check-in section: refreshed once per opening of a fight page (the cache paints meanwhile). Esme's box answers 404 and nothing shows.
@@ -4624,7 +4643,10 @@ St.on(function () {
   // render() puts the typed text (ui.d) back and restores focus and caret, so nothing typed is lost.
   if (typing()) { if (ui.route === 'talkthrough' && ttSig() !== ui.ttSigSeen) render(); else ui.dirty = true; } else render(); });
 document.addEventListener('focusout', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-d'); if (k && k.indexOf('ev:') === 0) evFlush(k.split(':')[1]); });
-document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') evFlushAll(); });
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden') evFlushAll();
+  else if ((ui.route === 'evals' || ui.route === 'evaldetail') && St.ins.ready()) { delete (ui.insXFor || {}).evals; evLoad(); } // back in the foreground: re-read the box
+});
 document.addEventListener('focusout', function () { setTimeout(function () { if (ui.dirty && !typing()) { ui.dirty = false; render(); } }, 0); });
 app.addEventListener('focusin', function (e) { if (e.target.tagName === 'TEXTAREA') growTa(e.target); });
 // The any-emoji field: the first emoji typed becomes the reaction; anything else is dropped.

@@ -239,4 +239,23 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.textContent('.evc .evcl'), 'Fight Nov 23, 9:59am');
     await o.context.close();
   });
+
+  test('entering the screens re-reads the box: a context item added on the box shows when you come back in, and a pending local edit survives the merge', async () => {
+    const state = { list: [{ ...sc(A, 'picked', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [] }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('[data-d$=":situation"]');
+    state.fail = true; // the save of the typed text is refused, so it stays a pending local edit
+    await o.page.fill('[data-d$=":situation"]', 'typed here');
+    await o.page.waitForSelector('.im.err');
+    assert.equal(await o.page.locator('.evc').count(), 0);
+    state.list[0].context = [{ id: 'srv1', kind: 'fight', label: 'Fight Nov 23, 9:59am', from: '', to: '', text: '# Fight\nadded on the box' }]; // import-chats ran meanwhile
+    await o.page.click('[data-a="back"]');
+    await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evc');
+    assert.equal(await o.page.textContent('.evc .evcl'), 'Fight Nov 23, 9:59am');
+    assert.equal(await o.page.inputValue('[data-d$=":situation"]'), 'typed here');
+    await o.context.close();
+  });
 });
