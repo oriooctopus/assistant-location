@@ -614,7 +614,7 @@
     store.subscribe(function () {
       render();
       var st = store.status();
-      if (st.rejects.length) { var r = st.rejects[0]; store.dismissRejects(); U.snack('Change not saved: ' + r.error, 'Dismiss', function () {}); }
+      if (st.rejects.length) { var r = st.rejects[0]; store.dismissRejects(); U.snack(U.rejectNotice(store, r), 'Dismiss', function () {}); }
     });
     // A fresh account gets one list, but only after the first pull so a second device never invents a duplicate.
     var ensured = false;

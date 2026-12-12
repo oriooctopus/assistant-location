@@ -141,6 +141,12 @@
     overlay().appendChild(snackEl);
     snackTimer = setTimeout(hideSnack, 7000);
   }
+  // Plain notice for a write the server rejected: names the task when known, never the server's text.
+  function rejectNotice(store, r) {
+    console.warn('change rejected: ' + r.error);
+    var t = r.type === 'task.create' ? r.op : store.state().tasks[r.op.id];
+    return t && t.title ? 'Not saved: ' + t.title : 'Not saved';
+  }
   function hideSnack() { if (snackEl) { snackEl.remove(); snackEl = null; } clearTimeout(snackTimer); }
 
   // ---------------- time ----------------
@@ -335,6 +341,6 @@
       } }] });
   }
 
-  root.TasksUI = { h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, hideSnack: hideSnack,
+  root.TasksUI = { h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, rejectNotice: rejectNotice, hideSnack: hideSnack,
     datePicker: datePicker, repeatDialog: repeatDialog, calendarPopover: calendarPopover, timeList: timeList, selectMenu: selectMenu, closePops: closePops, longDate: longDate, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
 })(window);

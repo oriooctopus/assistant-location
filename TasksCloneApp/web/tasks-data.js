@@ -87,7 +87,7 @@
             catch (e) { lastError = e.message || String(e); emit(); return; }
             lastError = null; synced = true;
             j.results.forEach(function (r, i) {
-              if (r.status === 'rejected') rejects.push({ type: sent[i].type, error: r.error });
+              if (r.status === 'rejected') rejects.push({ type: sent[i].type, error: r.error, op: sent[i] });
             });
             outbox = outbox.filter(function (o) { return sent.indexOf(o) < 0; });
             j.lists.forEach(function (l) { base.lists[l.id] = l; });

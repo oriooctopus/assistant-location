@@ -24,12 +24,23 @@
     document.documentElement.dataset.ready = '1';
   }
   store.ready().then(function () {
-    // A fresh browser has nothing cached: show a spinner (not an empty shell that looks like zero lists) until the first sync answers.
-    var has = function () { return Object.keys(store.state().lists).length > 0 || store.status().synced || store.status().error; };
+    // A fresh browser has nothing cached: show a spinner (not an empty shell that looks like zero lists) until the first sync answers,
+    // and only "Offline" + Retry (not the shell) while that first sync is failing.
+    var has = function () { return Object.keys(store.state().lists).length > 0 || store.status().synced; };
     if (has()) { mount(); store.start(); return; }
+    var app = document.getElementById('app');
     var spin = document.createElement('div'); spin.className = 'boot-spin'; spin.setAttribute('role', 'progressbar'); spin.setAttribute('aria-label', 'Loading');
-    document.getElementById('app').appendChild(spin);
-    store.subscribe(function () { if (!root.TasksApp && has()) { spin.remove(); mount(); } });
+    var off = document.createElement('div'); off.className = 'boot-offline';
+    var offText = document.createElement('span'); offText.textContent = 'Offline';
+    var retry = document.createElement('button'); retry.className = 'retry'; retry.setAttribute('data-act', 'Retry'); retry.textContent = 'Retry';
+    retry.onclick = function () { store.sync(); };
+    off.append(offText, retry);
+    app.appendChild(spin);
+    store.subscribe(function () {
+      if (root.TasksApp) return;
+      if (has()) { spin.remove(); off.remove(); mount(); return; }
+      if (store.status().error) { spin.remove(); if (!off.parentNode) app.appendChild(off); }
+    });
     store.start();
   });
 

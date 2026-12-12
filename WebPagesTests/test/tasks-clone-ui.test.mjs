@@ -500,4 +500,45 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.waitForSelector('.editor.edit .ed-title');
     assert.equal(await page.inputValue('.editor.edit .ed-title'), 'Widget task');
   });
+
+  it('a write the server rejects shows a plain "Not saved: <title>" with no id or server wording', async () => {
+    await add('Rej A', 'Rej B');
+    const ids = await until(async () => { const m = await mine(); return m.length === 2 && m; }, 'both synced');
+    const b = ids.find((t) => t.title === 'Rej B'), a = ids.find((t) => t.title === 'Rej A');
+    await serverOps([{ opId: 'del-' + b.id, ts: Date.now(), type: 'task.delete', id: b.id }]);
+    await page.evaluate(([id, after]) => window.TasksStore.dispatch('task.reorder', { id, afterId: after }), [a.id, b.id]);
+    await page.waitForSelector('.snack-text');
+    const text = await page.locator('.snack-text').textContent();
+    assert.equal(text, 'Not saved: Rej A');
+    assert.ok(!/afterId|sibling|parent|[0-9a-z]{8}-|Change/.test(text) && !text.includes(b.id), text);
+  });
+
+  it('a fresh browser whose first sync fails shows only Offline and Retry; Retry then renders the lists', async () => {
+    const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p2 = await fresh.newPage();
+    await p2.route('**/api/sync', (r) => r.fulfill({ status: 500, body: 'boom' }));
+    await p2.goto(BASE + '/');
+    await p2.waitForSelector('.boot-offline');
+    assert.equal(await p2.locator('#app').innerText(), 'Offline\nRetry');
+    assert.equal(await p2.locator('.boot-spin').count(), 0);
+    assert.equal(await p2.locator('[data-act="Create new list"]').count(), 0);
+    assert.equal(await p2.locator('.col').count(), 0);
+    await p2.unroute('**/api/sync');
+    await p2.click('.boot-offline .retry');
+    await p2.waitForSelector('.col');
+    assert.equal(await p2.locator('.boot-offline').count(), 0);
+    await fresh.close();
+  });
+
+  it('index.html links an apple-touch-icon that is served as image/png and precached', async () => {
+    const html = await (await fetch(BASE + '/')).text();
+    const href = /<link rel="apple-touch-icon" href="([^"]+)"/.exec(html)?.[1];
+    assert.ok(href, 'apple-touch-icon link');
+    const r = await fetch(BASE + '/' + href);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await r.arrayBuffer());
+    assert.equal(png.readUInt32BE(16), 180); assert.equal(png.readUInt32BE(20), 180);
+    assert.ok((await (await fetch(BASE + '/sw.js')).text()).includes("'" + href + "'"), 'sw precaches it');
+  });
 });

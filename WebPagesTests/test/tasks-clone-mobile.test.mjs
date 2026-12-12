@@ -335,4 +335,30 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     assert.equal(await page.inputValue('.m-d-title'), 'Widget task');
     assert.equal(await page.locator('.m-tab.on').getAttribute('data-tab'), other);
   });
+
+  it('a write the server rejects shows a plain "Not saved: <title>" with no id or server wording', async () => {
+    await addViaSheet('Rej A', 'Rej B');
+    const ids = await until(async () => { const m = await mine(); return m.length === 2 && m; }, 'both synced');
+    const b = ids.find((t) => t.title === 'Rej B'), a = ids.find((t) => t.title === 'Rej A');
+    await serverOps([{ opId: 'del-' + b.id, ts: Date.now(), type: 'task.delete', id: b.id }]);
+    await page.evaluate(([id, after]) => window.TasksStore.dispatch('task.reorder', { id, afterId: after }), [a.id, b.id]);
+    await page.waitForSelector('.snack-text');
+    const text = await page.locator('.snack-text').textContent();
+    assert.equal(text, 'Not saved: Rej A');
+    assert.ok(!/afterId|sibling|parent|[0-9a-z]{8}-|Change/.test(text) && !text.includes(b.id), text);
+  });
+
+  it('offline add into a list deleted meanwhile is rejected and says Not saved: <title>', async () => {
+    await page.evaluate(() => window.TasksStore.idle());
+    await ctx.setOffline(true);
+    await addViaSheet('Orphan task');
+    await page.evaluate(() => window.TasksStore.idle());
+    await serverOps([{ opId: 'dl-' + listId, ts: Date.now(), type: 'list.delete', id: listId }]);
+    await ctx.setOffline(false);
+    await page.evaluate(() => window.TasksStore.sync());
+    await page.waitForSelector('.snack-text');
+    assert.equal(await page.locator('.snack-text').textContent(), 'Not saved: Orphan task');
+    const st = await serverState();
+    assert.equal(st.tasks.filter((t) => t.listId === listId).length, 0, 'no live task in the deleted list');
+  });
 });
