@@ -1587,3 +1587,4 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evdel{align-self:flex-start;margin-top:10px}
 .evp .evt{flex:none;padding:5px 11px;border:1px solid #333;border-radius:14px;color:#fff;font:600 13px "Space Grotesk",sans-serif;cursor:pointer}
 .evp .evchips span,.evp .evchips{font-size:14px}
+.evp .evrow{padding:10px 0;gap:10px}
