@@ -3182,13 +3182,20 @@ function evLoad() {
     });
   })();
 }
+var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
+function evIso(v) { return v ? new Date(v).toISOString() : ''; }
+function evLocal(iso) { return iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; }
+function evCtx(s) { return s.context || (s.context = []); }
 function evMark(s, key) { s._d = s._d || []; if (s._d.indexOf(key) < 0) s._d.push(key); }
 function evSchedule(id, ms) { var st = evSt[id] = evSt[id] || {}; clearTimeout(st.timer); st.timer = setTimeout(function () { evFlush(id); }, ms); }
 // k = "ev:<id>:title" | situation | message | source | "f.<fieldId>.label" | "f.<fieldId>.text"
 function evTyped(k, v) {
   var p = k.split(':'), s = evById(p[1]); if (!s) return;
   var m = /^f\.(.+)\.(label|text)$/.exec(p[2]);
+  var cm = /^c\.(.+)\.(text|from|to)$/.exec(p[2]);
   if (m) { var f = s.fields.filter(function (x) { return x.id === m[1]; })[0]; if (!f) return; f[m[2]] = v; evMark(s, 'fields'); }
+  else if (cm) { var c = evCtx(s).filter(function (x) { return x.id === cm[1]; })[0]; if (!c) return; c[cm[2]] = cm[2] === 'text' ? v : evIso(v); evMark(s, 'context'); }
+  else if (p[2] === 'at') { s.at = evIso(v); evMark(s, 'at'); }
   else { s[p[2]] = v; evMark(s, p[2]); }
   evSchedule(s.id, 600);
 }
@@ -3197,15 +3204,15 @@ function evFlush(id) {
   st.fn = st.fn || function () { return evChain(id); };
   return insTry('Couldn’t save', st.fn);
 }
-function evFlushAll() { evList().forEach(function (s) { if (evDirty(s)) evFlush(s.id); }); }
+function evFlushAll() { if (!St.ins.ready()) return; evList().forEach(function (s) { if (evDirty(s)) evFlush(s.id); }); }
 // Sends run one after another per scenario. The catch only isolates this send from an earlier one that failed: that failure was already
 // shown by its own insTry, and its keys are back in _d for this send to carry.
 function evChain(id) { var st = evSt[id]; var p = (st.chain || Promise.resolve()).catch(function () {}).then(function () { return evSend(id); }); st.chain = p; return p; }
 function evSend(id) {
   var s = evById(id); if (!s || !evDirty(s)) return Promise.resolve();
   var keys = s._d || [], isNew = !!s._new, body = {};
-  if (isNew) body = { id: s.id, title: s.title, situation: s.situation, message: s.message, status: s.status, fields: s.fields, source: s.source };
-  else keys.forEach(function (k) { body[k] = s[k]; });
+  if (isNew) body = { id: s.id, title: s.title, situation: s.situation, message: s.message, status: s.status, fields: s.fields, source: s.source, at: s.at || '', context: evCtxBody(s) };
+  else keys.forEach(function (k) { body[k] = k === 'context' ? evCtxBody(s) : k === 'at' ? s.at || '' : s[k]; });
   s._d = []; s._new = false;
   return St.ins.setX('evals', evList()).then(function () {
     return St.ins.call(isNew ? 'POST' : 'PATCH', isNew ? '/insights/evals' : '/insights/evals/' + id, body);
@@ -3217,6 +3224,33 @@ function evSend(id) {
     var c = evById(id); if (c) { c._new = isNew; c._d = keys.concat((c._d || []).filter(function (k) { return keys.indexOf(k) < 0; })); St.ins.setX('evals', evList()); }
     throw e;
   });
+}
+// A pull in flight (ui.evBusy) has no text yet, so it is not sent; the client-only _file stays out of the body.
+function evCtxBody(s) { return evCtx(s).filter(function (c) { return !(ui.evBusy || {})[c.id]; }).map(function (c) { return { id: c.id, kind: c.kind, label: c.label, from: c.from, to: c.to, text: c.text }; }); }
+function evQuery(s, c) {
+  if (c.kind === 'texts' || c.kind === 'ee') return { source: c.kind, from: c.from, to: c.to };
+  if (c.kind === 'fight') return { source: 'fight', file: c._file };
+  var m = /^chat (\S+)/.exec(s.source || ''); if (!m) throw new Error('No chat to pull turns from');
+  return { source: 'turns', conv: m[1], message: s.message };
+}
+// Fills a context item from the box. The item shows its spinner at once; a failure leaves it empty with Retry and nothing typed is touched.
+function evCtxRun(sid, cid) {
+  return insTry('Couldn’t pull', function () {
+    var s = evById(sid), c = s && evCtx(s).filter(function (x) { return x.id === cid; })[0]; if (!c) return Promise.resolve();
+    ui.evBusy = ui.evBusy || {}; ui.evBusy[cid] = 1; render();
+    return St.ins.call('POST', '/insights/evals/context', evQuery(s, c)).then(function (r) {
+      delete ui.evBusy[cid]; c.text = r.text; evMark(s, 'context');
+      if (r.at && !s.at) { s.at = r.at; evMark(s, 'at'); }
+      render(); return evFlush(sid);
+    }, function (e) { delete ui.evBusy[cid]; render(); throw e; });
+  });
+}
+function evCtxAdd(kind, file) {
+  var s = evById(ui.evId); if (!s) return;
+  var to = s.at || new Date().toISOString(), win = kind === 'texts' || kind === 'ee';
+  var c = { id: St.uuid(), kind: kind, label: kind === 'fight' ? 'Fight ' + file.slice(0, 10) : EV_CTX[kind], from: win ? new Date(Date.parse(to) - 6 * 3600000).toISOString() : '', to: win ? to : '', text: '', _file: file };
+  evCtx(s).push(c);
+  return evCtxRun(s.id, c.id);
 }
 function evStatus(id, status) {
   var s = evById(id); if (!s || s.status === status) return;
@@ -3251,9 +3285,20 @@ SCREEN.evaldetail = function () {
   }).join('');
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
+  var ctx = evCtx(s).map(function (c) {
+    var win = c.kind === 'texts' || c.kind === 'ee', busy = (ui.evBusy || {})[c.id];
+    return '<div class="evf evc" data-c="' + c.id + '"><div class="evfh"><span class="evcl">' + esc(c.label) + '</span><span class="txtbtn" data-a="evcdel:' + c.id + '">Delete</span></div>' +
+      (win ? '<div class="evw"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.from') + '" value="' + evLocal(c.from) + '" aria-label="From"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.to') + '" value="' + evLocal(c.to) + '" aria-label="To"><span class="txtbtn" data-a="evcpull:' + c.id + '">Pull</span></div>' : '') +
+      (busy ? '<div class="im a ld"><i class="spin"></i></div>' : '<textarea class="inp evctx" data-d="' + dk('c.' + c.id + '.text') + '" rows="6" aria-label="' + esc(c.label) + '">' + esc(c.text) + '</textarea>') + '</div>';
+  }).join('');
+  var spin = '<i class="spin"></i>', fl = ui.evFights;
+  var ctxBtns = '<div class="insmenu evchips"><span data-a="evcadd:texts">+ Texts</span><span data-a="evcadd:ee">+ ee group</span><span data-a="evcfights">+ Fight' + (fl === 'load' ? spin : '') + '</span><span data-a="evcadd:turns">+ Earlier turns</span></div>' +
+    (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
+    '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + ta('message', 'Message', s.message) + fields + '<p class="evl">Add field</p>' + chips +
+    '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
     '<span class="txtbtn evdel" data-a="evdel">' + (ui.evDelAsk ? 'Confirm delete' : 'Delete') + '</span>');
 };
@@ -5106,7 +5151,7 @@ var ACT = {
   insto: function (r) { ui.insXFor = {}; go(r); },
   evnew: function () {
     var t = new Date().toISOString(), id = St.uuid();
-    evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
+    evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [], at: '', context: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
     return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
   },
   evopen: function (id) { go('evaldetail', { evId: id, evDelAsk: false }); },
@@ -5119,6 +5164,17 @@ var ACT = {
     return evFlush(s.id);
   },
   evfdel: function (fid) { var s = evById(ui.evId); if (!s) return; s.fields = s.fields.filter(function (f) { return f.id !== fid; }); evMark(s, 'fields'); render(); return evFlush(s.id); },
+  evcadd: function (kind) { return evCtxAdd(kind); },
+  evcfights: function () {
+    var s = evById(ui.evId); if (!s) return;
+    ui.evFights = 'load'; render();
+    return insTry('Couldn’t pull', function () {
+      return St.ins.call('POST', '/insights/evals/context', { source: 'fight-list', at: s.at || new Date().toISOString() }).then(function (r) { ui.evFights = r.fights; render(); }, function (e) { ui.evFights = null; render(); throw e; });
+    });
+  },
+  evcfight: function (file) { ui.evFights = null; return evCtxAdd('fight', file); },
+  evcpull: function (cid) { var s = evById(ui.evId); if (s) return evCtxRun(s.id, cid); },
+  evcdel: function (cid) { var s = evById(ui.evId); if (!s) return; s.context = evCtx(s).filter(function (c) { return c.id !== cid; }); evMark(s, 'context'); render(); return evFlush(s.id); },
   evdel: function () {
     var id = ui.evId, s = evById(id); if (!s) return;
     if (!ui.evDelAsk) { ui.evDelAsk = true; render(); return; }

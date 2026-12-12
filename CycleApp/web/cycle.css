@@ -1588,3 +1588,9 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evt{flex:none;padding:5px 11px;border:1px solid #333;border-radius:14px;color:#fff;font:600 13px "Space Grotesk",sans-serif;cursor:pointer}
 .evp .evchips span,.evp .evchips{font-size:14px}
 .evp .evrow{padding:10px 0;gap:10px}
+.evp .evcl{flex:1;font:700 16px "Space Grotesk",sans-serif;color:#fff}
+.evp .evw{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.evp .evw .inp{flex:1;min-width:150px;padding:8px 10px;background:#141414;border:1px solid #333;border-radius:10px;color:#fff;font:500 14px "Space Grotesk",sans-serif}
+.evp input[type=datetime-local].inp{box-sizing:border-box;color-scheme:dark}
+.evp textarea.evctx{max-height:240px;overflow:auto;font-size:14px;line-height:1.4}
+.evp .evchips .spin{display:inline-block;width:12px;height:12px;margin-left:6px;vertical-align:-1px;border-radius:50%;border:2px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}

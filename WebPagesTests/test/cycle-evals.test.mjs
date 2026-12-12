@@ -78,6 +78,10 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
     if (!req.path.startsWith('/insights/evals')) return undefined;
+    if (req.path === '/insights/evals/context') {
+      if (state.ctxHold) await state.ctxHold;
+      return { status: 200, body: { text: '[2026-11-23 09:00 Esme] pulled ' + req.body.source + ' ' + req.body.from + '..' + req.body.to, label: 'Texts' } };
+    }
     if (state.hold) await state.hold;
     if (state.fail) return { status: 502, body: { error: 'down' } };
     if (req.method === 'POST') { const s = { ...sc(req.body.id, req.body.status, '', ''), ...req.body, history: [{ at: NOWISO, change: 'created' }] }; state.list.push(s); return { status: 200, body: { scenario: s } }; }
@@ -156,6 +160,43 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('.evp .empty');
     await o.page.waitForTimeout(300);
     assert.equal(state.list.length, 0);
+    await o.context.close();
+  });
+
+  test('Context: +Texts shows a spinner while pulling, the snapshot is trimmed, the window re-pulls, all of it persists through a reload; delete removes it', async () => {
+    const state = { list: [sc(A, 'picked', 'Late again', 'she was late', { at: '2026-11-23T14:00:00.000Z' })] };
+    let release; state.ctxHold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.click('.evrow .grow');
+    await o.page.click('[data-a="evcadd:texts"]');
+    await o.page.waitForSelector('.evc .im.ld .spin');
+    assert.equal(await o.page.locator('.evc textarea').count(), 0, 'no text yet, spinner in place');
+    release();
+    await o.page.waitForSelector('.evc textarea');
+    const q = o.boxCalls.find((c) => c.path === '/insights/evals/context').body;
+    assert.deepEqual([q.source, q.to, q.from], ['texts', '2026-11-23T14:00:00.000Z', '2026-11-23T08:00:00.000Z'], 'default window: 6h before at');
+    assert.match(await o.page.inputValue('.evc textarea'), /^\[2026-11-23 09:00 Esme\] pulled texts/);
+    await o.page.fill('.evc textarea', '[2026-11-23 09:00 Esme] only this line');
+    await o.page.waitForTimeout(900);
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.equal(state.list[0].context.length, 1);
+    assert.equal(state.list[0].context[0].text, '[2026-11-23 09:00 Esme] only this line');
+    assert.equal(state.list[0].context[0].kind, 'texts');
+    await o.page.fill('.evc [data-d$=".from"]', '2026-11-23T05:00');
+    await o.page.click('[data-a^="evcpull:"]');
+    await o.page.waitForFunction(() => /pulled texts/.test(document.querySelector('.evc textarea').value));
+    await o.page.waitForTimeout(900);
+    assert.match(state.list[0].context[0].text, /pulled texts/);
+    assert.equal(state.list[0].context[0].from, new Date('2026-11-23T05:00').toISOString());
+    await o.page.reload(); await o.page.waitForSelector('.tabbar');
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evc textarea');
+    assert.match(await o.page.inputValue('.evc textarea'), /pulled texts/);
+    await o.page.click('[data-a^="evcdel:"]');
+    assert.equal(await o.page.locator('.evc').count(), 0);
+    await o.page.waitForTimeout(900);
+    assert.equal(state.list[0].context.length, 0);
     await o.context.close();
   });
 });
