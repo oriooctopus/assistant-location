@@ -1594,3 +1594,5 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp input[type=datetime-local].inp{box-sizing:border-box;color-scheme:dark}
 .evp textarea.evctx{max-height:240px;overflow:auto;font-size:14px;line-height:1.4}
 .evp .evchips .spin{display:inline-block;width:12px;height:12px;margin-left:6px;vertical-align:-1px;border-radius:50%;border:2px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
+.evp .evw .inp{flex:1 1 100%;min-width:0;width:100%}
+.evp .evw .txtbtn{font-size:14px}
