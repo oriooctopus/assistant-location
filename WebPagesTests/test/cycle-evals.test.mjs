@@ -82,6 +82,11 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
       if (state.ctxHold) await state.ctxHold;
       return { status: 200, body: { text: '[2026-11-23 09:00 Esme] pulled ' + req.body.source + ' ' + req.body.from + '..' + req.body.to, label: 'Texts' } };
     }
+    if (req.path === '/insights/evals/import-chats') {
+      if (state.impHold) await state.impHold;
+      state.imported.forEach((x) => state.list.push(x));
+      return { status: 200, body: { created: state.imported.length, merged: 0, alreadyImported: 0, skipped: { contentFree: 0 } } };
+    }
     if (state.hold) await state.hold;
     if (state.fail) return { status: 502, body: { error: 'down' } };
     if (req.method === 'POST') { const s = { ...sc(req.body.id, req.body.status, '', ''), ...req.body, history: [{ at: NOWISO, change: 'created' }] }; state.list.push(s); return { status: 200, body: { scenario: s } }; }
@@ -197,6 +202,27 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.locator('.evc').count(), 0);
     await o.page.waitForTimeout(900);
     assert.equal(state.list[0].context.length, 0);
+    await o.context.close();
+  });
+
+  test('Import chats: spinner while the box imports, then the list re-reads and shows the new count; an imported scenario opens on Message then a prominent Ideal response', async () => {
+    const imp = { ...sc(C, 'seed', 'Chat A · first', 'what do I do'), at: '2026-11-22T10:00:00Z', origin: { conv: 'x', index: 0 }, fields: [{ id: 'f1', label: 'Ideal response', text: '' }, { id: 'f2', label: 'Actual answer', text: 'it said this' }], context: [] };
+    const state = { list: [sc(A, 'picked', 'Late again', 'she was late'), sc(B, 'seed', 'Seed one', 'first seed msg')], imported: [imp] };
+    let release; state.impHold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.insgh')].map((h) => h.textContent.trim())), ['Picked 1', 'Seeds 1']);
+    await o.page.click('[data-a="evimport"]');
+    assert.equal(await o.page.locator('[data-a="evimport"] .spin').count(), 1, 'spinner on the button while the box works');
+    assert.equal(o.boxCalls.filter((c) => c.path === '/insights/evals/import-chats' && c.method === 'POST').length, 1);
+    release();
+    await o.page.waitForFunction(() => /Seeds 2/.test(document.body.textContent));
+    assert.equal(await o.page.locator('[data-a="evimport"] .spin').count(), 0);
+    await o.page.click('.evrow[data-ev="' + C + '"] .grow');
+    await o.page.waitForSelector('.evideal');
+    const y = await o.page.evaluate(() => { const top = (s) => document.querySelector(s).getBoundingClientRect().top; return { msg: top('[data-d$=":message"]'), ideal: top('.evideal textarea'), at: top('[data-d$=":at"]') }; });
+    assert.ok(y.msg < y.ideal && y.ideal < y.at, JSON.stringify(y));
+    assert.equal(await o.page.inputValue('[data-d$=":message"]'), 'what do I do');
     await o.context.close();
   });
 });

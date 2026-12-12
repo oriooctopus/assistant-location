@@ -3182,6 +3182,7 @@ function evLoad() {
     });
   })();
 }
+var EV_IDEAL = 'Ideal response';
 var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
 function evIso(v) { return v ? new Date(v).toISOString() : ''; }
 function evLocal(iso) { return iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; }
@@ -3270,7 +3271,7 @@ SCREEN.evals = function () {
     var l = grp(st); if (!l.length) return '';
     return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? '<div class="list">' + l.map(evRow).join('') + '</div>' : '');
   };
-  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() +
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() +
     (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
 };
 SCREEN.evaldetail = function () {
@@ -3279,10 +3280,13 @@ SCREEN.evaldetail = function () {
   if (!s) return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + (loaded ? '<p class="empty">None</p>' : '<div class="im a ld"><i class="spin"></i></div>'));
   var dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var ta = function (w, label, v) { return '<p class="evl">' + label + '</p><textarea class="inp" data-d="' + dk(w) + '" rows="2" maxlength="8000" aria-label="' + label + '">' + esc(v) + '</textarea>'; };
-  var fields = s.fields.map(function (f) {
-    return '<div class="evf" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
-      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
-  }).join('');
+  var fieldHtml = function (f) {
+    return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
+      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="' + (f.label === EV_IDEAL ? 6 : 2) + '" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
+  };
+  // An imported chat scenario opens on the one thing left to write: Message, then the Ideal response box, then the rest.
+  var ideal = s.fields.filter(function (f) { return f.label === EV_IDEAL; }).map(fieldHtml).join(''), hasIdeal = !!ideal;
+  var fields = s.fields.filter(function (f) { return f.label !== EV_IDEAL; }).map(fieldHtml).join('');
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
   var ctx = evCtx(s).map(function (c) {
@@ -3296,8 +3300,9 @@ SCREEN.evaldetail = function () {
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
+    (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') +
     '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
-    ta('situation', 'Situation', s.situation) + ta('message', 'Message', s.message) + fields + '<p class="evl">Add field</p>' + chips +
+    ta('situation', 'Situation', s.situation) + (hasIdeal ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
     '<span class="txtbtn evdel" data-a="evdel">' + (ui.evDelAsk ? 'Confirm delete' : 'Delete') + '</span>');
@@ -5155,6 +5160,16 @@ var ACT = {
     return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
   },
   evopen: function (id) { go('evaldetail', { evId: id, evDelAsk: false }); },
+  // Pulls every user message of the Insights chats into scenarios (server-side, idempotent), then re-reads the list so the section counts update.
+  evimport: function () {
+    if (ui.evImporting) return;
+    return insTry('Couldn’t import', function () {
+      ui.evImporting = 1; render();
+      return St.ins.call('POST', '/insights/evals/import-chats', {}).then(function () {
+        ui.evImporting = 0; ui.insXFor = ui.insXFor || {}; delete ui.insXFor.evals; render();
+      }, function (e) { ui.evImporting = 0; render(); throw e; });
+    });
+  },
   evdroptog: function () { ui.evDrop = !ui.evDrop; render(); },
   evstatus: function (a) { var p = a.split('|'); return evStatus(p[0], p[1]); },
   evfadd: function (label) {

@@ -1596,3 +1596,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evchips .spin{display:inline-block;width:12px;height:12px;margin-left:6px;vertical-align:-1px;border-radius:50%;border:2px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .evp .evw .inp{flex:1 1 100%;min-width:0;width:100%}
 .evp .evw .txtbtn{font-size:14px}
+
+.evp .mdl.evimp{display:inline-flex;align-items:center;gap:6px;margin-right:6px;font-size:13px;font-weight:600}
+.evp .evimp .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(10,10,10,.25);border-top-color:#0a0a0a;animation:micspin .8s linear infinite}
+.evp .evideal{padding:10px;border:1px solid #ff2e88;border-radius:14px;background:rgba(255,46,136,.06)}
+.evp .evideal textarea.inp{min-height:140px}
