@@ -5,9 +5,13 @@
   'use strict';
   var C = root.TasksCore;
 
+  // Text fields that become a title or details are capped at what the server accepts.
+  var LIMIT_BY_LABEL = { Title: C.LIMITS.title, 'List title': C.LIMITS.title, Details: C.LIMITS.details, 'Add subtasks': C.LIMITS.title };
   function h(tag, a) {
     var el = document.createElement(tag);
     a = a || {};
+    var cap = (tag === 'input' || tag === 'textarea') && LIMIT_BY_LABEL[a['aria-label']];
+    if (cap) el.maxLength = cap;
     Object.keys(a).forEach(function (k) {
       var v = a[k];
       if (v === false || v === null || v === undefined) return;
@@ -298,7 +302,8 @@
     var body = h('div', { class: 'rp' });
     function draw() {
       body.innerHTML = '';
-      var numIn = h('input', { class: 'rr-num', 'aria-label': 'Recurrence interval', value: String(st.interval), oninput: function (e) { st.interval = Math.max(1, parseInt(e.target.value, 10) || 1); } });
+      var numIn = h('input', { class: 'rr-num', 'aria-label': 'Recurrence interval', value: String(st.interval), maxlength: '3', oninput: function (e) { st.interval = C.clampInterval(e.target.value); },
+        onchange: function (e) { e.target.value = String(st.interval); } });
       var unit = h('div', { class: 'rr-unit', role: 'combobox', tabindex: '0', 'data-act': 'Unit', onclick: function () {
         selectMenu(unit, UNITS, st.freq, function (v) { st.freq = v; if (v === 'weekly' && !st.byDay.length) st.byDay = [C.parseDate(st.start).getDay()]; if (st.end.type !== 'date') endDate = C.addDays(st.start, END_DAYS[v]); draw(); });
       } }, h('span', { class: 'rr-unit-text' }, UNITS.filter(function (u) { return u.value === st.freq; })[0].label), icon('dropDown'));

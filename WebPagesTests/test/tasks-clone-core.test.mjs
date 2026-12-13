@@ -113,3 +113,64 @@ describe('repeat parity with the server engine', { skip: !fs.existsSync(path.joi
     assert.ok(checked > 300);
   });
 });
+
+describe('data-integrity invariants (optimistic twin of the server rules)', () => {
+  const R = (extra = {}) => ({ freq: 'daily', interval: 1, end: { type: 'never' }, ...extra });
+  const unique = () => {
+    const seen = {};
+    for (const t of C.allTasks(S).filter((x) => !x.deleted)) {
+      const k = t.listId + '/' + t.parentId + '/' + t.position;
+      assert.equal(seen[k], undefined, 'duplicate position ' + k + ': ' + seen[k] + ' and ' + t.id);
+      seen[k] = t.id;
+    }
+  };
+  const shown = () => {
+    const inList = C.liveLists(S).flatMap((l) => { const v = C.listView(S, l); return v.open.flatMap((o) => [o.task, ...o.subs]).concat(v.done).map((t) => t.id); });
+    return new Set(inList);
+  };
+
+  it('A: a subtask restored under a deleted parent becomes top level and shows in the list', () => {
+    const p = mk('p'); const c = mk('c', { parentId: p, starred: true }); mk('o');
+    op('task.delete', { id: p }); op('task.restore', { id: c });
+    assert.equal(S.tasks[c].parentId, null); assert.equal(S.tasks[c].deleted, false);
+    assert.ok(shown().has(c)); unique();
+  });
+  it('A: creating under a deleted parent is a no-op, like the server rejection', () => {
+    const p = mk('p'); op('task.delete', { id: p });
+    op('task.create', { id: 'late', listId: 'L', parentId: p, title: 'late' });
+    assert.equal(S.tasks.late, undefined);
+  });
+  it('A: no view shows a task the list view hides (starred view vs list view with an orphan row)', () => {
+    const p = mk('p'); const c = mk('c', { parentId: p, starred: true }); op('task.delete', { id: p });
+    // the row as a stale server could leave it: live subtask under a deleted parent
+    S.tasks[c] = { ...S.tasks[c], deleted: false };
+    assert.ok(!shown().has(c));
+    assert.deepEqual(C.starredView(S).map((t) => t.id), []);
+  });
+  it('B: a deleted subtask follows its parent to another list', () => {
+    const p = mk('p'); const c = mk('c', { parentId: p });
+    op('task.delete', { id: c }); op('task.move', { id: p, listId: 'M' });
+    assert.equal(S.tasks[c].listId, 'M');
+  });
+  it('C: the spawned occurrence gets its own position, right after the original', () => {
+    const r = mk('r', { dueDate: '2026-12-13', repeat: R() }); const q = mk('q');
+    op('task.complete', { id: r, nextId: 'r2' });
+    assert.ok(S.tasks[r].position < S.tasks.r2.position && S.tasks.r2.position < S.tasks[q].position); unique();
+  });
+  it('C: 70 inserts after one anchor stay unique and in insertion order', () => {
+    const a = mk('a'); mk('b');
+    for (let i = 0; i < 70; i++) mk('n' + i, { afterId: a });
+    unique();
+    assert.deepEqual(order(), ['a', ...Array.from({ length: 70 }, (_, i) => 'n' + (69 - i)), 'b']);
+  });
+  it('D: interval clamp and the end of the calendar', () => {
+    assert.deepEqual([C.clampInterval('99999999'), C.clampInterval('0'), C.clampInterval(''), C.clampInterval('7')], [999, 1, 1, 7]);
+    assert.equal(C.nextOccurrence(R({ interval: 999 }), '9999-12-31'), null);
+    const id = mk('r', { dueDate: '2026-12-13', repeat: R({ interval: 999 }) });
+    op('task.complete', { id, nextId: 'n2' }); // must not throw, and the tap does something
+    assert.equal(S.tasks[id].completed, true);
+  });
+  it('E: field limits match the server', () => {
+    assert.deepEqual([C.LIMITS.title, C.LIMITS.details], [1000, 100000]);
+  });
+});

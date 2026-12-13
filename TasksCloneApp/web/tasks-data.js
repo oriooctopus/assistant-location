@@ -6,6 +6,8 @@
   'use strict';
   var C = root.TasksCore;
   var BATCH = 500;
+  // The server drops a request body over 10M chars; stay far under it and split bigger outboxes into several posts.
+  var BATCH_CHARS = 2000000;
 
   function idb(req) {
     return new Promise(function (res, rej) { req.onsuccess = function () { res(req.result); }; req.onerror = function () { rej(req.error); }; });
@@ -75,13 +77,33 @@
       return r.json();
     }
 
+    // The longest prefix of the outbox that fits one request.
+    function nextBatch() {
+      var sent = [], chars = 0;
+      for (var i = 0; i < outbox.length && sent.length < BATCH; i++) {
+        chars += JSON.stringify(outbox[i]).length;
+        if (chars > BATCH_CHARS) break;
+        sent.push(outbox[i]);
+      }
+      return sent;
+    }
+    // A single op that cannot fit a request would wedge every later write: reject it locally, like a server rejection.
+    async function dropOversized() {
+      var o = outbox[0];
+      rejects.push({ type: o.type, error: 'op larger than a request', op: o });
+      outbox = outbox.slice(1);
+      await persist(function () { var tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').delete(o.q); return txDone(tx); });
+      rebuild(); emit();
+    }
+
     function sync() {
       if (syncing) return syncing;
       syncing = (async function () {
         try {
           for (;;) {
             await wq;
-            var sent = outbox.slice(0, BATCH);
+            var sent = nextBatch();
+            if (!sent.length && outbox.length) { await dropOversized(); continue; }
             var j;
             try { j = await post(sent.map(function (o) { var c = Object.assign({}, o); delete c.q; return c; })); }
             catch (e) { lastError = e.message || String(e); emit(); return; }

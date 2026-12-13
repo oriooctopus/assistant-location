@@ -8,6 +8,10 @@
 })(this, function (root) {
   'use strict';
 
+  // Mirrors the server's validation (tasks-clone/store.mjs, repeat.mjs): longer text or a bigger interval is rejected there.
+  var LIMITS = { title: 1000, details: 100000, interval: 999 };
+  function clampInterval(v) { v = parseInt(v, 10); return Math.min(LIMITS.interval, Math.max(1, v || 1)); }
+
   var env = { now: function () { return Date.now(); }, uid: uuid };
   function uuid() {
     var b = new Uint8Array(16);
@@ -44,6 +48,7 @@
       out = new Date(Date.UTC(ny2, m, Math.min(a2, dim(ny2, m)))); next.anchorDay = a2;
     }
     var date = out.toISOString().slice(0, 10);
+    if (!/^\d{4}-/.test(date)) return null; // ran past year 9999: the series is over
     if (rule.end.type === 'date' && date > rule.end.date) return null;
     if (rule.end.type === 'count') {
       if (rule.end.count <= 1) return null;
@@ -62,11 +67,26 @@
   }
   function allTasks(S) { return Object.keys(S.tasks).map(function (k) { return S.tasks[k]; }); }
   function listLive(S, id) { var l = S.lists[id]; return !!l && !l.deleted; }
-  // A task shows only while it and its list are live.
-  function taskLive(S, t) { return !t.deleted && listLive(S, t.listId); }
+  // A task shows only while it, its list and (for a subtask) its parent are live.
+  function taskLive(S, t) {
+    if (t.deleted || !listLive(S, t.listId)) return false;
+    var p = t.parentId && S.tasks[t.parentId];
+    return !t.parentId || (!!p && !p.deleted);
+  }
   function children(S, id) { return allTasks(S).filter(function (t) { return t.parentId === id && !t.deleted; }).sort(byPos); }
   function siblings(S, listId, parentId, excludeId) {
     return allTasks(S).filter(function (t) { return !t.deleted && t.listId === listId && t.parentId === parentId && t.id !== excludeId; }).sort(byPos);
+  }
+  var MIN_GAP = 1e-6;
+  // Like the server: when the gap after the anchor has run out, renumber the siblings first so positions stay unique.
+  function placeAfter(S, listId, parentId, excludeId, afterId) {
+    var sibs = siblings(S, listId, parentId, excludeId);
+    var i = -1; sibs.forEach(function (s, n) { if (s.id === afterId) i = n; });
+    if (i >= 0 && sibs[i + 1] && sibs[i + 1].position - sibs[i].position < MIN_GAP) {
+      sibs.forEach(function (s, n) { patchTask(S, s.id, { position: (n + 1) * 1024 }); });
+      sibs = siblings(S, listId, parentId, excludeId);
+    }
+    return posAfter(sibs, afterId);
   }
   function posAfter(sibs, afterId) {
     if (afterId === undefined) return sibs.length ? sibs[sibs.length - 1].position + 1024 : 1024;
@@ -111,7 +131,9 @@
       });
     },
     'task.create': function (S, op) {
-      S.tasks[op.id] = newTaskRow(op, posAfter(siblings(S, op.listId, op.parentId || null), op.afterId));
+      var par = op.parentId && S.tasks[op.parentId];
+      if (par && par.deleted) return; // the server rejects a subtask under a deleted parent
+      S.tasks[op.id] = newTaskRow(op, placeAfter(S, op.listId, op.parentId || null, null, op.afterId));
     },
     'task.update': function (S, op) {
       var t = S.tasks[op.id]; if (!t) return;
@@ -125,11 +147,11 @@
       var t = S.tasks[op.id]; if (!t || t.completed) return;
       patchTask(S, op.id, { completed: true, completedAt: op.ts });
       if (op.cascade !== false) children(S, op.id).forEach(function (c) { if (!c.completed) patchTask(S, c.id, { completed: true, completedAt: op.ts }); });
-      if (t.repeat && t.dueDate) {
+      if (t.repeat && t.dueDate && !t.deleted) {
         var nx = nextOccurrence(t.repeat, t.dueDate);
         if (nx && op.nextId) {
           S.tasks[op.nextId] = Object.assign({}, newTaskRow({ id: op.nextId, listId: t.listId, parentId: t.parentId, title: t.title, details: t.details,
-            dueDate: nx.date, dueTime: t.dueTime, repeat: nx.rule, starred: t.starred, ts: op.ts }, t.position), { starredAt: t.starredAt });
+            dueDate: nx.date, dueTime: t.dueTime, repeat: nx.rule, starred: t.starred, ts: op.ts }, placeAfter(S, t.listId, t.parentId, null, t.id)), { starredAt: t.starredAt });
           patchTask(S, op.id, { spawnedId: op.nextId });
         }
       }
@@ -147,25 +169,28 @@
       var ts = t.deletedAt;
       patchTask(S, op.id, { deleted: false, deletedAt: null });
       allTasks(S).forEach(function (c) { if (c.parentId === op.id && c.deleted && c.deletedAt === ts) patchTask(S, c.id, { deleted: false, deletedAt: null }); });
+      // a subtask restored under a deleted parent becomes a top-level task, as on the server
+      var p = t.parentId && S.tasks[t.parentId];
+      if (p && p.deleted) patchTask(S, op.id, { parentId: null, position: placeAfter(S, t.listId, null, op.id, undefined) });
     },
     'task.reorder': function (S, op) {
       var t = S.tasks[op.id]; if (!t) return;
-      patchTask(S, op.id, { position: posAfter(siblings(S, t.listId, t.parentId, t.id), op.afterId) });
+      patchTask(S, op.id, { position: placeAfter(S, t.listId, t.parentId, t.id, op.afterId) });
     },
     'task.indent': function (S, op) {
       var t = S.tasks[op.id]; if (!t || t.parentId !== null || children(S, t.id).length) return;
       var prev = siblings(S, t.listId, null, t.id).filter(function (s) { return s.completed === t.completed && s.position < t.position; }).pop();
       if (!prev) return;
-      patchTask(S, t.id, { parentId: prev.id, position: posAfter(siblings(S, t.listId, prev.id), undefined) });
+      patchTask(S, t.id, { parentId: prev.id, position: placeAfter(S, t.listId, prev.id, t.id, undefined) });
     },
     'task.outdent': function (S, op) {
       var t = S.tasks[op.id]; if (!t || t.parentId === null) return;
-      patchTask(S, t.id, { parentId: null, position: posAfter(siblings(S, t.listId, null, t.id), t.parentId) });
+      patchTask(S, t.id, { parentId: null, position: placeAfter(S, t.listId, null, t.id, t.parentId) });
     },
     'task.move': function (S, op) {
       var t = S.tasks[op.id]; if (!t || op.listId === t.listId || !S.lists[op.listId]) return;
-      var pos = posAfter(siblings(S, op.listId, null), op.afterId);
-      children(S, t.id).forEach(function (c) { patchTask(S, c.id, { listId: op.listId }); });
+      var pos = placeAfter(S, op.listId, null, null, op.afterId);
+      allTasks(S).forEach(function (c) { if (c.parentId === t.id) patchTask(S, c.id, { listId: op.listId }); });
       patchTask(S, t.id, { listId: op.listId, parentId: null, position: pos });
     }
   };
@@ -199,7 +224,7 @@
   // One list column: open top-level tasks (sorted per mode) with their open subtasks,
   // and the completed tasks, newest first.
   function listView(S, list) {
-    var tasks = allTasks(S).filter(function (t) { return !t.deleted && t.listId === list.id; });
+    var tasks = allTasks(S).filter(function (t) { return t.listId === list.id && taskLive(S, t); });
     var subs = {};
     tasks.forEach(function (t) { if (t.parentId && !t.completed) (subs[t.parentId] = subs[t.parentId] || []).push(t); });
     var open = tasks.filter(function (t) { return !t.completed && !t.parentId; }).sort(SORTS[list.sort] || byPos)
@@ -241,7 +266,7 @@
     return s;
   }
 
-  return { env: env, uuid: uuid, ymd: ymd, today: today, addDays: addDays, parseDate: parseDate, nextOccurrence: nextOccurrence,
+  return { LIMITS: LIMITS, clampInterval: clampInterval, env: env, uuid: uuid, ymd: ymd, today: today, addDays: addDays, parseDate: parseDate, nextOccurrence: nextOccurrence,
     newState: newState, copyState: copyState, applyOp: applyOp, makeOp: makeOp, liveLists: liveLists, listView: listView,
     starredView: starredView, children: children, siblings: siblings, taskLive: taskLive, listLive: listLive, allTasks: allTasks,
     dateLabel: dateLabel, timeLabel: timeLabel, overdue: overdue, repeatLabel: repeatLabel, DAY: DAY, MON: MON, SORTS: Object.keys(SORTS) };

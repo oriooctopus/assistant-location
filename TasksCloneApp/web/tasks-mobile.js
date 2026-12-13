@@ -400,7 +400,7 @@
         if (st.freq === 'none') return;
         var unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[st.freq];
         content.appendChild(h('div', { class: 'm-rep-sec' }));
-        content.appendChild(stepper('Repeat every', st.interval, function (v) { st.interval = v; draw(); }, unit));
+        content.appendChild(stepper('Repeat every', st.interval, function (v) { st.interval = C.clampInterval(v); draw(); }, unit));
         if (st.freq === 'weekly') {
           content.appendChild(h('div', { class: 'm-days' }, C.DAY.map(function (d, i) {
             return h('button', { class: 'm-dayc' + (st.byDay.indexOf(i) >= 0 ? ' on' : ''), 'aria-label': d, 'data-day': i, onclick: function () {
