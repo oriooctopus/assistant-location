@@ -5510,3 +5510,19 @@ test('Search offline: the loaded rows still filter and the failed box search sho
   assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Beta']);
   await context.close();
 });
+
+test('a Start the box answers 502 does not block the Start behind it, and its row shows the box error', async () => {
+  const { context, page, calls } = await startPageWithStartRoute((route, n, body) =>
+    (body.prompt === 'first poisoned' ? OK_JSON(route, 502, { error: 'claude spawn failed: Workspace not trusted' }) : OK_START(route)));
+  await page.evaluate(() => localStorage.setItem('gl-session-pending-starts-v1', JSON.stringify([
+    { key: 'aaaaaaaa-1', queuedAt: Date.now() - 2000, body: { prompt: 'first poisoned', idempotencyKey: 'aaaaaaaa-1' }, pending: [] },
+    { key: 'bbbbbbbb-2', queuedAt: Date.now() - 1000, body: { prompt: 'second fine', idempotencyKey: 'bbbbbbbb-2' }, pending: [] },
+  ])));
+  await page.reload();
+  await page.waitForFunction(() => /Box error 502: claude spawn failed: Workspace not trusted · retrying/.test(document.getElementById('session-recent-list').textContent));
+  assert.ok(calls.some((c) => c.prompt === 'second fine'), 'the second Start must be sent even though the first got a 502');
+  const left = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-starts-v1')).map((e) => e.body.prompt));
+  assert.deepEqual(left, ['first poisoned']);
+  assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /Waiting for connection/);
+  await context.close();
+});

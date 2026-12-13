@@ -3134,6 +3134,8 @@
   }
 
   var flushingStarts = false;
+  // Starts the box answered with a transient error in this flush cycle (key -> row text): skipped for the rest of the cycle so one bad Start cannot block those behind it. Every external flushStarts() call starts a new cycle.
+  var deferredStarts = {};
 
   // Uploads a queued Start's or Reply's not-yet-uploaded screenshots (blobs
   // from IndexedDB), recording each server id in the saved entry (in the
@@ -3163,9 +3165,10 @@
     }, Promise.resolve({ ok: true }));
   }
 
-  function flushStarts() {
+  function flushStarts(sameCycle) {
     if (flushingStarts) return;
-    var entry = readQueue(PENDING_STARTS_KEY).filter(function (e) { return !e.failed; })[0]; // a failed one waits for Retry/Discard
+    if (!sameCycle) deferredStarts = {};
+    var entry = readQueue(PENDING_STARTS_KEY).filter(function (e) { return !e.failed && !deferredStarts[e.key]; })[0]; // a failed one waits for Retry/Discard
     if (!entry) return;
     flushingStarts = true;
     uploadQueuedAttachments(entry, PENDING_STARTS_KEY).then(function (up) {
@@ -3176,15 +3179,17 @@
       flushingStarts = false;
       if (!result.ok && isTransientStatus(result.status)) {
         // The box is struggling, not refusing: keep the request and try again. It answered, so the retry gets a new key (see rekeyStart).
-        startsOffline = true;
-        rekeyStart(entry);
+        startsOffline = false;
+        var reason = String((result.json && result.json.error) || 'no message').slice(0, 120);
+        deferredStarts[rekeyStart(entry)] = 'Box error ' + result.status + ': ' + reason + ' · retrying';
         showError('Box error (HTTP ' + result.status + '). Your request is saved and retries automatically.', 'start-queue');
         scheduleQueueRetry();
+        flushStarts(true);
         return;
       }
       startsOffline = false;
       clearError('start-queue');
-      if (!result.ok) { onStartRejected(entry, result); flushStarts(); return; }
+      if (!result.ok) { onStartRejected(entry, result); flushStarts(true); return; }
       dequeue(PENDING_STARTS_KEY, entry.key);
       // Load-bearing: drop the Sending row now. Without it the row (still saying
       // "Waiting for connection" from the failed attempt) stays on screen until
@@ -3196,7 +3201,7 @@
       if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { console.warn('voiceAck failed: ' + err.message); });
       if (result.json.askSkill) onAskSkill(entry, result.json.askSkill);
       else onStartSucceeded(result.json, entry.key);
-      flushStarts();
+      flushStarts(true);
       flushClarifications();
     }, function (err) {
       // Network-level failure: the entry stays saved and is retried.
@@ -3721,7 +3726,7 @@
         failed: !!e.failed,
         key: e.key,
         name: name,
-        summary: (e.failed ? "Couldn't start: " + e.failed : startsOffline ? 'Waiting for connection — will send automatically' : 'Saved on this phone — sending…') + ' · ' + e.key.slice(0, 8) + clarificationsWaiting(e.key),
+        summary: (e.failed ? "Couldn't start: " + e.failed : deferredStarts[e.key] ? deferredStarts[e.key] : startsOffline ? 'Waiting for connection — will send automatically' : 'Saved on this phone — sending…') + ' · ' + e.key.slice(0, 8) + clarificationsWaiting(e.key),
         activityAt: e.queuedAt || null,
         actions: actions,
       };
