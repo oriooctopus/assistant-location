@@ -958,6 +958,12 @@
     errorTextEl.textContent = message;
     errorEl.classList.remove('gl-hidden');
   }
+  /** A failure for the banner in plain words: "Offline" when the request never reached the box, else the fixed phrase. The raw detail goes to the console only. */
+  function showFail(message, err, source) {
+    console.error(message, err);
+    var network = err instanceof TypeError || (err && /^no answer after/.test(err.message));
+    showError(network ? 'Offline' : message, source);
+  }
   function clearError(source) {
     if (source && lastErrorSource !== source) return; // a DIFFERENT error is showing -- not ours to clear
     lastErrorSource = null;
@@ -1501,7 +1507,7 @@
       if (cached) return;
       // No cache and no answer: None stays selectable so Start and the draft
       // still work, and the banner says the skill list is missing.
-      showError("Couldn't load projects: " + err.message, 'projects');
+      showFail("Couldn't load projects", err, 'projects');
       if (!composerRestored) restoreComposer();
       markReady();
     });
@@ -1642,7 +1648,7 @@
         showError('Microphone access needed — enable it in Settings to record.');
         return;
       }
-      showError('Could not start recording: ' + err.message);
+      showFail("Couldn't record", err);
     });
   }
 
@@ -1713,7 +1719,7 @@
   function editHeldVoiceNote(l) {
     appendToPrompt(l.text);
     removeVoiceLaunch(l.localId);
-    ackVoice(l.voiceId).catch(function (err) { showError("Couldn't delete the recording: " + err.message); });
+    ackVoice(l.voiceId).catch(function (err) { showFail("Couldn't delete the recording", err); });
     promptEl.focus();
   }
 
@@ -1874,7 +1880,7 @@
       clarifyTextEl.value = [rec.prefix, clarifyTextEl.value.trim()].filter(Boolean).join(' ');
       restoreClarifyShots(rec.shots);
       showClarifyStatus('');
-      showError(msg + (rec.prefix ? ' Your clarification is back in the box.' : ''), 'clarify');
+      showError(msg, 'clarify');
     } else {
       showError(msg + (rec.prefix ? ' Clarification not sent: ' + rec.prefix : ''), 'clarify');
     }
@@ -1992,7 +1998,7 @@
       removeReplyLaunch(rec.localId);
       renderReplyThumbs();
       renderDetail(true);
-      showError(rec.error + ' Your reply is back in the box.', 'reply');
+      showError(rec.error, 'reply');
     });
   }
 
@@ -2079,9 +2085,10 @@
       // from this call (server 422 / empty audio -- see GLWebBridge.m's
       // voiceStopWithReply:).
       if (code === 'empty_transcript' || code === 'failed') {
-        var why = code === 'failed' ? res.error : "Didn't catch anything";
+        if (code === 'failed') console.error('transcription failed', res.error);
+        var why = code === 'failed' ? "Couldn't transcribe" : "Didn't catch anything";
         if (autoSend || sink) { failLaunch(why, res.id); return; }
-        showError(why + (code === 'failed' ? '' : ' — try again.'));
+        showError(why);
         if (res.id) ackVoice(res.id).catch(function () {});
         return;
       }
@@ -2121,12 +2128,12 @@
       }
     }).catch(function (err) {
       settle();
-      if (!autoSend && !sink) { showError('Transcription failed: ' + err.message); return; }
+      if (!autoSend && !sink) { showFail("Couldn't transcribe", err); return; }
       // A timeout leaves native still working on the recording; pollVoice picks it up by launchId. Any other error means native has nothing to retry.
       if (err.message === 'timeout') {
         if (sink) sink.store.update(sink.localId, { status: 'waiting' }); else updateVoiceLaunch(launchId, { status: 'waiting' });
         pollVoice();
-      } else failLaunch('Transcription failed: ' + err.message);
+      } else { console.error("Couldn't transcribe", err); failLaunch("Couldn't transcribe"); }
     });
   }
 
@@ -2185,12 +2192,12 @@
       res.failed.forEach(function (r) {
         var cl = clarifyLaunches.forVoice(r);
         if (cl) {
-          if (cl.status === 'transcribing' || cl.status === 'waiting') failClarifyLaunch(cl.localId, 'Transcription failed: ' + r.error, r.id);
+          if (cl.status === 'transcribing' || cl.status === 'waiting') failClarifyLaunch(cl.localId, "Couldn't transcribe", r.id);
           return;
         }
         var rl = replyLaunchForVoice(r);
         if (rl) {
-          if (rl.status === 'transcribing' || rl.status === 'waiting') failReplyLaunch(rl.localId, 'Transcription failed: ' + r.error, r.id);
+          if (rl.status === 'transcribing' || rl.status === 'waiting') failReplyLaunch(rl.localId, "Couldn't transcribe", r.id);
           return;
         }
         var launch = launchForVoice(r);
@@ -2200,7 +2207,7 @@
         }
         if (handledVoice[r.id] || voiceOwnedByStart(r.id)) return;
         handledVoice[r.id] = true;
-        showError('A saved voice note could not be transcribed: ' + r.error);
+        console.error('saved voice note failed to transcribe', r.error); showError("Couldn't transcribe");
         ackVoice(r.id).catch(function () {});
       });
       // A launch from an earlier page life that native never heard of: the app died before the recording was queued. Say so loudly.
@@ -2252,7 +2259,7 @@
     if (!recording) return;
     setRecordingUI(false, '');
     GLBridge.call('voiceCancel', {}).catch(function (err) {
-      showError('Could not cancel the recording: ' + err.message);
+      showFail("Couldn't cancel", err);
     });
   }
 
@@ -2510,7 +2517,7 @@
       }).catch(function (err) {
         delete inboxSelected[photo.id];
         console.error('camera roll photo:', err);
-        showError("Couldn't load that photo: " + err.message);
+        showFail("Couldn't load that photo", err);
       });
     });
     return cell;
@@ -2713,7 +2720,7 @@
   // until every pending attachment it carries is on disk (see startSession).
   var storedWrites = {};
   function idbLoud(promise) {
-    promise.catch(function (err) { showError("Couldn't keep the screenshot on this device: " + err.message); });
+    promise.catch(function (err) { showFail("Couldn't keep the screenshot", err); });
   }
 
   /** POSTs one image; resolves {ok, status, json}, rejects on a network failure. */
@@ -2858,7 +2865,7 @@
         renderAttachments();
         updateStartEnabled();
         uploadAttachment(entry);
-      }).catch(function (err) { showError("Couldn't restore a screenshot: " + err.message); });
+      }).catch(function (err) { showFail("Couldn't restore a screenshot", err); });
     });
   }
 
@@ -3004,7 +3011,7 @@
       startSessionWith(project, text, ids, true, pending, autoSkill, undefined, undefined, undefined, portuguese, notify);
     }, function (err) {
       startAwaitingWrites = false;
-      showError("Couldn't keep the screenshot on this device, so nothing was started: " + err.message);
+      showFail("Couldn't keep the screenshot", err);
     });
   }
 
@@ -3020,7 +3027,7 @@
     if (project === null || (!promptText && !attachmentIds.length && !pendingIds.length)) return;
     // A voice send cancelled while it was transcribing: its launch row is gone, so nothing starts.
     if (launchId && !readVoiceLaunches()[launchId]) {
-      if (voiceId) ackVoice(voiceId).catch(function (err) { showError("Couldn't delete the recording: " + err.message); });
+      if (voiceId) ackVoice(voiceId).catch(function (err) { showFail("Couldn't delete the recording", err); });
       return;
     }
 
@@ -3180,9 +3187,9 @@
       if (!result.ok && isTransientStatus(result.status)) {
         // The box is struggling, not refusing: keep the request and try again. It answered, so the retry gets a new key (see rekeyStart).
         startsOffline = false;
-        var reason = String((result.json && result.json.error) || 'no message').slice(0, 120);
-        deferredStarts[rekeyStart(entry)] = 'Box error ' + result.status + ': ' + reason + ' · retrying';
-        showError('Box error (HTTP ' + result.status + '). Your request is saved and retries automatically.', 'start-queue');
+        console.error('start got HTTP ' + result.status, result.json && result.json.error);
+        deferredStarts[rekeyStart(entry)] = 'Server error · retrying';
+        showError('Server error · retrying', 'start-queue');
         scheduleQueueRetry();
         flushStarts(true);
         return;
@@ -3208,7 +3215,7 @@
       flushingStarts = false;
       startsOffline = true;
       rerenderRecent();
-      showError('Box unreachable: ' + err.message + '. Your request is saved and starts automatically when the box is back.', 'start-queue');
+      showFail('Waiting for connection', err, 'start-queue');
       scheduleQueueRetry();
     });
   }
@@ -3344,6 +3351,7 @@
   function onStartRejected(entry, result) {
     var msg = (result.json && result.json.error) || ('HTTP ' + result.status);
     var queue = readQueue(PENDING_STARTS_KEY);
+    console.error('start rejected', msg);
     queue.forEach(function (q) { if (q.key === entry.key) q.failed = msg; });
     writeQueue(PENDING_STARTS_KEY, queue);
     confirmationEl.classList.add('gl-hidden');
@@ -3397,7 +3405,7 @@
   function discardFailedStart(entry) {
     (entry.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
     removeStart(entry);
-    if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { showError("Couldn't delete the recording: " + err.message); });
+    if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { showFail("Couldn't delete the recording", err); });
   }
 
   var flushingReplies = false;
@@ -3420,7 +3428,8 @@
       if (entry && item.pending) entry.pending = item.pending;
       if (!result.ok) {
         if (entry) entry.status = 'failed';
-        showError("Couldn't send the reply: " + ((result.json && result.json.error) || ('HTTP ' + result.status)), 'reply');
+        console.error('reply got HTTP ' + result.status, result.json && result.json.error);
+        showError("Couldn't send", 'reply');
         if (d) renderDetail(true);
       } else {
         // Drop the saved draft only while it is still the sent text: anything typed since is a new draft.
@@ -3561,7 +3570,8 @@
         } else {
           (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
         }
-        showError("Couldn't send the clarification: " + msg, 'clarify');
+        console.error('clarification got HTTP ' + result.status, msg);
+        showError("Couldn't send", 'clarify');
       }
       flushClarifications();
     }, function () {
@@ -3701,7 +3711,7 @@
         failed: failed,
         key: l.localId,
         name: name,
-        summary: (failed ? 'Failed: ' + l.error : l.status === 'waiting' ? 'Waiting for box — transcribes automatically' : 'Transcribing…') + ' · ' + l.localId.slice(0, 8) + clarificationsWaiting(l.localId),
+        summary: (failed ? (l.error === "Didn't catch anything" ? l.error : "Couldn't transcribe") : l.status === 'waiting' ? 'Waiting for connection' : 'Transcribing…') + clarificationsWaiting(l.localId),
         activityAt: l.at,
         actions: actions,
       };
@@ -3726,7 +3736,7 @@
         failed: !!e.failed,
         key: e.key,
         name: name,
-        summary: (e.failed ? "Couldn't start: " + e.failed : deferredStarts[e.key] ? deferredStarts[e.key] : startsOffline ? 'Waiting for connection — will send automatically' : 'Saved on this phone — sending…') + ' · ' + e.key.slice(0, 8) + clarificationsWaiting(e.key),
+        summary: (e.failed ? "Couldn't start" : deferredStarts[e.key] ? deferredStarts[e.key] : startsOffline ? 'Waiting for connection' : 'Sending…') + clarificationsWaiting(e.key),
         activityAt: e.queuedAt || null,
         actions: actions,
       };
@@ -3754,14 +3764,14 @@
       var audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: res.mime })));
       audio.addEventListener('ended', function () { URL.revokeObjectURL(audio.src); });
       return audio.play();
-    }).catch(function (err) { showError("Couldn't play the recording: " + err.message); });
+    }).catch(function (err) { showFail("Couldn't play the recording", err); });
   }
 
   function retryVoiceLaunch(launch) {
     GLBridge.call('voiceRetry', { id: launch.voiceId }).then(function () {
       updateVoiceLaunch(launch.localId, { status: 'waiting', error: null });
       pollVoice();
-    }).catch(function (err) { showError("Couldn't retry: " + err.message); });
+    }).catch(function (err) { showFail("Couldn't retry", err); });
   }
 
   function discardVoiceLaunch(launch) {
@@ -3770,7 +3780,7 @@
     if (clarifyStartKey === launch.localId) { clarifyStartKey = null; confirmationEl.classList.add('gl-hidden'); }
     if (!launch.voiceId) { removeVoiceLaunch(launch.localId); return; }
     ackVoice(launch.voiceId).then(function () { removeVoiceLaunch(launch.localId); })
-      .catch(function (err) { showError("Couldn't delete the recording: " + err.message); });
+      .catch(function (err) { showFail("Couldn't delete the recording", err); });
   }
 
   function rerenderRecent() { renderRecent(lastSessions); }
@@ -3788,9 +3798,12 @@
     recentSearchEl.value = '';
     recentSearchEl.dispatchEvent(new Event('input'));
   });
-  function recentQuery() { return recentSearchEl.value.trim().toLowerCase(); }
+  // Same folding as the box's search: accents and case ignored, every whitespace-separated word must appear.
+  function foldSearch(v) { return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function recentQuery() { return recentSearchEl.value.trim(); }
   function matchesQuery(s, q) {
-    return [s.name, s.summary, s.project, s.skill, s.prompt].some(function (v) { return typeof v === 'string' && v.toLowerCase().indexOf(q) !== -1; });
+    var hay = foldSearch([s.name, s.summary, s.project, s.skill, s.prompt].filter(function (v) { return typeof v === 'string'; }).join(' '));
+    return foldSearch(q).split(/\s+/).filter(Boolean).every(function (w) { return hay.indexOf(w) !== -1; });
   }
   recentSearchEl.addEventListener('input', function () {
     var q = recentQuery();
@@ -3818,7 +3831,7 @@
         searchPending = false;
         searchWrapEl.classList.remove('searching');
         rerenderRecent();
-        showError("Couldn't search older sessions: " + err.message, 'search');
+        showFail("Couldn't search", err, 'search');
       });
     }, 250);
   });
@@ -3937,10 +3950,11 @@
       if (!sessions.some(function (s) { return isPinned(s) && rowSessionId(s) === id; })) sessions.push(pins[id]);
     });
     if (q) {
+      sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
+      // Rows the box returned for this query are matches by definition; only the local rows are filtered here.
       searchExtra.forEach(function (x) {
         if (!sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) sessions.push(x);
       });
-      sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
       if (!sessions.length) {
         recentEmptyEl.textContent = searchPending ? 'Searching…' : 'No matches';
         recentEmptyEl.classList.remove('gl-hidden');
@@ -3989,7 +4003,7 @@
       clearError('recent');
     }).catch(function (err) {
       if (recentShown) recentSavedEl.classList.remove('gl-hidden'); // the saved copy is what is on screen
-      showError("Couldn't load recent sessions: " + err.message, 'recent');
+      showFail("Couldn't load", err, 'recent');
     });
   }
 
@@ -4400,7 +4414,7 @@
     }).catch(function (err) {
       if (detail !== d) return;
       if (Date.now() < (resumeGapUntil[d.sessionId] || 0)) return; // respawn gap, see RESUME_GAP_MS
-      showError("Couldn't load the conversation: " + err.message, 'transcript');
+      showFail("Couldn't load", err, 'transcript');
     }).then(function () { if (detail === d) schedulePoll(); });
   }
 
@@ -4418,6 +4432,14 @@
     detailScrollEl.innerHTML = '';
     var draft = '';
     try { draft = localStorage.getItem(replyDraftKey()) || ''; } catch (e) { draft = ''; }
+    // A reply still in the offline queue is shown as its sending bubble, and its text is not also put back in the box
+    // (queueReply keeps it as the draft so a refused send stays recoverable; a second Send would be a duplicate).
+    readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
+      if (item.sessionId !== detail.sessionId) return;
+      var itemDraft = item.text === SHOT_ONLY_TEXT ? '' : item.text;
+      detail.local.push({ text: item.text, draft: itemDraft, status: 'pending', key: item.key, baseline: 0, model: item.model || '', pending: item.pending || [] });
+      if (draft && draft === itemDraft) draft = '';
+    });
     replyEl.value = draft;
     renderReplyThumbs();
     reconcileReplyLaunches(detail);
@@ -4439,7 +4461,7 @@
       if (!row) throw new Error('session ' + sessionId + ' not in recent list');
       if (detail) closeDetail();
       openDetail(row);
-    }).catch(function (err) { showError("Couldn't open the session: " + err.message); });
+    }).catch(function (err) { showFail("Couldn't open the session", err); });
   };
 
   function closeDetail() {
