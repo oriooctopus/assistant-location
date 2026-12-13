@@ -271,7 +271,8 @@
   function kickCategorize() {
     if (!ctx || !state || !Core.pendingItems(state).length) return;
     Core.categorizePending(state, ctx).then(function (r) {
-      if (r.applied) { save(); refresh(false); scheduleSync(); }
+      if (r.applied || r.settled) { save(); refresh(false); }
+      if (r.applied) scheduleSync();
       if (r.failed.length) { lastFailed = true; console.warn('categorize failed', r.failed[0]); }
       else lastFailed = false;
       setStatus();
@@ -475,7 +476,7 @@
       setAdding(false);
       kickCategorize();
     }
-    input = h('input', { type: 'text', placeholder: '+ Add Item', enterkeyhint: 'enter', autocapitalize: 'sentences', autocomplete: 'off', autocorrect: 'off',
+    input = h('input', { type: 'text', placeholder: '+ Add Item', enterkeyhint: 'enter', autocapitalize: 'sentences', autocomplete: 'off', autocorrect: 'off', maxlength: Core.MAX_NAME,
       onfocus: function () { if (!ui.adding) setAdding(true); }, oninput: function () { paintBody(); },
       onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); add(input.value); } } });
     function eyeBtn() {
@@ -586,12 +587,17 @@
         // Name and note commit from a debounced `input` (and on blur/Enter), and
         // flushFields() commits any pending edit before every navigation or repaint.
         // quiet() = no repaint while the field is being typed in.
-        var name = h('input', { class: 'f-name', value: it.name, 'aria-label': 'Name', enterkeyhint: 'done' });
+        var name = h('input', { class: 'f-name', value: it.name, 'aria-label': 'Name', enterkeyhint: 'done', maxlength: Core.MAX_NAME });
         var note = h('input', { class: 'f-note', value: it.note, placeholder: 'Add note', 'aria-label': 'Note', enterkeyhint: 'done' });
         var nameC = Core.makeFieldCommit(function () { quiet(function (s) { Core.renameItem(s, id, name.value); }); }, 800);
         var noteC = Core.makeFieldCommit(function () { quiet(function (s) { Core.setNote(s, id, note.value.trim()); }); }, 800);
         name.addEventListener('input', nameC.input); note.addEventListener('input', noteC.input);
-        name.addEventListener('change', nameC.flush); note.addEventListener('change', noteC.flush);
+        name.addEventListener('change', function () {
+          nameC.flush();
+          // An emptied name is never saved; show the stored one again on this frame instead of leaving a blank field.
+          if (!name.value.trim()) name.value = Core.find(state.items, id).name;
+        });
+        note.addEventListener('change', noteC.flush);
         fieldFlushers.push(nameC.flush, noteC.flush);
         // Enter commits, closes the keyboard and repaints so History shows the edit.
         [name, note].forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') { i.blur(); flushFields(); refresh(true); } }); });
@@ -758,7 +764,8 @@
   function refresh(force) {
     if (!view) return;
     var a = document.activeElement;
-    if (!force && a && a.tagName === 'INPUT' && a.closest('.scroll')) return;
+    // A deleted target (another device removed it) must close its screen even mid-typing; only a live one waits for the field.
+    if (!force && a && a.tagName === 'INPUT' && a.closest('.scroll') && build(cur().route)) return;
     flushFields();   // commit typed text BEFORE the rebuild replaces the input
     var r = cur().route;
     if (!build(r)) { renderScreen(); return; }       // target vanished

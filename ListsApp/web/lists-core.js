@@ -36,7 +36,9 @@
   }
 
   function normName(s) { return String(s).trim().toLowerCase().replace(/\s+/g, ' '); }
-  function cleanName(s) { return String(s).trim().replace(/\s+/g, ' '); }
+  // Names are capped at MAX_NAME (the server's sync validation and categorize limit); the UI inputs carry the same maxlength.
+  var MAX_NAME = 200;
+  function cleanName(s) { return String(s).trim().replace(/\s+/g, ' ').slice(0, MAX_NAME); }
   function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function find(arr, id) {
@@ -81,6 +83,8 @@
     s.sync.pending = s.sync.pending || {};
     if (s.widgetListId === undefined) s.widgetListId = null;
     reapOrphans(s);
+    // A name longer than the cap (saved before it existed) would make the server reject the whole push: trim and re-send it.
+    s.items.forEach(function (i) { if (i.name.length > MAX_NAME) { i.name = i.name.slice(0, MAX_NAME); touch(s, 'items', i); } });
     return s;
   }
 
@@ -423,10 +427,10 @@
     return JSON.stringify(v);
   }
   // Does remote record r replace local cur? Must stay identical to the server's
-  // rule (lists/store.mjs). A list tombstone beats any edit; otherwise newer
+  // rule (lists/store.mjs). A list or item tombstone beats any edit (nothing ever un-deletes a record; a re-add is a new id); otherwise newer
   // updatedAt wins; on an exact tie deleted wins, then the greater canonical JSON.
   function remoteWins(kind, cur, r) {
-    if (kind === 'lists' && cur.deleted !== r.deleted) return r.deleted;
+    if (kind !== 'categories' && cur.deleted !== r.deleted) return r.deleted;
     if (r.updatedAt !== cur.updatedAt) return r.updatedAt > cur.updatedAt;
     if (r.deleted !== cur.deleted) return r.deleted;
     return canon(r) > canon(cur);
@@ -484,7 +488,7 @@
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ctx.token },
       body: JSON.stringify(body)
     }).then(function (r) {
-      if (!r.ok) throw new Error(path + ' ' + r.status);
+      if (!r.ok) { var err = new Error(path + ' ' + r.status); err.status = r.status; throw err; }
       return r.json();
     });
   }
@@ -504,11 +508,18 @@
       inflight[i.id] = true;
       return apiFetch(ctx, '/api/categorize', { name: i.name, categories: cats }).then(function (r) {
         return applyAI(state, i.id, key, r.categoryId) ? 'applied' : 'dropped';
-      }).then(function (v) { delete inflight[i.id]; return { ok: v }; }, function (e) { delete inflight[i.id]; return { err: e }; });
+      }).then(function (v) { delete inflight[i.id]; return { ok: v }; }, function (e) {
+        delete inflight[i.id];
+        // A 4xx means the box rejected THIS request (e.g. a name it will never accept), so retrying cannot help:
+        // settle the item in Other. 401/403/408/429 are about the token or timing, not the item: keep retrying those.
+        if (e.status >= 400 && e.status < 500 && [401, 403, 408, 429].indexOf(e.status) < 0) { delete state.sync.pending[i.id]; return { settled: true }; }
+        return { err: e };
+      });
     });
     return Promise.all(jobs).then(function (rs) {
       return {
         applied: rs.filter(function (r) { return r.ok === 'applied'; }).length,
+        settled: rs.filter(function (r) { return r.settled; }).length,
         failed: rs.filter(function (r) { return r.err; }).map(function (r) { return r.err; })
       };
     });
@@ -569,7 +580,7 @@
   }
 
   return {
-    matchItem: matchItem, OTHER_ID: OTHER_ID, DEFAULT_LIST_ID: DEFAULT_LIST_ID, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
+    matchItem: matchItem, MAX_NAME: MAX_NAME, OTHER_ID: OTHER_ID, DEFAULT_LIST_ID: DEFAULT_LIST_ID, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     setEnv: function (o) { if (o.now) env.now = o.now; if (o.uid) env.uid = o.uid; },
     normName: normName, find: find, newState: newState, normalizeLoaded: normalizeLoaded,
     liveLists: liveLists, itemLive: itemLive, reapOrphans: reapOrphans, liveCategories: liveCategories, listCategories: listCategories, categoryOf: categoryOf, itemCounts: itemCounts,
