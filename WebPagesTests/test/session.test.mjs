@@ -5526,3 +5526,89 @@ test('a Start the box answers 502 does not block the Start behind it, and its ro
   assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /Waiting for connection/);
   await context.close();
 });
+
+// --- head-of-line: more coverage for the deferred-Start cycle ---------------------
+
+const SEED_Q = 'gl-session-pending-starts-v1';
+const seedEntry = (prompt, extra = {}) => ({ key: prompt.slice(0, 8) + '-key', queuedAt: Date.now(), body: { prompt, idempotencyKey: prompt.slice(0, 8) + '-key' }, pending: [], ...extra });
+const listText = (page) => page.locator('#session-recent-list').textContent();
+/** Start page with the 15s retry timer held; seeds the queue and reloads so the load flush runs. */
+async function seededStartPage(entries, handler) {
+  const r = await startPageWithStartRoute(handler, { beforeNav: (ctx) => ctx.addInitScript(HOLD_TIMERS) });
+  await r.context.route(`${API_BASE}/sessions/submissions/*/dismiss`, (route) => OK_JSON(route, 200, {}));
+  await r.page.evaluate(([k, q]) => localStorage.setItem(k, JSON.stringify(q)), [SEED_Q, entries]);
+  await r.page.reload();
+  return r;
+}
+const promptsLeft = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]').map((e) => e.body.prompt), SEED_Q);
+const BOX_502 = (route) => OK_JSON(route, 502, { error: 'spawn failed' });
+
+test('HOL: three queued Starts, the MIDDLE gets 502: first and third are sent, the middle stays queued with its 502 row', async () => {
+  const { context, page, calls } = await seededStartPage([seedEntry('first one'), seedEntry('middle bad'), seedEntry('third one')],
+    (route, n, body) => (body.prompt === 'middle bad' ? BOX_502(route) : OK_START(route)));
+  await page.waitForFunction(() => /Box error 502: spawn failed · retrying/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(([k]) => JSON.parse(localStorage.getItem(k) || "[]").length === 1, [SEED_Q]);
+  assert.deepEqual(calls.map((c) => c.prompt).sort(), ['first one', 'middle bad', 'third one']);
+  assert.deepEqual(await promptsLeft(page), ['middle bad']);
+  await context.close();
+});
+
+test('HOL: a deferred Start recovers on the next cycle: sent, dequeued, row gone, its recording acked', async () => {
+  let boxOk = false;
+  const { context, page, calls } = await seededStartPage([seedEntry('with voice', { voiceId: 'vx' })],
+    (route) => (boxOk ? OK_START(route) : BOX_502(route)));
+  await page.waitForFunction(() => /Box error 502/.test(document.getElementById('session-recent-list').textContent));
+  assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'not acked while the box refuses');
+  boxOk = true;
+  await TRIGGERS.timer(page);
+  await page.waitForFunction((k) => localStorage.getItem(k) === null, SEED_Q);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(await listText(page), /with voice|Box error/);
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
+  assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'vx' }]);
+  await context.close();
+});
+
+test('HOL: a network failure on the first Start still stops the cycle: no request for the second, both rows say Waiting for connection', async () => {
+  const { context, page, calls } = await seededStartPage([seedEntry('first net'), seedEntry('second net')],
+    (route) => route.abort('connectionrefused'));
+  await page.waitForFunction(() => (document.getElementById('session-recent-list').textContent.match(/Waiting for connection/g) || []).length === 2);
+  await page.waitForTimeout(300);
+  assert.deepEqual(calls.map((c) => c.prompt), ['first net']);
+  await context.close();
+});
+
+test('HOL: first gets 429 (deferred), second gets a 400 (non-transient): second is a Failed row with Retry/Discard, first shows Box error 429', async () => {
+  const { context, page, calls } = await seededStartPage([seedEntry('first 429'), seedEntry('second 400')],
+    (route, n, body) => (body.prompt === 'first 429' ? OK_JSON(route, 429, { error: 'slow down' }) : OK_JSON(route, 400, { error: 'bad project' })));
+  await page.waitForFunction(() => /Box error 429: slow down/.test(document.getElementById('session-recent-list').textContent) && /bad project/.test(document.getElementById('session-recent-list').textContent));
+  assert.equal(calls.length, 2);
+  assert.equal(await page.locator('.gl-row-failed').count(), 1);
+  const failed = await page.locator('.gl-row-failed').textContent();
+  assert.match(failed, /second 400/);
+  assert.match(failed, /Retry/);
+  assert.match(failed, /Discard/);
+  assert.deepEqual(await promptsLeft(page), ['first 429', 'second 400']);
+  await context.close();
+});
+
+test('HOL: within one cycle each deferred Start is POSTed once (no hot loop), even with every Start answered 502', async () => {
+  const { context, page, calls } = await seededStartPage([seedEntry('one'), seedEntry('two'), seedEntry('three')], BOX_502);
+  await page.waitForFunction(() => (document.getElementById('session-recent-list').textContent.match(/Box error 502/g) || []).length === 3);
+  await page.waitForTimeout(700);
+  assert.deepEqual(calls.map((c) => c.prompt), ['one', 'two', 'three']);
+  assert.equal(new Set(calls.map((c) => c.idempotencyKey)).size, 3);
+  await context.close();
+});
+
+test('HOL: the deferral does not survive a reload: the queued Start is retried by the flush on load', async () => {
+  let boxOk = false;
+  const { context, page, calls } = await seededStartPage([seedEntry('survivor')], (route) => (boxOk ? OK_START(route) : BOX_502(route)));
+  await page.waitForFunction(() => /Box error 502/.test(document.getElementById('session-recent-list').textContent));
+  assert.deepEqual(await promptsLeft(page), ['survivor']);
+  boxOk = true;
+  await page.reload();
+  await page.waitForFunction((k) => localStorage.getItem(k) === null, SEED_Q);
+  assert.equal(calls.length, 2);
+  await context.close();
+});
