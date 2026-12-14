@@ -5848,6 +5848,7 @@ test('detail notify bell: tap flips on the same frame and POSTs {on}; a failed P
   await waitFor(() => posts.length === 1, 'the notify POST');
   assert.deepEqual(posts, [{ on: true }]);
   assert.equal(await bell.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'true', 'turning the bell on pins the session');
   if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/bell-on.png', clip: { x: 0, y: 0, width: 390, height: 110 } });
 
   status = 500;
@@ -5857,5 +5858,6 @@ test('detail notify bell: tap flips on the same frame and POSTs {on}; a failed P
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
   assert.equal(await bell.getAttribute('aria-pressed'), 'true', 'reverted to the previous value');
   assert.match(await page.locator('#gl-error-text').textContent(), /notifications off/);
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'true', 'the pin stays when the bell goes off');
   await context.close();
 });

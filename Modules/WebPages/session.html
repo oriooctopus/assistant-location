@@ -4102,6 +4102,7 @@
     var on = d.info.notify !== true;
     d.notifyPending = on;
     d.info = Object.assign({}, d.info, { notify: on });
+    if (on && !isPinned(d.info)) { togglePin(d.info); rerenderRecent(); } // turning the bell on also pins; turning it off leaves the pin
     renderDetailHeader();
     authedFetch('/sessions/' + encodeURIComponent(d.sessionId) + '/notify', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on })
