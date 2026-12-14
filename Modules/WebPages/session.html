@@ -1079,8 +1079,13 @@
     try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* ignore */ }
   }
 
-  promptEl.addEventListener('input', function () {
-    var echoFlagged = stripDictationEcho(); // before saveDraft: an echo must never be persisted as a draft
+  promptEl.addEventListener('input', function (e) {
+    // A paste is the user's own text, never a dictation echo: re-pasting the
+    // prompt just sent (to start a variant) used to be wiped by the echo
+    // guard for 60s after a Start. A paste also ends that echo window.
+    var pasted = e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop';
+    if (pasted) lastClearedPrompt = null;
+    var echoFlagged = pasted ? false : stripDictationEcho(); // before saveDraft: an echo must never be persisted as a draft
     saveDraft();
     updateStartEnabled();
     if (!echoFlagged) clearError(); // load-bearing: otherwise this same event wipes the echo notice
@@ -2980,6 +2985,20 @@
   };
 
   attachBtn.addEventListener('click', function () { attachInput.click(); });
+  // A screenshot pasted into the prompt becomes an attachment, same path as
+  // the picker. Text-only pastes fall through to the textarea's default.
+  promptEl.addEventListener('paste', function (e) {
+    var items = Array.prototype.slice.call((e.clipboardData && e.clipboardData.items) || []);
+    var files = items.filter(function (it) { return it.kind === 'file' && /^image\//.test(it.type); })
+      .map(function (it) { return it.getAsFile(); }).filter(Boolean);
+    if (!files.length) return;
+    e.preventDefault();
+    var room = MAX_ATTACHMENTS - attachments.length;
+    files.slice(0, Math.max(room, 0)).forEach(addAttachment);
+    if (files.length > room) showError('Up to ' + MAX_ATTACHMENTS + ' screenshots — ' + (files.length - Math.max(room, 0)) + ' skipped.');
+    updateStartEnabled();
+    saveDraft();
+  });
   ptBtn.addEventListener('click', function () { setPortuguese(!portuguese); saveDraft(); });
   notifyBtn.addEventListener('click', function () { setNotify(!notify); saveDraft(); });
 

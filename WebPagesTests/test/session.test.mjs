@@ -4924,6 +4924,45 @@ test('an identical dictation echo after Start leaves the composer empty with no 
   await context.close();
 });
 
+test('pasting the prompt just sent back into the composer keeps it (a paste is never a dictation echo)', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  await startCapture(context);
+  const page = await newSessionPage(context);
+  await page.fill('#session-prompt', 'Same words.');
+  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+  await page.click('#session-start-btn');
+  await page.waitForFunction(() => document.getElementById('session-prompt').value === '');
+  await page.evaluate(() => {
+    const el = document.getElementById('session-prompt');
+    el.value = 'Same words. And a variant.';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+  });
+  assert.equal(await page.inputValue('#session-prompt'), 'Same words. And a variant.');
+  assert.equal(await page.locator('#gl-error').isHidden(), true);
+  await context.close();
+});
+
+test('pasting a screenshot into the prompt adds it as an attachment', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  const page = await newSessionPage(context);
+  const defaultPrevented = await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' }));
+    const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+    document.getElementById('session-prompt').dispatchEvent(ev);
+    return ev.defaultPrevented;
+  });
+  assert.equal(defaultPrevented, true);
+  await page.waitForFunction(() => document.querySelectorAll('.gl-thumb').length === 1);
+  await context.close();
+});
+
 // --- busy mic: the tapped mic shows a spinning ring while its stopped clip is transcribed ---
 
 /** Asserts `sel` is busy (ring shown, icon hidden, animating, aria-busy), then that it clears once voiceStop answers. */
