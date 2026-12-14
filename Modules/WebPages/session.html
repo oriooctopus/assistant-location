@@ -4746,7 +4746,30 @@
       if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);   // iOS scrolls the page to reveal the caret; the detail column must stay put
       if (stick) scrollToBottom();
     };
-    vv.addEventListener('resize', fitViewport); vv.addEventListener('scroll', fitViewport);
+    // The keyboard arrives in steps: native stretches the web view over the tab
+    // bar strip while WebKit shrinks the visual viewport, and a reading taken
+    // between them left the composer a tab bar's height above the keys. So
+    // fit again on window resize and once everything has settled.
+    var settleTimer = null, lastDiag = '';
+    var refit = function () {
+      fitViewport();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(function () { fitViewport(); logKeyboardGeometry(); }, 400);
+    };
+    // One journal line per distinct settled geometry, so a leftover gap on the
+    // phone can be measured (journalctl --user -u assistant-location | grep kbdiag).
+    var logKeyboardGeometry = function () {
+      if (!document.body.classList.contains('detail-mode') || !apiBase()) return;
+      var c = document.getElementById('detail-composer').getBoundingClientRect();
+      var line = 'kbdiag inner=' + window.innerHeight + ' vvh=' + Math.round(vv.height) + ' vvTop=' + Math.round(vv.offsetTop) +
+        ' scrollY=' + Math.round(window.scrollY) + ' screen=' + screen.height + ' composerBottom=' + Math.round(c.bottom) +
+        ' kb=' + document.documentElement.classList.contains('kb');
+      if (line === lastDiag) return;
+      lastDiag = line;
+      fetch(apiBase() + '/debug-log?msg=' + encodeURIComponent(line)).catch(function () {});
+    };
+    vv.addEventListener('resize', refit); vv.addEventListener('scroll', refit);
+    window.addEventListener('resize', refit);
     fitViewport();
   }
 

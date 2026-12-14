@@ -2115,6 +2115,22 @@ test('keyboard up (visualViewport shrinks): the composer and reply box stay abov
   await context.close();
 });
 
+test('keyboard settling in two steps (visualViewport, then the web view stretching over the tab bar): the composer ends on the keyboard edge, no gap', async () => {
+  const { context, page } = await openDetailPage();
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 420 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  // Native then grows the web view; only window resize fires, and the visual viewport now reads 500.
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 500 });
+    window.dispatchEvent(new Event('resize'));
+  });
+  const bottom = await page.evaluate(() => document.getElementById('detail-composer').getBoundingClientRect().bottom);
+  assert.ok(Math.abs(bottom - 500) <= 1, 'composer bottom on the keyboard edge (500), got ' + bottom);
+  await context.close();
+});
+
 test('Back in the detail view returns to the list WITHOUT calling goBack; on the list (a tab root) Back is hidden', async () => {
   const { context, page } = await openDetailPage();
   assert.equal(await page.locator('#gl-back-btn').isVisible(), true);
