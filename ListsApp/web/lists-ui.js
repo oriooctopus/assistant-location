@@ -198,9 +198,9 @@
     renderScreen();
   };
   window.__listsForeground = function () { syncNow(); kickCategorize(); };
-  // Browser only (the iOS app keeps opening on home): load straight into this list.
-  // Tried after the local load and again after the first sync, in case this browser had no copy yet.
-  var defaultPending = handler ? null : 'Things To Work On';
+  // Load straight into this list (browser and iOS app alike).
+  // Tried after the local load and again after the first sync, in case this client had no copy yet.
+  var defaultPending = 'Things To Work On';
   function openDefault() {
     if (!defaultPending || stack.length > 1) { defaultPending = null; return; }
     var l = state.lists.filter(function (x) { return !x.deleted && x.name === defaultPending; })[0];

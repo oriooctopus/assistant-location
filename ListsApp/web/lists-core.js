@@ -197,6 +197,11 @@
   function resolveCategory(state, name, listId) {
     var key = normName(name), l = state.learned[key];
     if (l && inList(state, listId, l.c)) return { id: l.c, how: 'learned' };
+    // A name mentioning Esme goes straight to the list's own Esme category, without waiting on the AI.
+    if (/\besme/i.test(name)) {
+      var esme = listCategories(state, listId).filter(function (c) { return c.name.toLowerCase() === 'esme'; })[0];
+      if (esme) return { id: esme.id, how: 'esme' };
+    }
     var dict = root.ListsDict && root.ListsDict.lookup(name);
     if (dict) {
       var cat = listCategories(state, listId).filter(function (c) { return c.name.toLowerCase() === dict.toLowerCase(); })[0];
