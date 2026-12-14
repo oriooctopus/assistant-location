@@ -5464,6 +5464,7 @@ test('Search: typing filters Recent at once, an older session the box finds join
     const older = q.toLowerCase() === 'football' ? [SESS({ sessionId: 's9', name: 'Football ticket alerts', startedAt: Date.now() - 9 * 86400000 })] : [];
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: older }) });
   });
+  await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' }));
   const page = await newSessionPage(context);
   const names = () => page.locator('#session-recent-list .gl-row-label').allTextContents();
   await page.waitForSelector('#session-recent-list .gl-row');
@@ -5493,6 +5494,59 @@ test('Search: typing filters Recent at once, an older session the box finds join
   await context.close();
 });
 
+test('Search: a transcript match shows its snippet; Related spins, then lists the picked sessions, minus rows already shown', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const recent = [SESS({ sessionId: 's1', name: 'Run Qwen locally' }), SESS({ sessionId: 's2', name: 'Local LLM benchmark', summary: 'Compared 3 models' }), SESS({ sessionId: 's3', name: 'Ollama setup', summary: 'Pulled llama3' })];
+  const relatedQs = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    const sessions = q ? [SESS({ sessionId: 's9', name: 'Weekly planning', startedAt: Date.now() - 9 * 86400000, snippet: '\u2026we should try the Qwen model next\u2026' })] : recent;
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) });
+  });
+  await context.route(`${API_BASE}/sessions/search/related*`, async (route) => {
+    relatedQs.push(new URL(route.request().url()).searchParams.get('q'));
+    await gate;
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [recent[0], recent[1], recent[2], SESS({ sessionId: 's9', name: 'Weekly planning' })] }) });
+  });
+  const page = await newSessionPage(context);
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.fill('#session-recent-search', 'Qwen');
+  // The keyword answer arrives first; Related is still pending and shows a spinner on its label.
+  await page.waitForSelector('#session-recent-list .gl-recent-group-label .gl-related-spin');
+  assert.deepEqual(await page.locator('#session-recent-list .gl-recent-group-label').allTextContents(), ['Completed', 'Related']);
+  assert.equal(await page.locator('#session-recent-list .gl-recent-summary').textContent(), '\u2026we should try the Qwen model next\u2026');
+  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 2);
+  release();
+  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 4);
+  assert.equal(await page.locator('.gl-related-spin').count(), 0);
+  // Rows already shown above are not repeated under Related.
+  assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Run Qwen locally', 'Weekly planning', 'Local LLM benchmark', 'Ollama setup']);
+  assert.deepEqual(relatedQs, ['Qwen']);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/launcher-search-related.png` });
+  await page.fill('#session-recent-search', '');
+  assert.equal(await page.locator('#session-recent-list .gl-recent-group-label', { hasText: 'Related' }).count(), 0);
+  await context.close();
+});
+
+test('Search: a failed Related fetch shows the search error; nothing anywhere reads Searching, then No matches', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: new URL(route.request().url()).searchParams.get('q') ? [] : [SESS({ sessionId: 's1', name: 'Alpha' })] }) }));
+  await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' }));
+  const page = await newSessionPage(context);
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.fill('#session-recent-search', 'zzz');
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  assert.match(await page.locator('#gl-error-text').textContent(), /search|502/i);
+  assert.equal(await page.locator('#session-recent-empty').textContent(), 'No matches');
+  await context.close();
+});
+
 test('Search offline: the loaded rows still filter and the failed box search shows an error', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
@@ -5501,6 +5555,7 @@ test('Search offline: the loaded rows still filter and the failed box search sho
     if (new URL(route.request().url()).searchParams.get('q')) return route.abort('internetdisconnected');
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' }), SESS({ sessionId: 's2', name: 'Beta' })] }) });
   });
+  await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.abort('internetdisconnected'));
   const page = await newSessionPage(context);
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'beta');

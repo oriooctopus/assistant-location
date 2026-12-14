@@ -415,6 +415,11 @@
      are recognisable on both: Needs input / Working / Completed groups, a state
      glyph, the name, its one-line summary and a short age. */
   .gl-recent-group + .gl-recent-group { margin-top: 14px; }
+  .gl-related-spin {
+    display: inline-block; width: 11px; height: 11px; margin-left: 8px; vertical-align: -1px;
+    border: 2px solid rgba(127, 127, 127, 0.35); border-top-color: var(--gl-accent); border-radius: 50%;
+    animation: glmicspin 0.8s linear infinite;
+  }
   .gl-recent-group-label { padding: 0 20px 6px 20px; font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
   #session-recent-list .gl-row { align-items: flex-start; gap: 10px; }
   .gl-recent-glyph { flex: 0 0 auto; width: 14px; text-align: center; font-size: 15px; line-height: 20px; color: var(--gl-text-dim); }
@@ -3798,8 +3803,11 @@
   var recentSearchEl = document.getElementById('session-recent-search');
   var searchExtra = []; // server matches for the current query
   var searchPending = false;
+  var relatedRows = []; // sessions the box thinks relate to the query's general idea
+  var relatedPending = false;
   var searchSeq = 0;
   var searchTimer = null;
+  var relatedTimer = null;
   var searchWrapEl = document.getElementById('session-recent-search-wrap');
   var searchClearEl = document.getElementById('session-recent-search-clear');
   searchClearEl.addEventListener('click', function () {
@@ -3817,8 +3825,11 @@
     var q = recentQuery();
     var seq = ++searchSeq;
     searchExtra = [];
+    relatedRows = [];
     searchPending = !!q;
+    relatedPending = !!q;
     clearTimeout(searchTimer);
+    clearTimeout(relatedTimer);
     clearError('search');
     searchWrapEl.classList.toggle('searching', searchPending);
     searchClearEl.hidden = !recentSearchEl.value;
@@ -3842,6 +3853,22 @@
         showFail("Couldn't search", err, 'search');
       });
     }, 250);
+    relatedTimer = setTimeout(function () {
+      authedFetch('/sessions/search/related?q=' + encodeURIComponent(q)).then(function (res) {
+        if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
+        return res.json();
+      }).then(function (json) {
+        if (seq !== searchSeq) return;
+        relatedRows = json.sessions;
+        relatedPending = false;
+        rerenderRecent();
+      }, function (err) {
+        if (seq !== searchSeq) return;
+        relatedPending = false;
+        rerenderRecent();
+        showFail("Couldn't search", err, 'search');
+      });
+    }, 700);
   });
   recentSearchEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') recentSearchEl.blur(); });
 
@@ -3882,10 +3909,10 @@
     name.className = 'gl-row-label';
     name.textContent = s.name || '(untitled)'; // textContent only -- server strings are never markup
     body.appendChild(name);
-    if (s.summary) {
+    if (s.snippet || s.summary) {
       var summary = document.createElement('div');
       summary.className = 'gl-recent-summary';
-      summary.textContent = s.summary;
+      summary.textContent = s.snippet || s.summary;
       body.appendChild(summary);
     }
 
@@ -3940,6 +3967,7 @@
       return !(s.kind === 'submission' && (pending.some(function (p) { return p.key === s.key; }) || answered.indexOf(s.key) !== -1));
     }));
     var q = recentQuery();
+    var relatedShown = [];
     if (!q && !sessions.length && !Object.keys(readPins()).length) {
       recentEmptyEl.textContent = 'No sessions yet.';
       recentListEl.classList.add('gl-hidden');
@@ -3963,8 +3991,11 @@
       searchExtra.forEach(function (x) {
         if (!sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) sessions.push(x);
       });
-      if (!sessions.length) {
-        recentEmptyEl.textContent = searchPending ? 'Searching…' : 'No matches';
+      relatedShown = relatedRows.filter(function (x) {
+        return !sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); });
+      });
+      if (!sessions.length && !relatedShown.length) {
+        recentEmptyEl.textContent = searchPending || relatedPending ? 'Searching…' : 'No matches';
         recentEmptyEl.classList.remove('gl-hidden');
         return shown;
       }
@@ -3988,6 +4019,27 @@
       group.appendChild(card);
       recentListEl.appendChild(group);
     });
+    if (q && (relatedShown.length || relatedPending)) {
+      shown = shown.concat(relatedShown);
+      var rgroup = document.createElement('div');
+      rgroup.className = 'gl-recent-group';
+      var rlabel = document.createElement('div');
+      rlabel.className = 'gl-recent-group-label';
+      rlabel.textContent = 'Related';
+      if (relatedPending) {
+        var spin = document.createElement('span');
+        spin.className = 'gl-related-spin';
+        rlabel.appendChild(spin);
+      }
+      rgroup.appendChild(rlabel);
+      if (relatedShown.length) {
+        var rcard = document.createElement('div');
+        rcard.className = 'gl-card';
+        relatedShown.forEach(function (s) { rcard.appendChild(renderRecentRow(s)); });
+        rgroup.appendChild(rcard);
+      }
+      recentListEl.appendChild(rgroup);
+    }
     return shown;
   }
 
