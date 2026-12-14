@@ -454,6 +454,11 @@
   #detail-pin svg { width: 20px; height: 20px; }
   #detail-pin[aria-pressed="true"] { color: var(--gl-accent); }
   #detail-pin[aria-pressed="true"] svg { fill: currentColor; }
+  /* Per-session bell: filled accent = this session pushes every finished turn. Same box as the pin, beside it. */
+  #detail-notify { flex: 0 0 auto; width: 36px; height: 36px; margin: -10px -4px 0 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
+  #detail-notify svg { width: 18px; height: 18px; } /* the bell glyph fills more of its box than the pin; 18px matches their ink */
+  #detail-notify[aria-pressed="true"] { color: var(--gl-accent); }
+  #detail-notify[aria-pressed="true"] svg { fill: currentColor; }
   .gl-detail-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; font-size: 13px; color: var(--gl-text-dim); }
   #detail-open-claude {
     display: inline-block; margin-top: 8px; padding: 7px 14px; border-radius: 10px;
@@ -751,6 +756,9 @@
   <div class="gl-detail-head">
     <div class="gl-detail-title-row">
       <div class="gl-detail-name" id="detail-name"></div>
+      <button id="detail-notify" type="button" aria-label="Notify each reply" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </button>
       <button id="detail-pin" type="button" aria-label="Pin" aria-pressed="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z"/><path d="M8 4h8"/></svg>
       </button>
@@ -4034,6 +4042,29 @@
     renderDetailHeader();
     rerenderRecent();
   });
+  // The bell: flips on this frame, then POSTs; a transcript poll landing mid-POST keeps the
+  // tapped value (notifyPending, applied in fetchTranscript) and a failed POST flips it back.
+  var detailNotifyBtn = document.getElementById('detail-notify');
+  detailNotifyBtn.addEventListener('click', function () {
+    var d = detail;
+    var on = d.info.notify !== true;
+    d.notifyPending = on;
+    d.info = Object.assign({}, d.info, { notify: on });
+    renderDetailHeader();
+    authedFetch('/sessions/' + encodeURIComponent(d.sessionId) + '/notify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on })
+    }).then(function (res) {
+      if (!res.ok) return res.text().then(function (t) { throw new Error('HTTP ' + res.status + ' ' + t); });
+    }).then(function () {
+      if (d.notifyPending === on) delete d.notifyPending;
+    }, function (err) {
+      if (d.notifyPending !== on) return;
+      delete d.notifyPending;
+      d.info = Object.assign({}, d.info, { notify: !on });
+      if (detail === d) renderDetailHeader();
+      showFail(on ? "Couldn't turn notifications on" : "Couldn't turn notifications off", err);
+    });
+  });
   var detailScrollEl = document.getElementById('detail-scroll');
   var detailHintEl = document.getElementById('detail-hint');
   var replyEl = document.getElementById('detail-reply');
@@ -4291,6 +4322,10 @@
     var pinned = isPinned(info);
     detailPinBtn.setAttribute('aria-pressed', String(pinned));
     detailPinBtn.setAttribute('aria-label', pinned ? 'Unpin' : 'Pin');
+    var notifyOn = info.notify === true;
+    detailNotifyBtn.classList.toggle('gl-hidden', !info.sessionId);
+    detailNotifyBtn.setAttribute('aria-pressed', String(notifyOn));
+    detailNotifyBtn.setAttribute('aria-label', notifyOn ? 'Stop notifying' : 'Notify each reply');
     if (info.bridgeUrl) {
       openClaudeEl.href = info.bridgeUrl;
       openClaudeEl.classList.remove('gl-hidden');
@@ -4385,6 +4420,7 @@
     d.loaded = true;
     // A cached copy's session info is older than the Recent row openDetail started from.
     if (fresh) d.info = Object.assign({}, d.info, json.session || {});
+    if (fresh && d.notifyPending !== undefined) d.info.notify = d.notifyPending;
     // Right after a successful reply the server may still report the old
     // idle state for a beat; keep showing "working" until it says busy
     // itself or a fetch started after the send has come back.

@@ -5773,3 +5773,34 @@ test('Errors in plain words: a Start that fails offline or with a 500 shows shor
   assert.equal(await page.locator('#gl-error-text').textContent(), 'Server error · retrying');
   await context.close();
 });
+
+// --- per-session notify bell in the detail header ---------------------------------------------------------------------------
+
+test('detail notify bell: tap flips on the same frame and POSTs {on}; a failed POST reverts it and raises the error banner', async () => {
+  const { context, page } = await openDetailPage({ sess: { notify: false } });
+  const posts = [];
+  let status = 200;
+  await context.route(`${API_BASE}/sessions/sess-uuid-1/notify`, (route) => {
+    posts.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { ok: true } : { error: 'boom' }) });
+  });
+  const bell = page.locator('#detail-notify');
+  assert.equal(await bell.getAttribute('aria-pressed'), 'false');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/bell-off.png', clip: { x: 0, y: 0, width: 390, height: 110 } });
+  // Same frame: read aria-pressed synchronously after the click event, before any network round-trip resolves.
+  const sameFrame = await bell.evaluate((el) => { el.click(); return el.getAttribute('aria-pressed'); });
+  assert.equal(sameFrame, 'true');
+  await waitFor(() => posts.length === 1, 'the notify POST');
+  assert.deepEqual(posts, [{ on: true }]);
+  assert.equal(await bell.getAttribute('aria-pressed'), 'true');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/bell-on.png', clip: { x: 0, y: 0, width: 390, height: 110 } });
+
+  status = 500;
+  await bell.click(); // turns it off optimistically, the POST fails
+  await waitFor(() => posts.length === 2, 'the second notify POST');
+  assert.deepEqual(posts[1], { on: false });
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  assert.equal(await bell.getAttribute('aria-pressed'), 'true', 'reverted to the previous value');
+  assert.match(await page.locator('#gl-error-text').textContent(), /notifications off/);
+  await context.close();
+});
