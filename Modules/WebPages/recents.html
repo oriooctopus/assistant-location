@@ -242,7 +242,8 @@
     if (recording.textOmitted) return '(text not saved offline)';
     var transcript = recording.transcript;
     if (transcript == null || typeof transcript !== 'string') return 'Transcribing…';
-    var edited = showCleaned ? editedTextFor(recording) : null;
+    // A hand correction is his own text, so it wins in Raw mode too.
+    var edited = editedTextFor(recording);
     if (edited !== null) return edited;
     if (transcript.length === 0) return '(no words recognized)';
     if (!showCleaned) return transcript;
@@ -261,13 +262,13 @@
     return value;
   }
 
-  // What the textarea starts with: the shown body, but '' for an empty
-  // transcript rather than the "(no words recognized)" placeholder.
+  // What the textarea starts with: the shown body (Clean or Raw), but '' for
+  // an empty transcript rather than the "(no words recognized)" placeholder.
   function editableTextFor(recording) {
     var edited = editedTextFor(recording);
     if (edited !== null) return edited;
     var clean = recording.transcriptClean;
-    return (typeof clean === 'string') ? clean : recording.transcript;
+    return (showCleaned && typeof clean === 'string') ? clean : recording.transcript;
   }
 
   function timestampTextFor(recording) {
@@ -372,7 +373,7 @@
       timestampEl.textContent = timestampTextFor(recording);
       timestampRow.appendChild(timestampEl);
 
-      if (!locked && showCleaned && editedTextFor(recording) !== null) {
+      if (!locked && editedTextFor(recording) !== null) {
         var editedMark = document.createElement('span');
         editedMark.className = 'gl-edited-mark';
         editedMark.textContent = 'edited';
@@ -404,7 +405,7 @@
       lockBtn.setAttribute('aria-label', isPrivate(recording) ? 'Make not private' : 'Mark private');
       timestampRow.appendChild(lockBtn);
 
-      var editable = !locked && showCleaned && typeof recording.transcript === 'string' && !recording.textOmitted;
+      var editable = !locked && typeof recording.transcript === 'string' && !recording.textOmitted;
       if (editable) transcriptEl.classList.add('gl-editable');
       if (editable && editingFilename === recording.filename) {
         var box = document.createElement('div');
