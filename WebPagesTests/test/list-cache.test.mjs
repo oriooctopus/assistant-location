@@ -201,7 +201,8 @@ for (const [name, spec] of Object.entries(PAGES)) {
     await aborted;
     await page.waitForTimeout(300); // let the page's own .catch() run
     // Failed fetch with NO cache of its own: the page's own error state, no list, no saved mark.
-    assert.match(await page.evaluate(() => document.body.innerText), /Couldn't load/i, 'with no cache of its own the page must show its error state');
+    // session.html words an unreachable box as "Offline" (plain-word errors, 54675ee); the other pages say "Couldn't load".
+    assert.match(await page.evaluate(() => document.body.innerText), /Couldn't load|Offline/i, 'with no cache of its own the page must show its error state');
     assert.deepEqual(await spec.painted(page), [], 'another page\'s cache was painted');
     assert.equal(await spec.saved(page), false, 'Saved copy mark shown with no cache of its own');
     assert.ok(!(await page.evaluate(() => document.body.innerText)).includes('FOREIGN'), 'foreign cache text leaked into the page');

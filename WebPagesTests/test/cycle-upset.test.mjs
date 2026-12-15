@@ -49,7 +49,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   // suggest: handler body for POST /upset/suggest on the box, or null for no box. native: stub the iOS bridge and record notify calls.
   // stills: turn the plain "Still feeling this?" asks back on (they are off in prod); the guard test passes false.
-  async function open({ priv, suggest = null, native = false, uid, stills = true } = {}) {
+  async function open({ priv, suggest = null, native = false, uid, stills = true, now = null } = {}) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await context.addInitScript(({ sd, box, native, stills }) => {
       if (stills) window.CYCLE_UP_STILL_ASKS = true;
@@ -80,6 +80,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       suggestCalls.push(route.request().postDataJSON());
       return suggest(route, suggestCalls.length);
     });
+    if (now) await context.clock.setFixedTime(now);
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_ + '?seed', { waitUntil: 'domcontentloaded' });
@@ -454,16 +455,19 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   // The label's logged time as Home prints it: the clock alone for today, else "Wed 11:55pm".
   const NY = { timeZone: 'America/New_York' };
-  const stamp = (iso) => {
+  const stamp = (iso, now) => {
     const d = new Date(iso), clock = d.toLocaleTimeString('en-US', { ...NY, hour: 'numeric', minute: '2-digit' }).toLowerCase().replace(' ', '');
-    return d.toLocaleDateString('en-US', NY) === new Date().toLocaleDateString('en-US', NY) ? clock : d.toLocaleDateString('en-US', { ...NY, weekday: 'short' }) + ' ' + clock;
+    return d.toLocaleDateString('en-US', NY) === new Date(now).toLocaleDateString('en-US', NY) ? clock : d.toLocaleDateString('en-US', { ...NY, weekday: 'short' }) + ' ' + clock;
   };
   test('Home row names when the upset was logged: the clock for today, weekday and clock for an earlier day', async () => {
     // One due upset per page: two or more collapse into the bulk row (next test).
+    // The clock is pinned to midday so "1.5h ago" is the same calendar day whenever the suite runs.
+    const now = Date.UTC(2026, 5, 15, 16, 0);
+    const at = (h) => new Date(now - h * HOUR).toISOString();
     for (const [h, re] of [[30, /^Upset \u00b7 (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d\d(am|pm)Still/], [1.5, /^Upset \u00b7 \d{1,2}:\d\d(am|pm)Still/]]) {
-      const { context, page } = await open({ priv: (p) => { p.upsets = [quickUp('up-l', { created_at: ago(h), dump: 'x' })]; } });
+      const { context, page } = await open({ now, priv: (p) => { p.upsets = [quickUp('up-l', { created_at: at(h), dump: 'x' })]; } });
       const rows = await page.$$eval('.upck', (els) => els.map((e) => e.textContent));
-      assert.deepEqual(rows, ['Upset \u00b7 ' + stamp(ago(h)) + 'Still feeling this?']);
+      assert.deepEqual(rows, ['Upset \u00b7 ' + stamp(at(h), now) + 'Still feeling this?']);
       assert.match(rows[0], re);
       await context.close();
     }
