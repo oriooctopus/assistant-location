@@ -31,17 +31,29 @@ static NSString *const kErrorDomain = @"GLVoiceRecordings";
                            launchId:(NSString *)launchId
                           recovered:(BOOL)recovered
                               error:(NSError **)error {
+    return [self enqueueRecordingAtURL:url outbox:outbox lang:lang launchId:launchId launchHeader:nil recovered:recovered error:error];
+}
+
++ (NSString *)enqueueRecordingAtURL:(NSURL *)url
+                             outbox:(GLDurableOutbox *)outbox
+                               lang:(NSString *)lang
+                           launchId:(NSString *)launchId
+                       launchHeader:(NSString *)launchHeader
+                          recovered:(BOOL)recovered
+                              error:(NSError **)error {
     NSData *audio = [NSData dataWithContentsOfURL:url options:0 error:error];
     if (!audio) return nil;
     if (audio.length == 0) {
         if (error) *error = [NSError errorWithDomain:kErrorDomain code:1 userInfo:@{NSLocalizedDescriptionKey: @"the recording file is empty"}];
         return nil;
     }
+    NSMutableDictionary *headers = [@{@"Content-Type": @"audio/m4a"} mutableCopy];
+    if (launchHeader.length > 0) headers[@"X-Session-Launch"] = launchHeader;
     NSString *itemID = [outbox enqueueKind:@"session-voice"
                                       // Baked into the queued item's path so audio recorded offline still gets the
                                       // code-switching transcriber on replay.
                                       path:[self transcribePathForLang:lang]
-                                   headers:@{@"Content-Type": @"audio/m4a"}
+                                   headers:headers
                                       body:audio
                                       meta:@{@"launchId": launchId ?: @"", @"recovered": @(recovered)}
                                 keepResult:YES

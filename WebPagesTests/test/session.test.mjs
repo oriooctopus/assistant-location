@@ -1562,7 +1562,7 @@ test('the mic button visibly loses its recording state (class + aria-pressed) on
 
 // --- voice stop: tap = auto-send, long-press + drag onto Insert = insert ----
 
-async function slidePage(startBodies, { holdProjects = false } = {}) {
+async function slidePage(startBodies, { holdProjects = false, uploadCalls = null, uploadOpts = {}, beforeRecord = null } = {}) {
   const context = await browser.newContext({ hasTouch: true });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   if (holdProjects) {
@@ -1572,6 +1572,7 @@ async function slidePage(startBodies, { holdProjects = false } = {}) {
     await routeProjects(context);
   }
   await routeRecent(context);
+  if (uploadCalls) await routeUpload(context, uploadCalls, uploadOpts);
   await context.route(`${API_BASE}/sessions/start`, (route) => {
     startBodies.push(JSON.parse(route.request().postData()));
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 's1', name: 'new-session', project: 'project-01' }) });
@@ -1585,6 +1586,7 @@ async function slidePage(startBodies, { holdProjects = false } = {}) {
     page = await newSessionPage(context);
   }
   await page.fill('#session-prompt', 'typed words');
+  if (beforeRecord) await beforeRecord(page);
   await page.click('#session-record-btn');
   await page.waitForSelector('#session-record-btn.recording');
   return { context, page };
@@ -2595,6 +2597,80 @@ test('OFFLINE voice: a "queued" stop reply leaves the prompt alone, shows no err
 const LAUNCHES = 'gl-session-voice-launches-v1';
 const callsTo = (page, method) => page.evaluate((m) => window.__glCallLog.filter((c) => c.method === m).map((c) => c.params), method);
 
+// --- the box starts the session itself: voiceStop carries the launch settings -------------------------------
+
+const UUID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const addHandoff = (page, img, uploadId) => page.evaluate(([b64, id]) => window.addAttachmentFiles([{ type: 'image/png', data: b64, uploadId: id }]), [img.buffer.toString('base64'), uploadId]);
+
+test('LAUNCH-NATIVE: voiceStop gets the launch settings, with a server id for an uploaded screenshot and the native uuid for one still uploading', async () => {
+  const uploadCalls = [];
+  const { context, page } = await slidePage([], {
+    uploadCalls,
+    beforeRecord: async (p) => {
+      await p.selectOption('#session-model-select', 'opus');
+      await p.setInputFiles('#session-attach-input', [fakeImage('done.png')]);
+      await p.waitForSelector('.gl-thumb.done', { timeout: 5000 });
+      // The next upload never answers: it stays uploading, so only its native uuid can name it.
+      await p.context().unroute(`${API_BASE}/sessions/upload`);
+      await p.context().route(`${API_BASE}/sessions/upload`, () => {});
+      await addHandoff(p, fakeImage('shared.png'), UUID_A);
+    },
+  });
+  await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
+  await page.click('#session-record-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  const { launchId, launch } = (await callsTo(page, 'voiceStop'))[0];
+  assert.equal(launch.launchId, launchId);
+  assert.equal(typeof launch.project, 'string');
+  assert.equal(launch.prefix, 'typed words');
+  assert.equal(launch.model, 'opus');
+  assert.equal(launch.portuguese, false);
+  assert.equal(launch.notify, false);
+  assert.equal(typeof launch.autoSkill, 'boolean');
+  assert.equal(launch.attachments.length, 2);
+  assert.equal(launch.attachments[0], idForBuffer(uploadCalls[0].buffer), 'the uploaded screenshot goes as its server id');
+  assert.equal(launch.attachments[1], UUID_A, 'the one still uploading goes as the uuid native queued it under');
+  await context.close();
+});
+
+test('LAUNCH-NATIVE: an attachment with neither a server id nor a native uuid leaves the launch off voiceStop (the page starts the session)', async () => {
+  const { context, page } = await slidePage([], {
+    uploadCalls: [],
+    uploadOpts: { delayMs: 60000 },
+    beforeRecord: async (p) => {
+      await p.setInputFiles('#session-attach-input', [fakeImage('slow.png')]);
+      await p.waitForSelector('.gl-thumb');
+    },
+  });
+  await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
+  await page.click('#session-record-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  const params = (await callsTo(page, 'voiceStop'))[0];
+  assert.ok(params.launchId);
+  assert.equal('launch' in params, false);
+  await context.close();
+});
+
+test('LAUNCH-NATIVE: the page uploads a handoff screenshot with the same X-Upload-Id native queued it under', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  const seen = [];
+  await context.route(`${API_BASE}/sessions/upload`, (route) => {
+    seen.push(route.request().headers()['x-upload-id'] || null);
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'srv.png' }) });
+  });
+  const page = await newSessionPage(context);
+  await addHandoff(page, fakeImage('h.png'), UUID_A);
+  await page.waitForSelector('.gl-thumb.done', { timeout: 5000 });
+  assert.deepEqual(seen, [UUID_A]);
+  await page.setInputFiles('#session-attach-input', [fakeImage('picked.png')]);
+  await waitFor(() => seen.length === 2, 'second upload');
+  assert.equal(seen[1], null, 'a picked file has no native uuid');
+  await context.close();
+});
+
 test('LAUNCH: pressing voice send puts a Transcribing row in Recent before any network answer, with the typed text and a local id, persisted on disk', async () => {
   const bodies = [];
   const { context, page } = await slidePage(bodies);
@@ -2608,7 +2684,10 @@ test('LAUNCH: pressing voice send puts a Transcribing row in Recent before any n
   const [launch] = Object.values(launches);
   assert.equal(Object.keys(launches).length, 1);
   assert.equal(launch.snap.prefix, 'typed words');
-  assert.deepEqual((await callsTo(page, 'voiceStop'))[0], { launchId: launch.localId }, 'native is told which row owns the recording');
+  const stopParams = (await callsTo(page, 'voiceStop'))[0];
+  assert.equal(stopParams.launchId, launch.localId, 'native is told which row owns the recording');
+  assert.equal(stopParams.launch.launchId, launch.localId);
+  assert.equal(stopParams.launch.prefix, 'typed words');
   assert.equal(bodies.length, 0);
   await context.close();
 });

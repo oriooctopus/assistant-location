@@ -1,5 +1,6 @@
 #import "GLDurableOutboxShared.h"
 
+#import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 
 #import "BakedConfig.h"
@@ -34,8 +35,41 @@
             }];
         }];
         [outbox startDraining];
+        // Leaving the app with a clip or screenshot still queued: iOS gives ~30 s if we ask for it.
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:0];
+        }];
     });
     return outbox;
+}
+
++ (void)flushPendingUnderBackgroundTaskMinInterval:(NSTimeInterval)minInterval {
+    // Main queue only: serializes the throttle state and UIApplication use.
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self flushPendingUnderBackgroundTaskMinInterval:minInterval]; });
+        return;
+    }
+    static CFAbsoluteTime lastStart = 0;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (minInterval > 0 && now - lastStart < minInterval) return;
+    GLDurableOutbox *outbox = [self shared];
+    BOOL pending = NO;
+    for (NSDictionary *item in [outbox items]) {
+        if ([item[@"state"] isEqualToString:GLDurableOutboxStatePending]) { pending = YES; break; }
+    }
+    if (!pending) return;
+    lastStart = now;
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^end)(void) = ^{
+        if (task == UIBackgroundTaskInvalid) return;
+        [[UIApplication sharedApplication] endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+    };
+    task = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"GLDurableOutboxFlush" expirationHandler:end];
+    [outbox flushWithCompletion:end]; // completion runs on main
 }
 
 @end

@@ -32,6 +32,16 @@ NS_ASSUME_NONNULL_BEGIN
                                    recovered:(BOOL)recovered
                                        error:(NSError **)error;
 
+/// As above, plus `launchHeader` (base64 of the launch JSON) sent as X-Session-Launch so the box can start the session
+/// itself when the clip arrives, even with the app backgrounded. nil/empty sends no header.
++ (nullable NSString *)enqueueRecordingAtURL:(NSURL *)url
+                                      outbox:(GLDurableOutbox *)outbox
+                                        lang:(nullable NSString *)lang
+                                    launchId:(nullable NSString *)launchId
+                                launchHeader:(nullable NSString *)launchHeader
+                                   recovered:(BOOL)recovered
+                                       error:(NSError **)error;
+
 /// Queues a finished Journal voice entry at `url` as a `journal-voice` outbox item (POST /drop under `filename`,
 /// transient 5xx retried) and deletes the file once the outbox holds it on disk, so the recorder is free for the next
 /// entry while this one waits for the box. Returns the item id; nil with `error` when the file is empty or unreadable

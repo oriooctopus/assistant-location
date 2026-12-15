@@ -67,6 +67,27 @@
     XCTAssertEqualObjects([self.outbox itemWithID:itemID][@"path"], @"/sessions/transcribe?lang=pt");
 }
 
+- (void)testLaunchHeaderIsPersistedInTheQueuedItemAndSurvivesAReload {
+    NSURL *url = [self clip:@"audio-bytes"];
+    NSString *itemID = [GLVoiceRecordings enqueueRecordingAtURL:url outbox:self.outbox lang:nil launchId:@"L3" launchHeader:@"eyJhIjoxfQ==" recovered:NO error:NULL];
+    XCTAssertNotNil(itemID);
+    XCTAssertEqualObjects([self.outbox itemWithID:itemID][@"headers"][@"X-Session-Launch"], @"eyJhIjoxfQ==");
+    XCTAssertEqualObjects([self.outbox itemWithID:itemID][@"headers"][@"Content-Type"], @"audio/m4a");
+    // A second outbox over the same directory reads the manifest from disk: the header is persisted, not in memory.
+    GLDurableOutbox *reloaded = [[GLDurableOutbox alloc] initWithDirectory:[self.root URLByAppendingPathComponent:@"outbox" isDirectory:YES]
+                                                                urlBuilder:^NSURL *(NSString *path) { return [NSURL URLWithString:[@"http://box.invalid" stringByAppendingString:path]]; }
+                                                                     token:@"tok"
+                                                      sessionConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
+    reloaded.retryInterval = 3600;
+    XCTAssertEqualObjects([reloaded itemWithID:itemID][@"headers"][@"X-Session-Launch"], @"eyJhIjoxfQ==");
+}
+
+- (void)testNoLaunchHeaderWhenNoneGiven {
+    NSURL *url = [self clip:@"audio-bytes"];
+    NSString *itemID = [GLVoiceRecordings enqueueRecordingAtURL:url outbox:self.outbox lang:nil launchId:@"L4" recovered:NO error:NULL];
+    XCTAssertNil([self.outbox itemWithID:itemID][@"headers"][@"X-Session-Launch"]);
+}
+
 - (void)testEmptyFileIsRefusedAndLeftAlone {
     NSURL *url = [self clip:@""];
     NSError *error = nil;

@@ -748,10 +748,18 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     // kept in meta so the page can match the item after a reload.
     NSError *enqueueError = nil;
     GLDurableOutbox *outbox = [GLDurableOutbox shared];
+    // `launch` (optional, from newer pages): the launch settings as a JSON object. Sent base64 as X-Session-Launch
+    // so the box starts the session when the clip arrives, even if the app is backgrounded right after.
+    NSString *launchHeader = nil;
+    if ([params[@"launch"] isKindOfClass:[NSDictionary class]] && [NSJSONSerialization isValidJSONObject:params[@"launch"]]) {
+        NSData *launchJSON = [NSJSONSerialization dataWithJSONObject:params[@"launch"] options:0 error:NULL];
+        launchHeader = [launchJSON base64EncodedStringWithOptions:0];
+    }
     NSString *itemID = [GLVoiceRecordings enqueueRecordingAtURL:url
                                                          outbox:outbox
                                                            lang:params[@"lang"]
                                                        launchId:[params[@"launchId"] isKindOfClass:[NSString class]] ? params[@"launchId"] : @""
+                                                   launchHeader:launchHeader
                                                       recovered:NO
                                                           error:&enqueueError];
     if (!itemID) {

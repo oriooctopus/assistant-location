@@ -1195,6 +1195,7 @@ const double MPH_to_METERSPERSECOND = 0.447;
 #pragma mark - CLLocationManager Delegate Methods
 
 - (void)locationManager:(CLLocationManager *)manager didVisit:(CLVisit *)visit {
+    [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:60];
 
     if(self.visitTrackingEnabled) {
         [[NSNotificationCenter defaultCenter] postNotificationName:GLNewDataNotification object:self];
@@ -1233,6 +1234,9 @@ const double MPH_to_METERSPERSECOND = 0.447;
 }
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray *)locations {
+
+    // A queued voice clip / screenshot waiting on the box: a background location wake is a chance to send it (max 1/min).
+    [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:60];
 
     // DIAG: prove whether CoreLocation is actually delivering coordinates.
     CLLocation *diagLoc = locations.lastObject;

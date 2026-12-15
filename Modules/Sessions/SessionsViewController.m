@@ -3,6 +3,7 @@
 #import <Security/Security.h>
 #import <WebKit/WebKit.h>
 
+#import "GLDurableOutboxShared.h"
 #import "GLLog.h"
 
 static NSString *const kSessionsStartVoiceNotification = @"GLSessionsStartVoice";
@@ -115,6 +116,35 @@ static NSMutableDictionary *HandoffQuery(NSString *account) {
     } mutableCopy];
 }
 
+// Queues the photo as a POST /sessions/upload outbox item BEFORE the page gets it and the keychain copy is deleted,
+// so it reaches the box (ahead of a voice clip queued later, oldest first) even if the app is left right away.
+// The upload id is the handoff uuid lowercased: a cold-launch replay of this call finds its own item instead of
+// queuing the photo twice, and the box dedups the page's own upload of it on the same id. nil (logged) when the
+// outbox could not take it; the page then uploads it as before.
+static NSString *HandoffEnqueueUpload(NSString *handoffID, NSData *jpeg) {
+    NSString *uploadId = handoffID.lowercaseString;
+    GLDurableOutbox *outbox = [GLDurableOutbox shared];
+    for (NSDictionary *item in [outbox items]) {
+        if ([item[@"headers"][@"X-Upload-Id"] isEqualToString:uploadId]) return uploadId;
+    }
+    NSError *error = nil;
+    NSString *itemID = [outbox enqueueKind:@"session-upload"
+                                      path:@"/sessions/upload"
+                                   headers:@{@"Content-Type": @"image/jpeg", @"X-Upload-Id": uploadId}
+                                      body:jpeg
+                                      meta:nil
+                                keepResult:NO
+                          acceptedStatuses:nil
+                            retryTransient:YES
+                                     error:&error];
+    if (!itemID) {
+        GLLog(@"Sessions handoff: outbox enqueue failed for %@: %@ -- the page uploads it instead", handoffID, error);
+        return nil;
+    }
+    [outbox flushWithCompletion:nil];
+    return uploadId;
+}
+
 // Photos the share extension left in the shared keychain (no upload there;
 // the page uploads, or queues the Start until it can). The keychain read
 // happens inside the queued call so a cold-launch replay re-reads; the items
@@ -137,7 +167,10 @@ static NSMutableDictionary *HandoffQuery(NSString *account) {
                 continue;
             }
             NSData *data = CFBridgingRelease(result);
-            [files addObject:@{@"type": @"image/jpeg", @"data": [data base64EncodedStringWithOptions:0]}];
+            NSMutableDictionary *file = [@{@"type": @"image/jpeg", @"data": [data base64EncodedStringWithOptions:0]} mutableCopy];
+            NSString *uploadId = HandoffEnqueueUpload(itemID, data);
+            if (uploadId) file[@"uploadId"] = uploadId;
+            [files addObject:file];
             [readIDs addObject:itemID];
         }
         if (files.count == 0) {

@@ -2088,6 +2088,7 @@
     }
     // Native honours lang on builds that know it and silently uses the plain path on older ones.
     var stopParams = { launchId: launchId };
+    if (autoSend && autoSend.launch) stopParams.launch = Object.assign({ launchId: launchId }, autoSend.launch);
     if (target === 'launcher' && (autoSend ? autoSend.portuguese : portuguese)) stopParams.lang = 'pt';
     GLBridge.call('voiceStop', stopParams, { timeoutMs: VOICE_STOP_TIMEOUT_MS }).then(function (res) {
       settle();
@@ -2334,9 +2335,28 @@
     });
   }
 
+  // The launch settings native sends with the clip (X-Session-Launch) so the box starts the session itself when the
+  // clip arrives, even with the app backgrounded. launchId is added where voiceStop is
+  // called. Each attachment goes as its server id, or the uuid native queued it under; one with
+  // neither can't be named to the box, so there is no launch and the page's own /sessions/start path starts it.
+  function buildVoiceLaunch() {
+    var ids = [];
+    for (var i = 0; i < attachments.length; i++) {
+      var a = attachments[i];
+      var ref = a.id || a.uploadId;
+      if (!ref) return null;
+      ids.push(ref);
+    }
+    var launch = { project: selectedProject, prefix: promptEl.value.trim(), attachments: ids, autoSkill: boxShouldPickSkill(), model: modelSelectEl.value, portuguese: portuguese, notify: notify };
+    if (effortSelectEl.value) launch.effort = effortSelectEl.value;
+    return launch;
+  }
+
   // Snapshot the composer, empty it for the next session, then stop+send.
   function stopAndSend() {
+    var launch = buildVoiceLaunch();
     var snapshot = { project: selectedProject, prefix: promptEl.value.trim(), attachmentIds: attachIdsForStart(), pendingIds: pendingLocalIds(), autoSkill: boxShouldPickSkill(), portuguese: portuguese, notify: notify };
+    if (launch) snapshot.launch = launch;
     // Durable FIRST, like a typed Start: the send is a Recent row before anything is cleared or uploaded.
     var launchId = randomIdempotencyKey();
     if (!addVoiceLaunch({ localId: launchId, voiceId: null, snap: snapshot, status: 'transcribing', error: null, at: Date.now() })) {
@@ -2742,10 +2762,13 @@
   }
 
   /** POSTs one image; resolves {ok, status, json}, rejects on a network failure. */
-  function uploadFile(file) {
+  function uploadFile(file, uploadId) {
+    var headers = { 'Content-Type': file.type || 'application/octet-stream' };
+    // Native already queued this photo under this id (handoff): the box files one upload per id, so both paths are safe.
+    if (uploadId) headers['X-Upload-Id'] = uploadId;
     return authedFetch('/sessions/upload', {
       method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      headers: headers,
       body: file,
       timeoutMs: UPLOAD_TIMEOUT_MS,
     }).then(function (res) {
@@ -2765,7 +2788,7 @@
     entry.status = 'uploading';
     renderAttachments();
     updateStartEnabled();
-    var upload = uploadFile(entry.file);
+    var upload = uploadFile(entry.file, entry.uploadId);
     inflightUploads[entry.localId] = upload;
     upload.then(function (result) {
       // A late-finishing upload for an attachment removed while in flight
@@ -2813,8 +2836,9 @@
     attachments.forEach(function (a) { if (a.status === 'pending' && a.file) uploadAttachment(a); });
   }
 
-  function addAttachment(file) {
+  function addAttachment(file, uploadId) {
     var entry = {
+      uploadId: uploadId || null,
       localId: 'local-' + randomIdempotencyKey(),
       id: null,
       status: 'uploading',
@@ -2838,7 +2862,7 @@
   var sharedFileCount = 0;
   /**
    * Native entry point (SessionsViewController, from the share extension's
-   * keychain handoff): files = [{type: 'image/jpeg', data: '<base64>'}].
+   * keychain handoff): files = [{type: 'image/jpeg', data: '<base64>', uploadId?: '<lowercase uuid native queued it under>'}].
    * Each goes through addAttachment, so it uploads now or waits as pending.
    */
   window.addAttachmentFiles = function (files) {
@@ -2859,7 +2883,7 @@
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       sharedFileCount++;
       var ext = f.type === 'image/png' ? 'png' : 'jpg';
-      addAttachment(new File([bytes], 'shared-' + sharedFileCount + '.' + ext, { type: f.type })).sharedData = f.data;
+      addAttachment(new File([bytes], 'shared-' + sharedFileCount + '.' + ext, { type: f.type }), f.uploadId).sharedData = f.data;
     });
     if (files.length > toAdd.length) {
       showError('Up to ' + MAX_ATTACHMENTS + ' screenshots — ' + (files.length - toAdd.length) + ' skipped.');
