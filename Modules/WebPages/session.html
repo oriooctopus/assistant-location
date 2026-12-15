@@ -3172,7 +3172,8 @@
     });
   }
 
-  var flushingStarts = false;
+  // Starts whose POST is in flight (key -> true). Every queued Start is sent at once: the box takes ~30s to answer one (skill pick), and the app is often foregrounded only for the seconds a voice note takes, so a one-at-a-time queue got one Start out per app open (incident 2026-12-15: six Starts sat "Sending…" for half an hour).
+  var sendingStarts = {};
   // Starts the box answered with a transient error in this flush cycle (key -> row text): skipped for the rest of the cycle so one bad Start cannot block those behind it. Every external flushStarts() call starts a new cycle.
   var deferredStarts = {};
 
@@ -3205,30 +3206,34 @@
   }
 
   function flushStarts(sameCycle) {
-    if (flushingStarts) return;
     if (!sameCycle) deferredStarts = {};
-    var entry = readQueue(PENDING_STARTS_KEY).filter(function (e) { return !e.failed && !deferredStarts[e.key]; })[0]; // a failed one waits for Retry/Discard
-    if (!entry) return;
-    flushingStarts = true;
+    readQueue(PENDING_STARTS_KEY)
+      .filter(function (e) { return !e.failed && !deferredStarts[e.key] && !sendingStarts[e.key]; }) // a failed one waits for Retry/Discard
+      .forEach(sendStart);
+  }
+
+  function sendStart(entry) {
+    var sentKey = entry.key;
+    sendingStarts[sentKey] = true;
     uploadQueuedAttachments(entry, PENDING_STARTS_KEY).then(function (up) {
       if (!up.ok) return up;
       entry.body.attachments = (entry.body.attachments || []).concat((entry.pending || []).map(function (p) { return p.id; }));
       return postJson('/sessions/start', entry.body, SPAWN_TIMEOUT_MS);
     }).then(function (result) {
-      flushingStarts = false;
+      delete sendingStarts[sentKey];
       if (!result.ok && isTransientStatus(result.status)) {
         // The box is struggling, not refusing: keep the request and try again. It answered, so the retry gets a new key (see rekeyStart).
         startsOffline = false;
         console.error('start got HTTP ' + result.status, result.json && result.json.error);
         deferredStarts[rekeyStart(entry)] = 'Server error · retrying';
         showError('Server error · retrying', 'start-queue');
+        rerenderRecent();
         scheduleQueueRetry();
-        flushStarts(true);
         return;
       }
       startsOffline = false;
       clearError('start-queue');
-      if (!result.ok) { onStartRejected(entry, result); flushStarts(true); return; }
+      if (!result.ok) { onStartRejected(entry, result); return; }
       dequeue(PENDING_STARTS_KEY, entry.key);
       // Load-bearing: drop the Sending row now. Without it the row (still saying
       // "Waiting for connection" from the failed attempt) stays on screen until
@@ -3240,11 +3245,10 @@
       if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { console.warn('voiceAck failed: ' + err.message); });
       if (result.json.askSkill) onAskSkill(entry, result.json.askSkill);
       else onStartSucceeded(result.json, entry.key);
-      flushStarts(true);
       flushClarifications();
     }, function (err) {
       // Network-level failure: the entry stays saved and is retried.
-      flushingStarts = false;
+      delete sendingStarts[sentKey];
       startsOffline = true;
       rerenderRecent();
       showFail('Waiting for connection', err, 'start-queue');

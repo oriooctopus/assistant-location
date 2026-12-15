@@ -2447,6 +2447,25 @@ test('OFFLINE Start: the saved request also replays on the "online" event withou
   await context.close();
 });
 
+test('queued Starts are all sent at once: a box slow to answer the first does not hold back the rest', async () => {
+  let offline = true;
+  // Online, the box never answers /sessions/start (a ~30s skill pick, and the app backgrounded before it ends).
+  const { context, page, calls } = await startPageWithStartRoute((route) => (offline ? route.abort('connectionrefused') : new Promise(() => {})));
+  let queuedCount = 0;
+  for (const prompt of ['first queued', 'second queued', 'third queued']) {
+    await page.fill('#session-prompt', prompt);
+    await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+    await page.click('#session-start-btn');
+    await page.waitForFunction((a) => JSON.parse(localStorage.getItem(a.k) || '[]').length === a.n, { k: START_QUEUE, n: ++queuedCount });
+  }
+  await page.waitForSelector('text=Waiting for connection');
+  const before = calls.length;
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await waitFor(() => new Set(calls.slice(before).map((c) => c.prompt)).size === 3, 'all three queued Starts to reach the box while the first is unanswered');
+  await context.close();
+});
+
 test('a queued Start that goes through on retry drops its Sending row at once, without waiting on /sessions/recent', async () => {
   let offline = true;
   let holdRecent = false;
@@ -2953,7 +2972,7 @@ function seedQueues(context, seed) {
   }, seed);
 }
 
-test('OFFLINE Start: several saved requests replay oldest first, one at a time', async () => {
+test('OFFLINE Start: several saved requests are sent oldest first', async () => {
   const entries = ['first', 'second', 'third'].map((p, i) => ({ key: 'k' + i, body: { project: '', prompt: p, attachments: [], idempotencyKey: 'k' + i, model: 'sonnet' } }));
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
