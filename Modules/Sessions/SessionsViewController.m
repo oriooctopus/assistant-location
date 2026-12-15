@@ -138,7 +138,7 @@ static NSString *HandoffEnqueueUpload(NSString *handoffID, NSData *jpeg) {
                             retryTransient:YES
                                      error:&error];
     if (!itemID) {
-        GLLog(@"Sessions handoff: outbox enqueue failed for %@: %@ -- the page uploads it instead", handoffID, error);
+        NSLog(@"Sessions handoff: outbox enqueue failed for %@: %@ -- the page uploads it instead", handoffID, error);
         return nil;
     }
     [outbox flushWithCompletion:nil];
