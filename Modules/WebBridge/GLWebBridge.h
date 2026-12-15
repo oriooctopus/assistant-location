@@ -74,11 +74,6 @@
 //   back into Growth. Purely a native-side timestamp write -- nothing in the
 //   result payload for the page to act on.
 //
-// - `esmeCheckinDone {date}` -> `{}` -- Esme's page fires this when the
-//   DAILY check-in for local day `date` ("YYYY-MM-DD", else a bridge-level
-//   error) is completed. Native records the day (so the reminder top-up never
-//   re-adds it) and removes that day's pending and delivered reminder.
-//
 // - `esmeFeelingSchedule {feelingId, fireAt}` -> `{}` -- schedules one
 //   non-repeating local notification "esme-feeling-<feelingId>" (title
 //   "Follow-up", no body) at `fireAt` (ISO-8601 UTC string; else a

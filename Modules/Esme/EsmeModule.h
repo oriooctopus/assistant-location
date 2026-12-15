@@ -1,9 +1,9 @@
 // Esme micro app. See MODULES.md at the repo root.
 //
-// A private, daily relationship check-in journal (Oliver's own use, tracking
+// A private relationship check-in journal (Oliver's own use, tracking
 // how he feels day to day). Thin web wrapper like Finances -- see
-// EsmeViewController.m -- plus a native daily local-notification reminder
-// (this file) that deep-links back into the web app's check-in flow.
+// EsmeViewController.m -- plus the overland://esme/... deep link (this file) that a Due reminder uses
+// to open the web app's check-in flow.
 
 #import <Foundation/Foundation.h>
 #import "GLModule.h"
@@ -12,10 +12,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface EsmeModule : NSObject <GLModule>
 
-/// Called (via GLWebBridge `esmeCheckinDone`) when the daily check-in for
-/// `dayKey` ("YYYY-MM-DD", already validated) is completed: removes that
-/// day's delivered reminder, leaving a still-pending one scheduled.
-+ (void)noteCheckinCompletedForDay:(NSString *)dayKey;
+/// True from an overland://esme/... URL until the page has run esmeOpenCheckin
+/// (the cold-launch handoff; see EsmeViewController).
++ (BOOL)pendingCheckin;
++ (void)clearPendingCheckin;
 
 /// Called (via GLWebBridge `esmeFeelingSchedule`, params already validated)
 /// to schedule the discreet follow-up for `feelingId` at `fireAt`. Replaces an

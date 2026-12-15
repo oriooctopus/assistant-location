@@ -197,18 +197,6 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
         [GrowthModule noteReviewCompletedWithQuietSeconds:quietSeconds];
         reply(@{}, nil);
 
-    } else if ([methodName isEqualToString:@"esmeCheckinDone"]) {
-        // Esme's web page fires this when today's DAILY check-in is done
-        // (never for ad-hoc ones). EsmeModule persists the day and cancels
-        // that day's pending/delivered reminder.
-        NSString *date = [params[@"date"] isKindOfClass:[NSString class]] ? params[@"date"] : nil;
-        if (![GLEsmeReminderScheduling isValidDayKey:date ?: @""]) {
-            reply(nil, @"esmeCheckinDone: date must be YYYY-MM-DD");
-        } else {
-            [EsmeModule noteCheckinCompletedForDay:date];
-            reply(@{}, nil);
-        }
-
     } else if ([methodName isEqualToString:@"esmeFeelingSchedule"]) {
         NSString *feelingId = [params[@"feelingId"] isKindOfClass:[NSString class]] ? params[@"feelingId"] : nil;
         NSString *fireAtString = [params[@"fireAt"] isKindOfClass:[NSString class]] ? params[@"fireAt"] : nil;

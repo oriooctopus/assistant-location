@@ -17,7 +17,7 @@ static NSInteger const kEsmeFeelingMaxAttempts = 40;
 static NSTimeInterval const kEsmeFeelingRetryInterval = 0.2;
 
 // Posted by EsmeModule's UNUserNotificationCenterDelegate when the user taps
-// the daily 21:00 reminder (see EsmeModule.m). Same cross-process-safe
+// an overland://esme/ URL (see EsmeModule.m). Same cross-process-safe
 // pattern AutoJournalViewController uses for GLJournalStartCapture/
 // GLJournalStartTextEntry: a plain NSNotificationCenter broadcast rather than
 // a stored reference, because the thing posting it (a notification-center
@@ -61,17 +61,35 @@ static NSString *const kEsmeOpenFeelingNotification = @"GLEsmeOpenFeeling";
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-// Fired when the user taps the daily check-in notification.
+// Fired by overland://esme/... (see +[EsmeModule moduleHandleURL:]).
 - (void)handleStartCheckinNotification {
     [GLModuleRegistry showModuleWithIdentifier:@"GLModule.EsmeModule"];
-    // -callWebFunctionIfDefined: (GLWebModuleViewController) evaluates
-    // `typeof window.esmeOpenCheckin === 'function' && window.esmeOpenCheckin()`
-    // -- guarded so calling this before the frontend team's page defines the
-    // hook (or before the page has finished loading at all) is a silent
-    // no-op rather than a thrown JS exception. The frontend for :8323 is
-    // being built in parallel; this native call is a no-op until that page
-    // defines window.esmeOpenCheckin.
-    [self callWebFunctionIfDefined:@"esmeOpenCheckin"];
+    [self deliverPendingCheckinAttemptsLeft:kEsmeFeelingMaxAttempts];
+}
+
+// Calls window.esmeOpenCheckin once the page has loaded and defines it
+// (retrying while a cold launch is still booting), then clears the pending flag.
+- (void)deliverPendingCheckinAttemptsLeft:(NSInteger)attemptsLeft {
+    if (![EsmeModule pendingCheckin]) return;
+    __weak typeof(self) weakSelf = self;
+    void (^retry)(void) = ^{
+        if (attemptsLeft <= 1) return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kEsmeFeelingRetryInterval * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [weakSelf deliverPendingCheckinAttemptsLeft:attemptsLeft - 1];
+        });
+    };
+    if (!self.isViewLoaded) {
+        retry();
+        return;
+    }
+    [self callWebFunctionIfDefined:@"esmeOpenCheckin" completion:^(BOOL ran) {
+        if (ran) {
+            [EsmeModule clearPendingCheckin];
+        } else {
+            retry();
+        }
+    }];
 }
 
 // Fired when the user taps a per-feeling follow-up notification.
