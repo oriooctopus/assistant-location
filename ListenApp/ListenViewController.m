@@ -622,6 +622,14 @@ static NSTimeInterval const kOpenWindowSeconds = 20;
         *result = [[ListenDownloads shared] status];
         return nil;
     }
+    if ([method isEqual:@"keepAwake"]) {
+        // The TikTok feed plays in a web <video>, which does not hold the screen on inside the app: without this the
+        // phone auto-locked mid-feed when he did not touch it. Pocket mode owns the idle timer while it is up.
+        NSNumber *on = params[@"on"];
+        if (![on isKindOfClass:[NSNumber class]]) return @"keepAwake: on must be a bool";
+        [UIApplication sharedApplication].idleTimerDisabled = on.boolValue || _pocket != nil;
+        return nil;
+    }
     if ([method isEqual:@"appInfo"]) {
         // ListenNativeVersion is stamped into Info.plist by ota-listen.yml; a local dev build has none, reported as 0.
         *result = [ListenLinks appInfoFromBundleInfo:NSBundle.mainBundle.infoDictionary];
