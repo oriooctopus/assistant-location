@@ -10,6 +10,8 @@
 @property (nonatomic, copy) void (^onSilence)(void);
 /// Main queue. A short user-facing reason a running recording failed.
 @property (nonatomic, copy) void (^onError)(NSString *message);
+/// Holds the screen on while recording (YES at start, NO whenever it ends): auto-lock backgrounds the page, which ends the clip.
+@property (nonatomic, copy, nullable) void (^setAwake)(BOOL on);
 
 /// Optional display-only live transcript: started once the recorder runs, reset whenever the recording ends. The recorder
 /// never depends on it (the clip is the source of truth), so it is started last and its failures stay out of `onError`.

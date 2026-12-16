@@ -98,4 +98,14 @@
     XCTAssertEqual(live.starts, 0);
 }
 
+// Auto-lock during a recording backgrounds the page and ends the clip, so the screen is held on while recording and every way
+// a recording ends must let it lock again.
+- (void)testEveryWayARecordingEndsReleasesTheScreen {
+    NSMutableArray<NSNumber *> *calls = [NSMutableArray array];
+    self.speech.setAwake = ^(BOOL on) { [calls addObject:@(on)]; };
+    [self.speech finishClip];
+    [self.speech cancel];
+    XCTAssertEqualObjects(calls, (@[@NO, @NO]));
+}
+
 @end
