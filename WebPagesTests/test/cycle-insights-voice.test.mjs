@@ -140,6 +140,16 @@ test('dictation: the mic sits in the Ask bar, shows a spinner until the transcri
   await context.close();
 });
 
+test('dictation: the recording Ask mic turns pink with a dark icon, like every other mic', async () => {
+  const { context, page } = await open();
+  await page.click('.insbar .mic');
+  await page.waitForSelector('.insbar .mic.rec');
+  const [bg, fg] = await page.$eval('.insbar .mic.rec', (e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+  assert.equal(bg, 'rgb(255, 46, 136)');
+  assert.equal(fg, 'rgb(10, 10, 10)');
+  await context.close();
+});
+
 test('loss window, reload mid-upload: the kept clip is transcribed on the next boot and its words wait in the Ask box', async () => {
   const { context, page } = await open();
   box.said = 'after the reload'; box.delay = 1500;
