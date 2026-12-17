@@ -143,6 +143,18 @@ test('leaving the fight while the clip uploads puts the words in that fight box 
   await context.close();
 });
 
+test('a clip the box hears no words in shows "No words heard" instead of silently doing nothing', async () => {
+  const { context, page } = await open();
+  await openFight(page);
+  await page.click('[data-a="mic:more"]');
+  await page.waitForSelector('.mic.rec[data-a="mic:more"]');
+  said = '';
+  await page.click('[data-a="mic:more"]');
+  await page.waitForFunction(() => document.body.textContent.includes('No words heard'));
+  assert.equal(await more(page), 'We argued');
+  await context.close();
+});
+
 test('words for a fight left mid-upload are persisted in its draft, so they survive a reload', async () => {
   const { context, page: first } = await open();
   let page = first;

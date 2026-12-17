@@ -706,7 +706,7 @@ async function finishRec(submit) {
       ui.d[f] = C.appendSpeech(ui.d[f] || '', text); el.value = ui.d[f];
       saveDraft(key); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync(); render();
     } else addToDraft(key, f, text);
-  }
+  } else if (meta.id) showErr('No words heard'); // the box keeps every clip it received, so dropping this copy loses no audio
   if (meta.id) await St.clipDone(meta.id);
   var b = text && here && submit && rec.go && document.querySelector('[data-a="' + rec.go + '"]');
   if (b) b.click();
