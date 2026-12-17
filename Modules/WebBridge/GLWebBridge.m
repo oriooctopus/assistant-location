@@ -769,6 +769,15 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
 
     [outbox flushWithCompletion:^{
         NSDictionary *item = [outbox itemWithID:itemID];
+        // The flush waits for a whole drain pass, so the page's voicePending poll
+        // can deliver this transcript and voiceAck the item (deleting it) first.
+        // Falling through with a nil item crashed the app: resultDataForItemID:nil
+        // -> -[NSURL URLByAppendingPathComponent:nil] throws (crash reports
+        // 2026-11-21 .. 2026-12-17). The page already handled the clip, so say so.
+        if (!item) {
+            reply(@{@"code": @"acked", @"id": itemID}, nil);
+            return;
+        }
         NSString *state = item[@"state"];
         if ([state isEqualToString:GLDurableOutboxStatePending]) {
             reply(@{@"code": @"queued", @"id": itemID}, nil);

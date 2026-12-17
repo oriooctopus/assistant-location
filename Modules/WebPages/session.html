@@ -2128,6 +2128,9 @@
         if (res.id) ackVoice(res.id).catch(function () {});
         return;
       }
+      // "acked": while native waited on its outbox flush, pollVoice delivered this
+      // clip and voiceAck deleted it -- the launch/insert already happened there.
+      if (code === 'acked') return;
       if (code === 'queued') {
         // A tap-stop still means "send": the launch (snapshot + voice note id)
         // waits on disk and pollVoice starts the session once the transcript

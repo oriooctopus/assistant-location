@@ -1696,6 +1696,21 @@ test('tap-stop auto-send: a failed transcription leaves a Failed row holding the
   await context.close();
 });
 
+// REGRESSION 2026-12-17: native's voiceStop waits for a whole outbox flush; when
+// pollVoice picked the transcript up and acked the clip first, native crashed
+// looking the deleted item up. It now answers "acked", which the page ignores.
+test('tap-stop auto-send: an "acked" voiceStop (pollVoice already handled the clip) shows no failure', async () => {
+  const bodies = [];
+  const { context, page } = await slidePage(bodies);
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'acked', id: 'v7' } } }));
+  await page.click('#session-record-btn'); // stop
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.gl-row-failed').count(), 0, 'no Failed row for a clip that was already handled');
+  assert.equal(await page.locator('#gl-error').evaluate((el) => el.classList.contains('gl-hidden')), true);
+  await context.close();
+});
+
 // REGRESSION 2026-10-24: a tap-stop whose upload missed its first flush
 // (native answers "queued", e.g. right after the app resumes) used to put the
 // typed text back and later merely INSERT the late transcript -- the dictated
