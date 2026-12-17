@@ -141,17 +141,17 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await openTherapy(o);
     assert.equal((await o.page.textContent('.thpl')).trim(), '0 of 2 discussed');
     await o.page.click('.throw[data-it="a1"] .thtk');
-    assert.ok(await o.page.$('.throw[data-it="a1"].done'), 'ticked on the tap, while the box request is still held');
+    assert.ok(await o.page.$('.throw[data-it="a1"].thdn'), 'ticked on the tap, while the box request is still held');
     assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
     release();
     await o.page.waitForFunction(() => !document.querySelector('.im.err'));
     assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ op: 'tick', item: 'a1', done: true }]);
-    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="a1"].done');
+    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="a1"].thdn');
     assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
     state.hold = null; state.fail = true;
     await o.page.click('.throw[data-it="a2"] .thtk');
     await o.page.waitForSelector('.im.err [class="txtbtn"]');
-    assert.ok(await o.page.$('.throw[data-it="a2"].done'), 'the change stays while Retry shows');
+    assert.ok(await o.page.$('.throw[data-it="a2"].thdn'), 'the change stays while Retry shows');
     await o.context.close();
   });
 
@@ -175,6 +175,25 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.textContent('.throw[data-it="a1"] b'), 'My wording');
     assert.equal(await o.page.$('.throw[data-it="s1"]'), null);
     assert.ok(await o.page.evaluate(() => [...document.querySelectorAll('.throw b')].some((b) => b.textContent === 'Ask about sleep')));
+    await o.context.close();
+  });
+
+  test('a ticked AND expanded row keeps its row layout at 900px: body under the header inside the row, title not an outlined uppercase pill (the app-wide .p2 .done class once leaked in)', async () => {
+    const b = brief(); b.items[0].done = true; b.items[0].quote = 'Esme plans things with her friend without telling me first and I find out later.';
+    const state = { briefs: [b, older()] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await o.page.setViewportSize({ width: 900, height: 1150 });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="a1"] .thti');
+    await o.page.waitForSelector('.throw[data-it="a1"] .thbd');
+    if (process.env.SHOT) await o.page.locator('.throw[data-it="a1"]').screenshot({ path: process.env.SHOT });
+    const g = await o.page.evaluate(() => {
+      const r = (q) => document.querySelector('.throw[data-it="a1"] ' + q).getBoundingClientRect(), row = document.querySelector('.throw[data-it="a1"]').getBoundingClientRect(), hd = r('.thhd'), bd = r('.thbd'), ti = r('.thti'), cs = getComputedStyle(document.querySelector('.throw[data-it="a1"] .thti b')), rs = getComputedStyle(document.querySelector('.throw[data-it="a1"]'));
+      return { hdB: hd.bottom, bdT: bd.top, bdB: bd.bottom, bdL: bd.left, bdR: bd.right, rowT: row.top, rowB: row.bottom, rowL: row.left, rowR: row.right, tiW: ti.width, rowW: row.width, tt: cs.textTransform, radius: rs.borderTopLeftRadius, borderW: rs.borderTopWidth, disp: rs.display };
+    });
+    assert.ok(g.bdT >= g.hdB - 1 && g.bdB <= g.rowB + 1 && g.bdL >= g.rowL && g.bdR <= g.rowR + 1, 'body sits below the header, inside the row: ' + JSON.stringify(g));
+    assert.ok(g.tiW > g.rowW / 2, 'title column is not squeezed: ' + JSON.stringify(g));
+    assert.ok(g.tt === 'none' && g.radius === '0px' && g.disp === 'block', 'row is a plain list row, not the outlined pill: ' + JSON.stringify(g));
     await o.context.close();
   });
 

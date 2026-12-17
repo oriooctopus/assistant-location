@@ -1540,7 +1540,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thtk.on .ic{opacity:1}
 .thb .thti{flex:1;min-width:0;cursor:pointer}
 .thb .thti b{display:block;font:600 16px/1.3 "Space Grotesk",sans-serif;overflow-wrap:anywhere}
-.thb .throw.done .thti b{color:#8a8a8a;text-decoration:line-through}
+/* state class is thdn, not done: the app-wide .p2 .done (cycle.base.css) is a 44px outlined uppercase flex pill and turned a ticked row into one */
+.thb .throw.thdn .thti b{color:#8a8a8a;text-decoration:line-through}
 .thb .thti small{color:#bdbdbd;font-size:12px}
 .thb .thch{flex:none;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;transform:rotate(-90deg)}
 .thb .thch .ic{stroke:#bdbdbd;fill:none;stroke-width:2.4;width:18px;height:18px}
