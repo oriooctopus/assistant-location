@@ -803,7 +803,7 @@ var CycleCore = (function () {
   function tabIds(uid) { return ['home', 'todo', 'fights'].concat(isInsightsUser(uid) ? ['insights'] : [], ['progress']); }
 
   // Safe markdown for model answers: everything is HTML-escaped first, then a small subset (headings, bullets, numbered lists,
-  // bold, italic, inline code, paragraphs) is re-introduced. No links or raw HTML, so private text can never inject markup.
+  // bold, italic, inline code, paragraphs, line breaks) is re-introduced. No links or raw HTML, so private text can never inject markup.
   function mdInline(t) {
     return t.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>');
   }
@@ -815,7 +815,9 @@ var CycleCore = (function () {
   function mdToHtml(src) {
     var esc = curlQuotes(String(src)).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
     var out = [], list = null, para = [];
-    function flush() { if (para.length) { out.push('<p>' + mdInline(para.join(' ')) + '</p>'); para = []; } }
+    // Lines inside a paragraph join with <br>, not a space: model answers never hard-wrap prose, so a single newline is
+    // deliberate (a quoted text transcript, one message per line). Joining with ' ' ran a whole transcript into one blob.
+    function flush() { if (para.length) { out.push('<p>' + mdInline(para.join('<br>')) + '</p>'); para = []; } }
     function close() { if (list) { out.push('</' + list + '>'); list = null; } }
     esc.split('\n').forEach(function (line) {
       var b = line.match(/^\s*[-*]\s+(.*)$/), n = line.match(/^\s*\d+[.)]\s+(.*)$/), h = line.match(/^#{1,6}\s+(.*)$/);
