@@ -151,6 +151,7 @@ test('a clip the box hears no words in shows "No words heard" instead of silentl
   said = '';
   await page.click('[data-a="mic:more"]');
   await page.waitForFunction(() => document.body.textContent.includes('No words heard'));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-no-words.png') });
   assert.equal(await more(page), 'We argued');
   await context.close();
 });
