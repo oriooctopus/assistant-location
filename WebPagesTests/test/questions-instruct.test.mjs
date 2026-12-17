@@ -75,3 +75,11 @@ test('typed instruction: button disabled when empty, sends trimmed text', async 
   await page.waitForTimeout(200);
   assert.equal(posts[0].instruction, 'Offer Friday after 3');
 });
+
+test('a refresh while the answer is open swaps the question objects: instructing still removes the row at once', async () => {
+  const posts = [];
+  const page = await open(Q, posts);
+  await page.evaluate((q) => window.applyQuestions({ questions: [JSON.parse(JSON.stringify(q))], visits: [], pending: [], takeovers: [] }), Q);
+  await page.click('#q-chips button:nth-child(1)');
+  assert.equal(await page.$$eval('.q-item', (e) => e.length), 0);
+});

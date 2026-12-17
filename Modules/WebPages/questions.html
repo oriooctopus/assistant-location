@@ -933,7 +933,7 @@
     writeOutbox(readOutbox().concat([item]));          // durable before anything is confirmed
     markActed(qs);
     qs.forEach(function (q) { clearDraft(q.id); });
-    questions = questions.filter(function (x) { return qs.indexOf(x) === -1; });
+    questions = questions.filter(function (x) { return !qs.some(function (q) { return q.id === x.id; }); });  // by id: a refresh swaps the objects under an open answer
     openKey = null;
     renderList();
     toast(doneMsg, null, 6000);
