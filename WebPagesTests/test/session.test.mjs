@@ -5776,12 +5776,12 @@ test('HOL: a deferred Start recovers on the next cycle: sent, dequeued, row gone
   await context.close();
 });
 
-test('HOL: a network failure on the first Start still stops the cycle: no request for the second, both rows say Waiting for connection', async () => {
+test('HOL: a network failure on the first Start does not hold back the second (all queued Starts go out at once): both are tried once, both rows say Waiting for connection', async () => {
   const { context, page, calls } = await seededStartPage([seedEntry('first net'), seedEntry('second net')],
     (route) => route.abort('connectionrefused'));
   await page.waitForFunction(() => (document.getElementById('session-recent-list').textContent.match(/Waiting for connection/g) || []).length === 2);
   await page.waitForTimeout(300);
-  assert.deepEqual(calls.map((c) => c.prompt), ['first net']);
+  assert.deepEqual(calls.map((c) => c.prompt), ['first net', 'second net']);
   await context.close();
 });
 
