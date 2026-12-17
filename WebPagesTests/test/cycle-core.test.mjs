@@ -1235,8 +1235,17 @@ test('insights markdown: escapes raw HTML, renders bullets, bold, headings, numb
   assert.equal(C.mdToHtml('a counterweight to "she doesn\'t work."\n"Hi" (and "x") `k="v"`'),
     '<p>a counterweight to “she doesn&#39;t work.”<br>“Hi” (and “x”) <code>k=&quot;v&quot;</code></p>');
   // A pasted transcript keeps one message per line instead of running into one paragraph.
-  assert.equal(C.mdToHtml('**5:46 Esme:** Talk later?\n**5:47 You:** sure'),
-    '<p><b>5:46 Esme:</b> Talk later?<br><b>5:47 You:</b> sure</p>');
+  // Two or more `**time Name:**` lines render as chat bubbles: You right (u), others left (e), name only on the first of a same-speaker run.
+  assert.equal(C.mdToHtml('**5:46 PM Esme:** Talk later?\n**5:47 Esme:** *ok*\n**5:48 PM You:** sure'),
+    '<div class="trx"><div class="trx-b trx-e trx-f"><div class="trx-n">Esme</div>Talk later?<span class="trx-t">5:46 PM</span></div>' +
+    '<div class="trx-b trx-e"><i>ok</i><span class="trx-t">5:47</span></div>' +
+    '<div class="trx-b trx-u trx-f"><div class="trx-n">You</div>sure<span class="trx-t">5:48 PM</span></div></div>');
+  // A lone matching line stays a normal paragraph.
+  assert.equal(C.mdToHtml('**5:46 Esme:** Talk later?'), '<p><b>5:46 Esme:</b> Talk later?</p>');
+  // HTML inside a bubble (and in the name) stays escaped.
+  assert.equal(C.mdToHtml('**5:46 You:** <img src=x onerror=1>\n**5:47 <b>Bo</b>:** hi'),
+    '<div class="trx"><div class="trx-b trx-u trx-f"><div class="trx-n">You</div>&lt;img src=x onerror=1&gt;<span class="trx-t">5:46</span></div>' +
+    '<div class="trx-b trx-e trx-f"><div class="trx-n">&lt;b&gt;Bo&lt;/b&gt;</div>hi<span class="trx-t">5:47</span></div></div>');
   assert.equal(C.mdToHtml('## Aug 17\n- **money** fight\n- plans\n\nthen *this*\n1. one\n2. two'),
     '<h4>Aug 17</h4><ul><li><b>money</b> fight</li><li>plans</li></ul><p>then <i>this</i></p><ol><li>one</li><li>two</li></ol>');
   assert.equal(C.mdToHtml('[x](javascript:alert(1))'), '<p>[x](javascript:alert(1))</p>');

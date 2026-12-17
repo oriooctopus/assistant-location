@@ -1080,6 +1080,16 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .im.a ul,.im.a ol{margin:0 0 8px;padding-left:20px}
 .im.a h4{margin:0 0 6px;font-size:16px}
 .im.a code{background:#222;padding:1px 5px;border-radius:5px}
+/* Pasted chat transcript (mdToHtml): WhatsApp-style bubbles, You right in pink, others left, time inside the bubble. */
+.im.a .trx{display:flex;flex-direction:column;gap:7px;margin:0 -4px 12px}
+.im.a .trx:last-child{margin-bottom:0}
+.im.a .trx .trx-b{max-width:84%;padding:8px 12px 7px;border-radius:12px;font-size:15px;line-height:1.35;font-weight:500}
+.im.a .trx .trx-u{align-self:flex-end;background:#7a1a44}.im.a .trx .trx-e{align-self:flex-start;background:#262626}
+.im.a .trx .trx-n{font-size:12px;font-weight:700;margin-bottom:2px}.im.a .trx .trx-u .trx-n{color:#ff8fc0}.im.a .trx .trx-e .trx-n{color:#9fd3ff}
+/* The time floats right so it sits at the bubble's bottom-right corner after the last line; ::after clears the float so the bubble wraps it. */
+.im.a .trx .trx-t{float:right;margin:6px 0 0 12px;color:#bdbdbd;opacity:.7}
+.im.a .trx .trx-f:not(:first-child){margin-top:10px}
+.im.a .trx .trx-b::after{content:"";display:block;clear:both}
 .im.ld{display:flex;align-items:center;justify-content:center;min-width:56px;min-height:46px}
 .im.ld .spin{width:22px;height:22px;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .stw,.thw{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;min-width:0}

@@ -819,7 +819,27 @@ var CycleCore = (function () {
     // deliberate (a quoted text transcript, one message per line). Joining with ' ' ran a whole transcript into one blob.
     function flush() { if (para.length) { out.push('<p>' + mdInline(para.join('<br>')) + '</p>'); para = []; } }
     function close() { if (list) { out.push('</' + list + '>'); list = null; } }
+    // A run of 2+ consecutive `**5:46 PM Name:** text` lines is a pasted chat transcript: render it as chat bubbles (You right, anyone
+    // else left, time inside the bubble, name only where the speaker changes). The model mixes `5:46` and `5:46 PM`, so AM/PM is optional.
+    // A lone matching line is just prose, so it falls back into the paragraph. `tr` holds the pending run.
+    var tr = [];
+    function flushTr() {
+      if (tr.length === 1) para.push(tr[0].raw);
+      else if (tr.length) {
+        // The name (and class trx-f, which adds the extra gap between speakers) shows on the first message of a same-speaker run only.
+        var h = '<div class="trx">', prev = null;
+        tr.forEach(function (m) {
+          h += '<div class="trx-b ' + (m.name.toLowerCase() === 'you' ? 'trx-u' : 'trx-e') + (m.name !== prev ? ' trx-f' : '') + '">' + (m.name !== prev ? '<div class="trx-n">' + m.name + '</div>' : '') + mdInline(m.text) + '<span class="trx-t">' + m.time + '</span></div>';
+          prev = m.name;
+        });
+        out.push(h + '</div>');
+      }
+      tr = [];
+    }
     esc.split('\n').forEach(function (line) {
+      var tm = line.match(/^\s*\*\*(\d{1,2}:\d{2}(?:\s?[AP]M)?)\s+([^*:]+?):\*\*\s*(.*)$/i);
+      if (tm) { flush(); close(); tr.push({ raw: line.trim(), time: tm[1], name: tm[2], text: tm[3] }); return; }
+      flushTr();
       var b = line.match(/^\s*[-*]\s+(.*)$/), n = line.match(/^\s*\d+[.)]\s+(.*)$/), h = line.match(/^#{1,6}\s+(.*)$/);
       if (b || n) { flush(); var tag = b ? 'ul' : 'ol'; if (list !== tag) { close(); out.push('<' + tag + '>'); list = tag; } out.push('<li>' + mdInline((b || n)[1]) + '</li>'); return; }
       close();
@@ -827,7 +847,7 @@ var CycleCore = (function () {
       if (!line.trim()) { flush(); return; }
       para.push(line.trim());
     });
-    flush(); close();
+    flushTr(); flush(); close();
     return out.join('');
   }
 
