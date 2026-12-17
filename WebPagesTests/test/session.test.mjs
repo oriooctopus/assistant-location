@@ -119,6 +119,12 @@ async function routeUpload(context, calls, opts = {}) {
 
 /** A real (browser-decodable) 1x1 PNG followed by a `name` marker -- browsers ignore trailing bytes after a PNG's IEND chunk, so the <img> preview still renders, while the marker lets routeUpload/idForBuffer identify exactly which pick produced which request. */
 const REAL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+/** Start with photos and no prompt: the tap opens the photo-only confirm, and its Send is what starts the session. */
+async function startPhotoOnly(page) {
+  await page.click('#session-start-btn');
+  await page.click('#session-photo-confirm-send');
+}
+
 function fakeImage(name = 'shot.png') {
   return { name, mimeType: 'image/png', buffer: Buffer.concat([REAL_PNG, Buffer.from('|marker:' + name)]) };
 }
@@ -887,7 +893,7 @@ test('attaching 2 images uploads both, thumbnails show, and Start body carries b
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/sessions/start')),
-    page.click('#session-start-btn'),
+    startPhotoOnly(page),
   ]);
   // Order-sensitive (deepEqual on the ARRAY, not a Set) -- see idForBuffer's
   // header comment: a prior version of this assertion compared as Sets,
@@ -960,7 +966,7 @@ test('a successful Start clears every thumbnail and attachment (not just the pro
   await page.setInputFiles('#session-attach-input', [fakeImage('a.png'), fakeImage('b.png')]);
   await page.waitForFunction(() => document.querySelectorAll('.gl-thumb.done').length === 2, { timeout: 5000 });
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
-  await page.click('#session-start-btn');
+  await startPhotoOnly(page);
   await page.waitForSelector('#session-confirmation:not(.gl-hidden)', { timeout: 5000 });
   assert.equal(await page.locator('.gl-thumb').count(), 0, 'every thumbnail must be gone after a successful Start');
   // Start a SECOND time (Add screenshot is re-enabled with 0 attachments) --
@@ -1015,7 +1021,7 @@ test('retrying a failed upload succeeds and its id then appears in the Start bod
   // route handler) is guaranteed populated before we read it.
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/sessions/start')),
-    page.click('#session-start-btn'),
+    startPhotoOnly(page),
   ]);
   await page.waitForSelector('#session-confirmation:not(.gl-hidden)', { timeout: 5000 });
   assert.deepEqual(startBody.attachments, ['retried.png']);
@@ -1462,7 +1468,7 @@ test('picking the same photo twice creates two independent attachments -- each i
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/sessions/start')),
-    page.click('#session-start-btn'),
+    startPhotoOnly(page),
   ]);
   assert.equal(startBody.attachments.length, 1, 'only the surviving attachment\'s id reaches Start');
   await context.close();
@@ -6043,4 +6049,38 @@ test('Start tapped mid-recording is the mic\'s stop+send: voiceStop is called, n
   await page.waitForTimeout(300);
   assert.equal(bodies.length, 1, 'started exactly once');
   await context.close();
+});
+
+// --- Start with a photo but no message and no recording ----------------------------------------------------------
+
+test('photo-only Start asks first: the modal shows on the tap and nothing is sent; Record starts the launcher mic; Send starts with the photo alone', async () => {
+  // Incident: a screenshot attached, the mic never tapped, Start sent the photo with no words.
+  const { context, page, calls } = await startPageWithStartRoute((route) => OK_START(route));
+  const uploads = [];
+  await routeUpload(context, uploads);
+  await page.fill('#session-prompt', '');
+  await page.setInputFiles('#session-attach-input', [fakeImage('shot.png')]);
+  await page.waitForSelector('.gl-thumb.done', { timeout: 5000 });
+  await page.click('#session-start-btn');
+  await page.waitForSelector('#session-photo-confirm:not([hidden])', { timeout: 2000 }); // after the 300 ms dictation settle
+  await page.waitForTimeout(300);
+  assert.equal(calls.length, 0, 'no Start goes out behind the modal');
+
+  await page.click('#session-photo-confirm-record');
+  assert.equal(await page.isVisible('#session-photo-confirm'), false);
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStart'));
+  assert.equal(calls.length, 0, 'Record sends nothing');
+  assert.equal(await page.locator('#session-attach-thumbs .gl-thumb').count(), 1, 'the photo stays for the recording');
+  await context.close();
+
+  const second = await startPageWithStartRoute((route) => OK_START(route));
+  await routeUpload(second.context, []);
+  await second.page.setInputFiles('#session-attach-input', [fakeImage('shot.png')]);
+  await second.page.waitForSelector('.gl-thumb.done', { timeout: 5000 });
+  await second.page.click('#session-start-btn');
+  await second.page.click('#session-photo-confirm-send');
+  await waitFor(() => second.calls.length === 1, 'the photo-only Start');
+  assert.equal(second.calls[0].prompt, '');
+  assert.deepEqual(second.calls[0].attachments, [idForBuffer(fakeImage('shot.png').buffer)]);
+  await second.context.close();
 });

@@ -127,6 +127,13 @@
     z-index: 10;
   }
   .tray-backdrop[hidden] { display: none; }
+  /* Photo-only Start confirm: centred card over the same dim backdrop as the skill tray. */
+  #session-photo-confirm { align-items: center; padding: 24px; background: rgba(0, 0, 0, 0.65); }
+  #session-photo-confirm .confirm-box { width: 100%; max-width: 320px; background: var(--gl-bg); border: 1px solid rgba(127, 127, 127, 0.25); border-radius: 16px; padding: 18px 16px 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); }
+  #session-photo-confirm .confirm-title { font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 16px; }
+  #session-photo-confirm .confirm-row { display: flex; gap: 10px; }
+  #session-photo-confirm .confirm-row button { flex: 1; min-height: 44px; }
+  #session-photo-confirm-record { background: var(--gl-surface); color: var(--gl-text); }
   /* Fixed at 78vh (not max-height) so the sheet's outer box never resizes
      as the search narrows the row count -- .tray-list (not the sheet) is
      what actually scrolls/shrinks, so the search input and section headers
@@ -799,6 +806,16 @@
      selection; a tap inside the sheet is stopped from bubbling to that
      same listener (see the JS below) so tapping the search box or a row
      never closes the tray before its own handler runs. -->
+<!-- Start with photos but no message and no recording: usually the mic was never tapped, so ask before sending the photo alone. -->
+<div class="tray-backdrop" id="session-photo-confirm" hidden>
+  <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="session-photo-confirm-title">
+    <div class="confirm-title" id="session-photo-confirm-title">Send the photo with no message?</div>
+    <div class="confirm-row">
+      <button id="session-photo-confirm-record" class="gl-btn" type="button">Record</button>
+      <button id="session-photo-confirm-send" class="gl-btn" type="button">Send</button>
+    </div>
+  </div>
+</div>
 <div class="tray-backdrop" id="session-project-tray-backdrop" hidden>
   <div class="tray-sheet" id="session-project-tray-sheet" role="dialog" aria-modal="true" aria-label="Choose skill">
     <div class="tray-handle"></div>
@@ -3054,10 +3071,14 @@
   // goes false from the optimistic clear, and re-enables the instant new
   // content is typed.
   var startAwaitingWrites = false;
-  function startSession() {
+  function startSession(confirmedPhotoOnly) {
     // Start while the launcher mic is live is the mic's stop+send: the speech is the prompt.
     if (recording && voiceTarget === 'launcher' && selectedProject !== null) { stopAndSend(); return; }
     if (startAwaitingWrites) return;
+    // Photos with no text and no recording almost always mean the mic was never tapped (Oliver attached a screenshot,
+    // talked, hit Start, and only the photo went). Ask first; Send in the modal calls back with confirmedPhotoOnly.
+    // A mic still coming up (`starting`) gets the modal too: its speech can't ride along yet, and Record there just closes it.
+    if (!confirmedPhotoOnly && !promptEl.value.trim() && !recording) { openPhotoConfirm(); return; }
     var project = selectedProject, text = promptEl.value.trim(), ids = attachIdsForStart(), pending = pendingLocalIds();
     var autoSkill = boxShouldPickSkill();
     var writes = pending.map(function (id) { return storedWrites[id]; }).filter(Boolean);
@@ -3708,6 +3729,19 @@
   }
 
   startBtn.addEventListener('click', onStartTap);
+
+  // Photo-only confirm (see startSession). Record closes it and starts the launcher mic, so the next Start or mic tap
+  // sends the speech with the photo; Send starts with the photo alone; a tap on the dim backdrop backs out.
+  var photoConfirmEl = document.getElementById('session-photo-confirm');
+  function openPhotoConfirm() {
+    var n = attachIdsForStart().length + pendingLocalIds().length;
+    document.getElementById('session-photo-confirm-title').textContent = n > 1 ? 'Send ' + n + ' photos with no message?' : 'Send the photo with no message?';
+    photoConfirmEl.hidden = false;
+  }
+  function closePhotoConfirm() { photoConfirmEl.hidden = true; }
+  photoConfirmEl.addEventListener('click', function (e) { if (e.target === photoConfirmEl) closePhotoConfirm(); });
+  document.getElementById('session-photo-confirm-send').addEventListener('click', function () { closePhotoConfirm(); startSession(true); });
+  document.getElementById('session-photo-confirm-record').addEventListener('click', function () { closePhotoConfirm(); startVoiceCapture(); });
 
   // --- recent sessions -----------------------------------------------------
 
