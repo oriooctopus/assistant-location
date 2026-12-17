@@ -3055,6 +3055,8 @@
   // content is typed.
   var startAwaitingWrites = false;
   function startSession() {
+    // Start while the launcher mic is live is the mic's stop+send: the speech is the prompt.
+    if (recording && voiceTarget === 'launcher' && selectedProject !== null) { stopAndSend(); return; }
     if (startAwaitingWrites) return;
     var project = selectedProject, text = promptEl.value.trim(), ids = attachIdsForStart(), pending = pendingLocalIds();
     var autoSkill = boxShouldPickSkill();

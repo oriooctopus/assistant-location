@@ -6014,3 +6014,33 @@ test('detail notify bell: tap flips on the same frame and POSTs {on}; a failed P
   assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'true', 'the pin stays when the bell goes off');
   await context.close();
 });
+
+// --- Start tapped while the launcher mic is recording ---------------------------------------------------------
+
+test('Start tapped mid-recording is the mic\'s stop+send: voiceStop is called, no empty-prompt /sessions/start goes out, and the transcript starts the session with the screenshot', async () => {
+  // Incident: opened voice mode with a screenshot attached, spoke, tapped Start. The server got
+  // a Start with an empty prompt + the screenshot and the audio was never uploaded.
+  const bodies = [];
+  const uploadCalls = [];
+  const { context, page } = await slidePage(bodies, {
+    uploadCalls,
+    beforeRecord: async (p) => {
+      await p.fill('#session-prompt', '');
+      await p.setInputFiles('#session-attach-input', [fakeImage('shot.png')]);
+      await p.waitForSelector('.gl-thumb.done', { timeout: 5000 });
+    },
+  });
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { text: 'olá' } }, delays: { voiceStop: 800 } }));
+  await page.click('#session-start-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  const stops = await callsTo(page, 'voiceStop');
+  assert.equal(stops.length, 1);
+  assert.equal(typeof stops[0].launchId, 'string');
+  assert.equal(bodies.length, 0, 'no Start may go out before the transcript');
+  await waitFor(() => bodies.length === 1, 'the transcript-carrying Start');
+  assert.equal(bodies[0].prompt, 'olá');
+  assert.deepEqual(bodies[0].attachments, [idForBuffer(uploadCalls[0].buffer)]);
+  await page.waitForTimeout(300);
+  assert.equal(bodies.length, 1, 'started exactly once');
+  await context.close();
+});
