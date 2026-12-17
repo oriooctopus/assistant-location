@@ -62,7 +62,7 @@
 - (void)testPartValidation {
     NSDictionary *ok = @{@"start": @12.5, @"end": @20, @"translation": @"https://x.test/audio/a/tts/0-translation-p1.mp3"};
     XCTAssertNil([ListenRewind validatePart:ok sectionStart:10 sectionEnd:30]);
-    XCTAssertNil([ListenRewind validatePart:@{@"start": @10, @"end": @30, @"translation": @"u"} sectionStart:10 sectionEnd:30], @"whole section is inside");
+    XCTAssertNil(([ListenRewind validatePart:@{@"start": @10, @"end": @30, @"translation": @"u"} sectionStart:10 sectionEnd:30]), @"whole section is inside");
     XCTAssertNotNil([ListenRewind validatePart:@"x" sectionStart:10 sectionEnd:30], @"not an object");
     XCTAssertNotNil(([ListenRewind validatePart:@{@"start": @20, @"end": @20, @"translation": @"u"} sectionStart:10 sectionEnd:30]), @"start == end");
     XCTAssertNotNil(([ListenRewind validatePart:@{@"start": @21, @"end": @20, @"translation": @"u"} sectionStart:10 sectionEnd:30]), @"start > end");
