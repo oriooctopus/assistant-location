@@ -3399,7 +3399,7 @@ function flgOpen(g, x, y) {
 }
 function flagSheet() {
   var f = ui.flag; if (!f) return '';
-  return sheet('flgs', '<div class="bsh"><h3>Didn’t like this</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
+  return sheet('fbs flgs', '<div class="bsh"><h3>Didn’t like this</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
     '<div class="flq">' + esc(f.quote) + '</div><div class="fbnb"><textarea data-d="flag_reason" rows="2" maxlength="500" placeholder="Why (optional)" aria-label="Why">' + esc(val('flag_reason', '')) + '</textarea></div>' +
     '<div class="acts">' + (f.rewrite ? '<span class="ghost" data-a="flagsave:1" role="button">Save and rewrite</span>' : '') + '<span class="save" data-a="flagsave:0" role="button">Save</span></div>');
 }
