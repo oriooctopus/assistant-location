@@ -76,6 +76,8 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   // The fake box keeps the scenarios and applies what the page sends, so a reload reads what was persisted.
   const boxFor = (state) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
+    if (req.path === '/insights/evals/derive') return { status: 200, body: state.derive || { picks: 3, needs: 22, run: null, note: '' } };
+    if (req.path.endsWith('/generate')) { const g = state.list.find((x) => req.path.includes(x.id)); g.gen = { status: 'running', done: 1, total: 4 }; state.genCalls = (state.genCalls || 0) + 1; setTimeout(() => { g.gen = { status: 'done', total: 4 }; g.cands = state.newCands; }, 300); return { status: 200, body: { scenario: g } }; }
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
     if (!req.path.startsWith('/insights/evals')) return undefined;
     if (req.path === '/insights/evals/context') {
@@ -142,6 +144,8 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('.evrow .grow');
     await o.page.waitForSelector('[data-d$=":title"]');
     assert.equal(await o.page.inputValue('[data-d$=":title"]'), 'Money fight');
+    assert.match(await o.page.textContent('.evf .evrend'), /Ask what happened first/); // an answer field comes back rendered
+    await o.page.click('.evf .evrend');
     assert.equal(await o.page.inputValue('.evf textarea'), 'Ask what happened first');
     assert.ok((await o.page.textContent('.evp')).includes('created'), 'history shows');
     await o.context.close();
@@ -256,6 +260,66 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('.evc');
     assert.equal(await o.page.textContent('.evc .evcl'), 'Fight Nov 23, 9:59am');
     assert.equal(await o.page.inputValue('[data-d$=":situation"]'), 'typed here');
+    await o.context.close();
+  });
+  const MARK = 'Start with the feeling.\n<example>Say: I hear you.</example>\n<why>She needs to be heard first.</why>';
+  test('answer fields render as in chat: chips expand, tapping the text opens the raw box, an edit + blur re-renders and saves', async () => {
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', fields: [{ id: 'f1', label: 'Good answer', text: MARK }, { id: 'f2', label: 'Ideal response', text: '' }, { id: 'f3', label: 'Custom', text: 'plain <example>x</example>' }] }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evrend');
+    assert.equal(await o.page.locator('.evrend .xchip').count(), 2);
+    assert.equal(await o.page.locator('.evrend').count(), 1, 'empty Ideal response and the custom field stay textareas');
+    assert.equal(await o.page.locator('.xpn').count(), 0);
+    await o.page.click('.evrend .xchip >> nth=0');
+    assert.match(await o.page.textContent('.xpn.example'), /I hear you/);
+    assert.equal(await o.page.locator('.evrend textarea').count(), 0, 'the chip tap did not open the editor');
+    await o.page.click('.evrend');
+    await o.page.waitForSelector('[data-f="f1"] textarea');
+    assert.equal(await o.page.inputValue('[data-f="f1"] textarea'), MARK);
+    await o.page.fill('[data-f="f1"] textarea', 'Short.\n<why>Because.</why>');
+    await o.page.evaluate(() => document.activeElement.blur());
+    await o.page.waitForSelector('.evrend .xchip');
+    assert.equal(await o.page.locator('.evrend .xchip').count(), 1);
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.equal(state.list[0].fields[0].text, 'Short.\n<why>Because.</why>');
+    await o.context.close();
+  });
+
+  test('best of 4: Generate 4 spins then shows 4 cards; the pick is instant even while the box refuses; notes and None save', async () => {
+    const T = (n) => ({ id: 'cand000' + n, text: 'Answer ' + 'ABCD'[n] + ' <example>ex' + n + '</example>' });
+    const state = { newCands: [0, 1, 2, 3].map(T), list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands: [], gen: null }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.click('[data-a^="evgen:"]');
+    await o.page.waitForSelector('.evgen .spin');
+    await o.page.waitForFunction(() => document.querySelectorAll('.evcand').length === 4, null, { timeout: 8000 });
+    assert.equal(await o.page.locator('.evgen .spin').count(), 0);
+    assert.equal(await o.page.locator('.evcand .xchip').count(), 4, 'cards go through the chat renderer');
+    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.evch b')].map((e) => e.textContent)), ['A', 'B', 'C', 'D']);
+    state.fail = true; // the box refuses: the tap still shows
+    await o.page.click('.evcand >> nth=1');
+    assert.equal(await o.page.locator('.evcand.on').count(), 1);
+    assert.match(await o.page.textContent('.evcand.on'), /Answer B/);
+    assert.equal(await o.page.locator('.evwrong').count(), 3);
+    await o.page.fill('.evwrong >> nth=0', 'too cold');
+    await o.page.fill('[data-d$=":why"]', 'warm opener');
+    state.fail = false;
+    await o.page.waitForTimeout(900);
+    await o.page.click('.evnone');
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.equal(await o.page.locator('.evcand.on').count(), 0); assert.equal(await o.page.locator('.evnone.on').count(), 1);
+    const sent = state.list[0];
+    assert.equal(sent.pick.id, 'none'); assert.equal(sent.notes.why, 'warm opener'); assert.equal(sent.notes.wrong.cand0000, 'too cold');
+    await o.context.close();
+  });
+
+  test('Derive rules panel: plain "needs more picks" state', async () => {
+    const state = { list: [sc(A, 'picked', 'T', 'm')] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.waitForSelector('.evder');
+    assert.match(await o.page.textContent('.evder'), /Derive rules\s*Needs 22 more picks/);
     await o.context.close();
   });
 });

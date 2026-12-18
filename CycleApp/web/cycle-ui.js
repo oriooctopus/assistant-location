@@ -3207,7 +3207,7 @@ function evMerge(srv, loc) {
 var evSeen = null;
 function evLoad() {
   ui.insXFor = ui.insXFor || {};
-  if (evSeen !== ui.route) { evSeen = ui.route; delete ui.insXFor.evals; }
+  if (evSeen !== ui.route) { evSeen = ui.route; delete ui.insXFor.evals; delete ui.insXFor.evderive; }
   if (ui.insXFor.evals || navigator.onLine === false) return;
   ui.insXFor.evals = 1;
   guard(function () {
@@ -3219,7 +3219,7 @@ function evLoad() {
     });
   })();
 }
-var EV_IDEAL = 'Ideal response';
+var EV_IDEAL = 'Ideal response', EV_ANSWER = ['Good answer', 'Ideal response', 'Ideal reply', 'Actual answer', 'Bad answer'];
 var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
 function evIso(v) { return v ? new Date(v).toISOString() : ''; }
 function evLocal(iso) { return iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; }
@@ -3231,8 +3231,13 @@ function evTyped(k, v) {
   var p = k.split(':'), s = evById(p[1]); if (!s) return;
   var m = /^f\.(.+)\.(label|text)$/.exec(p[2]);
   var cm = /^c\.(.+)\.(text|from|to)$/.exec(p[2]);
-  if (m) { var f = s.fields.filter(function (x) { return x.id === m[1]; })[0]; if (!f) return; f[m[2]] = v; evMark(s, 'fields'); }
+  if (m) { var f = s.fields.filter(function (x) { return x.id === m[1]; })[0]; if (!f) return; f[m[2]] = v; if (m[2] === 'text') ui.evEdit = f.id; evMark(s, 'fields'); }
   else if (cm) { var c = evCtx(s).filter(function (x) { return x.id === cm[1]; })[0]; if (!c) return; c[cm[2]] = cm[2] === 'text' ? v : evIso(v); evMark(s, 'context'); }
+  else if (p[2] === 'why' || /^wrong\./.test(p[2])) {
+    var nt = s.notes = s.notes || { why: '', wrong: {} }; nt.wrong = nt.wrong || {};
+    if (p[2] === 'why') nt.why = v; else nt.wrong[p[2].slice(6)] = v;
+    evMark(s, 'notes');
+  }
   else if (p[2] === 'at') { s.at = evIso(v); evMark(s, 'at'); }
   else { s[p[2]] = v; evMark(s, p[2]); }
   evSchedule(s.id, 600);
@@ -3296,21 +3301,80 @@ function evStatus(id, status) {
   var s = evById(id); if (!s || s.status === status) return;
   s.status = status; evMark(s, 'status'); render(); return evFlush(id);
 }
+// ---- Best of 4: the box replays the advisor 4 ways (server/evals-curate.mjs); he taps the best one, or none, and says why. The cards carry no
+// label of how each was made. A running job is polled so the spinner survives a reload. ----
+var EV_LET = 'ABCD', evPollT = null;
+function evRunning(s) { return !!(s.gen && s.gen.status === 'running'); }
+function evPoll() {
+  var d = ui.evDerive, busy = ui.evDeriving || (d && d.run && d.run.status === 'running') || evList().some(evRunning);
+  if (!busy || evPollT || (ui.route !== 'evals' && ui.route !== 'evaldetail')) return;
+  evPollT = setTimeout(function () { evPollT = null; ui.insXFor = ui.insXFor || {}; delete ui.insXFor.evals; delete ui.insXFor.evderive; render(); }, 2000);
+}
+function evDeriveLoad() {
+  ui.insXFor = ui.insXFor || {};
+  if (ui.insXFor.evderive || navigator.onLine === false) return;
+  ui.insXFor.evderive = 1;
+  guard(function () { return St.ins.call('GET', '/insights/evals/derive').then(function (r) { ui.evDerive = r; render(); }); })();
+}
+function evGen(id) {
+  var s = evById(id); if (!s || evRunning(s)) return;
+  s.gen = { status: 'running', done: 0, total: 4 }; render();
+  return insTry('Couldn’t generate', function () {
+    return St.ins.call('POST', '/insights/evals/' + id + '/generate', {}).then(function (r) {
+      var l = evList(), i = l.findIndex(function (x) { return x.id === id; }); if (i >= 0) l[i] = evMerge(r.scenario, l[i]);
+      return St.ins.setX('evals', l).then(render);
+    }, function (e) { s.gen = null; render(); throw e; });
+  });
+}
+// The tap shows its result at once (selection, status, reference); the box answer only reconciles.
+function evPick(id, cid) {
+  var s = evById(id); if (!s) return;
+  var c = (s.cands || []).filter(function (x) { return x.id === cid; })[0], was = s.pick && s.pick.id !== 'none';
+  s.pick = { id: cid }; evMark(s, 'pick'); s.reference = c ? c.text : '';
+  if (c) s.status = 'picked'; else if (was && s.status === 'picked') s.status = 'seed';
+  render(); return evFlush(id);
+}
+function evCards(s) {
+  var g = s.gen, c = s.cands || [], nt = s.notes || { why: '', wrong: {} }, pk = s.pick && s.pick.id, real = pk && pk !== 'none', dk = function (w) { return 'ev:' + s.id + ':' + w; };
+  var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
+    (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
+  if (!c.length) return h;
+  h += '<div class="evcands">' + c.map(function (x, i) {
+    var on = pk === x.id;
+    return '<div class="evcw"><div class="evcand' + (on ? ' on' : '') + '" data-a="evpick:' + s.id + '|' + x.id + '" role="button" aria-pressed="' + on + '"><div class="evch"><b>' + EV_LET[i] + '</b><span class="evrad"></span></div><div class="evcb">' + insBody(x.text, -10 - i, 0, null, false) + '</div></div>' +
+      (pk && !on ? '<input class="inp evwrong" data-d="' + dk('wrong.' + x.id) + '" value="' + esc((nt.wrong || {})[x.id] || '') + '" maxlength="8000" placeholder="What’s wrong with this one" aria-label="What’s wrong with ' + EV_LET[i] + '">' : '') + '</div>';
+  }).join('') + '</div>';
+  h += '<span class="evnone' + (pk === 'none' ? ' on' : '') + '" data-a="evpick:' + s.id + '|none" role="button" aria-pressed="' + (pk === 'none') + '">None are good</span>';
+  if (real) h += '<p class="evl">Why this one</p><textarea class="inp" data-d="' + dk('why') + '" rows="3" maxlength="8000" aria-label="Why this one">' + esc(nt.why) + '</textarea>';
+  return h;
+}
+function evDerivePanel() {
+  var d = ui.evDerive; if (!d) return '';
+  var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more picks</small>' : '') + '</div>';
+  if (run && run.status === 'failed') h += '<p class="evfail">' + esc(run.error) + '</p>';
+  if (run && run.status === 'done') {
+    h += '<p class="evl">Matched ' + run.items.filter(function (i) { return i.match; }).length + ' of ' + run.items.length + ' held-out picks (' + Math.round(run.match_rate * 100) + '%)</p>' +
+      '<p class="evl">' + (run.alongside ? 'Saved as ' + esc(run.rulebook_file) + '; your edited note was left as it is' : 'Saved as ' + esc(run.rulebook_file)) + '</p>' +
+      run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b><p>Your reason: ' + esc(m.why || '-') + '</p><p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
+      (d.note ? '<span class="txtbtn" data-a="evnotetog">' + (ui.evNote ? 'Hide rulebook' : 'Show rulebook') + '</span>' + (ui.evNote ? '<div class="evnote">' + C.mdToHtml(d.note) + '</div>' : '') : '');
+  }
+  return h + '</div>';
+}
 function evRow(s) {
   var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status;
   var btn = function (to, label) { return '<span class="evt" data-a="evstatus:' + s.id + '|' + to + '" role="button">' + label + '</span>'; };
-  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + '<small>' + esc(prev) + '</small></span>' +
+  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + '<small>' + esc(prev) + '</small></span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
     (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
 }
 SCREEN.evals = function () {
-  var ready = insBoot(); if (ready) evLoad();
+  var ready = insBoot(); if (ready) { evLoad(); evDeriveLoad(); }
   var loaded = ready && St.ins.x('evals'), all = loaded ? evList().slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) : [];
   var grp = function (st) { return all.filter(function (x) { return x.status === st; }); };
   var sec = function (st, name, open) {
     var l = grp(st); if (!l.length) return '';
     return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? '<div class="list">' + l.map(evRow).join('') + '</div>' : '');
   };
-  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() +
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() + (loaded ? (evPoll(), evDerivePanel()) : '') +
     (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
 };
 SCREEN.evaldetail = function () {
@@ -3319,7 +3383,12 @@ SCREEN.evaldetail = function () {
   if (!s) return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + (loaded ? '<p class="empty">None</p>' : '<div class="im a ld"><i class="spin"></i></div>'));
   var dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var ta = function (w, label, v) { return '<p class="evl">' + label + '</p><textarea class="inp" data-d="' + dk(w) + '" rows="2" maxlength="8000" aria-label="' + label + '">' + esc(v) + '</textarea>'; };
-  var fieldHtml = function (f) {
+  var fieldHtml = function (f, fi) {
+    // Answer fields show as they look in chat (Example/Why chips, bullets); tapping the text opens the raw box, blur returns.
+    if (EV_ANSWER.indexOf(f.label) >= 0 && f.text.trim() && ui.evEdit !== f.id) {
+      return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evedit:' + f.id + '">Edit</span><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
+        '<div class="evrend im a" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div></div>';
+    }
     return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
       '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="' + (f.label === EV_IDEAL ? 6 : 2) + '" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
   };
@@ -3340,7 +3409,7 @@ SCREEN.evaldetail = function () {
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
     (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') +
-    '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
+    (loaded ? (evPoll(), evCards(s)) : '') + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (hasIdeal ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
@@ -4663,7 +4732,11 @@ St.on(function () {
   // answer, or the next step, only showed after the box lost focus. A change of the talk's STATE (ttSig) is worth the re-render;
   // render() puts the typed text (ui.d) back and restores focus and caret, so nothing typed is lost.
   if (typing()) { if (ui.route === 'talkthrough' && ttSig() !== ui.ttSigSeen) render(); else ui.dirty = true; } else render(); });
-document.addEventListener('focusout', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-d'); if (k && k.indexOf('ev:') === 0) evFlush(k.split(':')[1]); });
+document.addEventListener('focusout', function (e) {
+  var k = e.target.getAttribute && e.target.getAttribute('data-d'); if (!k || k.indexOf('ev:') !== 0) return;
+  evFlush(k.split(':')[1]);
+  var m = /:f\.(.+)\.text$/.exec(k); if (m && ui.evEdit === m[1]) setTimeout(function () { if (ui.evEdit === m[1]) { ui.evEdit = null; render(); } }, 150);
+});
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'hidden') evFlushAll();
   else if ((ui.route === 'evals' || ui.route === 'evaldetail') && St.ins.ready()) { delete (ui.insXFor || {}).evals; evLoad(); } // back in the foreground: re-read the box
@@ -5202,7 +5275,18 @@ var ACT = {
     evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [], at: '', context: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
     return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
   },
-  evopen: function (id) { go('evaldetail', { evId: id, evDelAsk: false }); },
+  evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
+  evgen: function (id) { return evGen(id); },
+  evedit: function (id) { ui.evEdit = id; render(); var el = document.querySelector('[data-f="' + id + '"] textarea'); if (el) { el.focus(); evFit(el); } },
+  evpick: function (a) { var p = a.split('|'); return evPick(p[0], p[1]); },
+  evnotetog: function () { ui.evNote = !ui.evNote; render(); },
+  evderive: function () {
+    if (ui.evDeriving) return;
+    return insTry('Couldn’t derive', function () {
+      ui.evDeriving = 1; render();
+      return St.ins.call('POST', '/insights/evals/derive', {}).then(function () { ui.evDeriving = 0; ui.insXFor = ui.insXFor || {}; delete ui.insXFor.evderive; render(); }, function (e) { ui.evDeriving = 0; render(); throw e; });
+    });
+  },
   // Pulls every user message of the Insights chats into scenarios (server-side, idempotent), then re-reads the list so the section counts update.
   evimport: function () {
     if (ui.evImporting) return;
