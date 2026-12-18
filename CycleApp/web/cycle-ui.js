@@ -3334,20 +3334,128 @@ function evPick(id, cid) {
   if (c) s.status = 'picked'; else if (was && s.status === 'picked') s.status = 'seed';
   render(); return evFlush(id);
 }
+function evGists(id) {
+  return insTry('Couldn’t label the answers', function () {
+    return St.ins.call('POST', '/insights/evals/' + id + '/gists', {}).then(function (r) {
+      var s = evById(id); if (!s) return;
+      r.scenario.cands.forEach(function (rc) { (s.cands || []).forEach(function (c) { if (c.id === rc.id) c.gist = rc.gist; }); });
+      return St.ins.setX('evals', evList()).then(render);
+    }, function (e) { delete ui.evGist[id]; throw e; });
+  });
+}
 function evCards(s) {
   var g = s.gen, c = s.cands || [], nt = s.notes || { why: '', wrong: {} }, pk = s.pick && s.pick.id, real = pk && pk !== 'none', dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
     (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
   if (!c.length) return h;
+  var ti = ui.evTab && ui.evTab[s.id] != null ? ui.evTab[s.id] : Math.max(0, c.findIndex(function (x) { return x.id === pk; }));
+  if (ti >= c.length) ti = 0;
+  if (c.some(function (x) { return !x.gist; }) && !(ui.evGist || (ui.evGist = {}))[s.id]) { ui.evGist[s.id] = 1; setTimeout(function () { evGists(s.id); }, 0); }
+  h += '<div class="evtabs" role="tablist">' + c.map(function (x, i) {
+    return '<span class="evtab' + (i === ti ? ' act' : '') + (pk === x.id ? ' picked' : '') + '" data-a="evtab:' + s.id + '|' + i + '" role="tab" aria-selected="' + (i === ti) + '"><b>' + EV_LET[i] + '</b><small>' + esc(x.gist || '') + '</small></span>';
+  }).join('') + '</div>';
   h += '<div class="evcands">' + c.map(function (x, i) {
+    if (i !== ti) return '';
     var on = pk === x.id;
-    return '<div class="evcw"><div class="evcand' + (on ? ' on' : '') + '" data-a="evpick:' + s.id + '|' + x.id + '" role="button" aria-pressed="' + on + '"><div class="evch"><b>' + EV_LET[i] + '</b><span class="evrad"></span></div><div class="evcb">' + insBody(x.text, -10 - i, 0, null, false) + '</div></div>' +
+    return '<div class="evcw"><div class="evcand' + (on ? ' on' : '') + '" data-a="evpick:' + s.id + '|' + x.id + '" role="button" aria-pressed="' + on + '"><div class="evch"><b>' + EV_LET[i] + '</b><span class="evrad"></span></div><div class="evcb" data-fl="' + s.id + '|' + x.id + '">' + insBody(x.text, -10 - i, 0, null, false) + '</div></div>' + flgList(s, x.id) +
       (pk && !on ? '<input class="inp evwrong" data-d="' + dk('wrong.' + x.id) + '" value="' + esc((nt.wrong || {})[x.id] || '') + '" maxlength="8000" placeholder="What’s wrong with this one" aria-label="What’s wrong with ' + EV_LET[i] + '">' : '') + '</div>';
   }).join('') + '</div>';
   h += '<span class="evnone' + (pk === 'none' ? ' on' : '') + '" data-a="evpick:' + s.id + '|none" role="button" aria-pressed="' + (pk === 'none') + '">None are good</span>';
   if (real) h += '<p class="evl">Why this one</p><textarea class="inp" data-d="' + dk('why') + '" rows="3" maxlength="8000" aria-label="Why this one">' + esc(nt.why) + '</textarea>';
   return h;
 }
+// ---- Flag a span ("Didn't like this"): long-press a sentence of a rendered answer. Chat keeps it as message.flags (the box turns it into a lesson);
+// evals keep it as scenario.critiques (the autosave path). The struck-through marker is painted from state after every render, so it shows offline.
+var flgT = null, flgPos = null, flgHold = false;
+function flgTarget(el) {
+  var c = el.closest('[data-fl]');
+  if (c) { var p = c.getAttribute('data-fl').split('|'); return { kind: 'ev', sid: p[0], target: p[1], el: c }; }
+  c = el.closest('.aiw .im.a');
+  var mo = c && c.closest('.aiw').querySelector('[data-a^="insmore:"]');
+  return mo ? { kind: 'chat', i: +mo.getAttribute('data-a').split(':')[1], el: c } : null;
+}
+function flgCharAt(root, x, y) {
+  var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, r = document.createRange();
+  while ((n = w.nextNode())) for (var i = 0; i < n.length; i++) {
+    r.setStart(n, i); r.setEnd(n, i + 1);
+    for (var k = 0, rs = r.getClientRects(); k < rs.length; k++) if (x >= rs[k].left && x <= rs[k].right && y >= rs[k].top && y <= rs[k].bottom) return { n: n, o: i };
+  }
+  return null;
+}
+function flgSentence(root, x, y) {
+  var hit = flgCharAt(root, x, y); if (!hit) return null; // (the app is user-select:none, which makes caretRangeFromPoint return null)
+  var t = hit.n.textContent, o = hit.o, a = 0, z = t.length, re = /[.!?…]["”’')\]]*\s+/g, m;
+  while ((m = re.exec(t))) { var e = m.index + m[0].length; if (e <= o) a = e; else { z = m.index + m[0].replace(/\s+$/, '').length; break; } }
+  var q = t.slice(a, z).replace(/\s+/g, ' ').trim();
+  return q.length >= 3 ? q : null;
+}
+function flgOpen(g, x, y) {
+  var pt = document.elementFromPoint(x, y); g = pt && flgTarget(pt); if (!g) return; // re-resolved here: a render during the 500ms hold replaces the element the finger started on
+  var q = flgSentence(g.el, x, y); delete g.el; if (!q) return;
+  var c = St.ins.local(ui.insId);
+  flgHold = true;
+  ui.flag = Object.assign(g, { quote: q.slice(0, 500), rewrite: g.kind === 'chat' && !!c && g.i === c.messages.length - 1 && !insBusy[ui.insId] });
+  delete ui.d.flag_reason; ui.sheet = { type: 'flag' }; render();
+}
+function flagSheet() {
+  var f = ui.flag; if (!f) return '';
+  return sheet('flgs', '<div class="bsh"><h3>Didn’t like this</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
+    '<div class="flq">' + esc(f.quote) + '</div><div class="fbnb"><textarea data-d="flag_reason" rows="2" maxlength="500" placeholder="Why (optional)" aria-label="Why">' + esc(val('flag_reason', '')) + '</textarea></div>' +
+    '<div class="acts">' + (f.rewrite ? '<span class="ghost" data-a="flagsave:1" role="button">Save and rewrite</span>' : '') + '<span class="save" data-a="flagsave:0" role="button">Save</span></div>');
+}
+function flgSave(rewrite) {
+  var f = ui.flag; if (!f) return;
+  var reason = String(val('flag_reason', '')).trim(), id = 'f' + Date.now().toString(36), at = new Date().toISOString();
+  ui.sheet = null; ui.flag = null; delete ui.d.flag_reason;
+  if (f.kind === 'ev') {
+    var s = evById(f.sid); if (!s) return render();
+    s.critiques = (s.critiques || []).concat([{ id: id, target: f.target, quote: f.quote, reason: reason, at: at }]); evMark(s, 'critiques'); render(); return evSchedule(s.id, 0);
+  }
+  var cid = ui.insId, conv = St.ins.local(cid), m = conv && conv.messages[f.i]; if (!m) return render();
+  (m.flags = m.flags || []).push({ id: id, quote: f.quote, reason: reason, at: at }); render();
+  if (rewrite && navigator.onLine === false) { showErr('Offline'); rewrite = false; }
+  return insTry('Couldn’t save the flag', function () {
+    return St.ins.putLocal(conv).then(function () { return St.ins.call('PATCH', '/insights/conversations/' + cid, { flag: { index: f.i, quote: f.quote, reason: reason } }); }).then(function () {
+      return rewrite ? insGo(cid, { conversation_id: cid, regenerate: true, critique: { quote: f.quote, reason: reason }, model: insModel(conv) }, true) : null;
+    });
+  });
+}
+function flgWrap(root, quote) {
+  var re = new RegExp(quote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n;
+  while ((n = w.nextNode())) {
+    var m = re.exec(n.textContent); if (!m) continue;
+    var r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+    var mk = document.createElement('mark'); mk.className = 'flg'; r.surroundContents(mk); return;
+  }
+}
+function flgMarks() {
+  var c = ui.insId && St.ins.local(ui.insId);
+  document.querySelectorAll('.aiw').forEach(function (w) {
+    var mo = w.querySelector('[data-a^="insmore:"]'), m = mo && c && c.messages[+mo.getAttribute('data-a').split(':')[1]], b = w.querySelector('.im.a');
+    if (m && m.flags && b) m.flags.forEach(function (f) { flgWrap(b, f.quote); });
+  });
+  document.querySelectorAll('[data-fl]').forEach(function (el) {
+    var p = el.getAttribute('data-fl').split('|'), s = evById(p[0]);
+    if (s) (s.critiques || []).forEach(function (k) { if (k.target === p[1]) flgWrap(el, k.quote); });
+  });
+}
+function flgList(s, target) {
+  return (s.critiques || []).filter(function (k) { return k.target === target; }).map(function (k) {
+    return '<div class="flr"><span>“' + esc(k.quote) + '”' + (k.reason ? ' ' + esc(k.reason) : '') + '</span><span class="txtbtn" data-a="evflgdel:' + s.id + '|' + k.id + '" role="button" aria-label="Remove flag">' + ic('i-x') + '</span></div>';
+  }).join('');
+}
+document.addEventListener('touchstart', function (e) {
+  clearTimeout(flgT); flgHold = false;
+  if (e.touches.length !== 1 || ui.sheet || !e.target.closest) return;
+  var t = e.touches[0], g = flgTarget(e.target); if (!g) return;
+  flgPos = { x: t.clientX, y: t.clientY };
+  flgT = setTimeout(guard(function () { flgOpen(g, flgPos.x, flgPos.y); }), 500);
+}, { capture: true, passive: true });
+document.addEventListener('touchmove', function (e) { var t = e.touches[0]; if (flgPos && t && Math.abs(t.clientX - flgPos.x) + Math.abs(t.clientY - flgPos.y) > 12) clearTimeout(flgT); }, { capture: true, passive: true });
+['touchend', 'touchcancel'].forEach(function (n) { document.addEventListener(n, function () { clearTimeout(flgT); }, { capture: true, passive: true }); });
+// The lift after a long press would tap whatever the sheet replaced (pick a card, open the editor, close the sheet).
+document.addEventListener('click', function (e) { if (flgHold) { flgHold = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+document.addEventListener('contextmenu', function (e) { var g = e.target.closest && !ui.sheet && flgTarget(e.target); if (g) { e.preventDefault(); guard(function () { flgOpen(g, e.clientX, e.clientY); })(); } });
 function evDerivePanel() {
   var d = ui.evDerive; if (!d) return '';
   var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more picks</small>' : '') + '</div>';
@@ -3387,7 +3495,7 @@ SCREEN.evaldetail = function () {
     // Answer fields show as they look in chat (Example/Why chips, bullets); tapping the text opens the raw box, blur returns.
     if (EV_ANSWER.indexOf(f.label) >= 0 && f.text.trim() && ui.evEdit !== f.id) {
       return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evedit:' + f.id + '">Edit</span><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
-        '<div class="evrend im a" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div></div>';
+        '<div class="evrend im a" data-fl="' + s.id + '|' + f.id + '" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div>' + flgList(s, f.id) + '</div>';
     }
     return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
       '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="' + (f.label === EV_IDEAL ? 6 : 2) + '" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
@@ -3399,7 +3507,7 @@ SCREEN.evaldetail = function () {
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
   var ctx = evCtx(s).map(function (c) {
     var win = c.kind === 'texts' || c.kind === 'ee', busy = (ui.evBusy || {})[c.id];
-    return '<div class="evf evc" data-c="' + c.id + '"><div class="evfh"><span class="evcl">' + esc(c.label) + '</span><span class="txtbtn" data-a="evcdel:' + c.id + '">Delete</span></div>' +
+    return '<div class="evf evc" data-c="' + c.id + '"><div class="evfh"><span class="evcl">' + esc(c.label) + '</span>' + (c.late ? '<span class="evlate">logged after your message</span>' : '') + '<span class="txtbtn" data-a="evcdel:' + c.id + '">Delete</span></div>' +
       (win ? '<div class="evw"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.from') + '" value="' + evLocal(c.from) + '" aria-label="From"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.to') + '" value="' + evLocal(c.to) + '" aria-label="To"><span class="txtbtn" data-a="evcpull:' + c.id + '">Pull</span></div>' : '') +
       (busy ? '<div class="im a ld"><i class="spin"></i></div>' : '<textarea class="inp evctx" data-d="' + dk('c.' + c.id + '.text') + '" rows="6" aria-label="' + esc(c.label) + '">' + esc(c.text) + '</textarea>') + '</div>';
   }).join('');
@@ -4607,6 +4715,7 @@ function render() {
   app.querySelectorAll('.ta.nt textarea').forEach(fitNote);
   app.querySelectorAll('.insbar textarea').forEach(insFit);
   app.querySelectorAll('.evp textarea').forEach(evFit);
+  flgMarks();
   var ns = document.querySelector('.scr');
   // The sheet scrolls itself (not .scr): the same sheet redrawn by a sync or the repaint keeps its place; a different one starts at the top.
   var nsb = sbc && document.querySelector('.sheetlayer .bs'); if (nsb && nsb.className === sbc && lastKey.split('|')[0] === name) nsb.scrollTop = sbt;
@@ -4715,7 +4824,7 @@ async function checkUpdate() {
   var on = !!S.session && await St.nativeUpdateAvailable();
   if (on !== ui.upd) { ui.upd = on; ui.updIn = !!on; ui.updT = Date.now(); render(); ui.updIn = false; }
 }
-function sheetFor() { return ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ''; }
+function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ''; }
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
@@ -5277,7 +5386,10 @@ var ACT = {
   },
   evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
   evgen: function (id) { return evGen(id); },
+  evtab: function (a) { var p = a.split('|'); (ui.evTab || (ui.evTab = {}))[p[0]] = +p[1]; render(); },
   evedit: function (id) { ui.evEdit = id; render(); var el = document.querySelector('[data-f="' + id + '"] textarea'); if (el) { el.focus(); evFit(el); } },
+  flagsave: function (a) { return flgSave(a === '1'); },
+  evflgdel: function (a) { var p = a.split('|'), s = evById(p[0]); if (!s) return; s.critiques = (s.critiques || []).filter(function (k) { return k.id !== p[1]; }); evMark(s, 'critiques'); render(); evSchedule(s.id, 0); },
   evpick: function (a) { var p = a.split('|'); return evPick(p[0], p[1]); },
   evnotetog: function () { ui.evNote = !ui.evNote; render(); },
   evderive: function () {

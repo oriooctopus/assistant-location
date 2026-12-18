@@ -77,6 +77,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   const boxFor = (state) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
     if (req.path === '/insights/evals/derive') return { status: 200, body: state.derive || { picks: 3, needs: 22, run: null, note: '' } };
+    if (req.path.endsWith('/gists')) { const g = state.list.find((x) => req.path.includes(x.id)); g.cands.forEach((c, i) => { c.gist = 'Gist ' + 'ABCD'[i]; }); state.gistCalls = (state.gistCalls || 0) + 1; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/generate')) { const g = state.list.find((x) => req.path.includes(x.id)); g.gen = { status: 'running', done: 1, total: 4 }; state.genCalls = (state.genCalls || 0) + 1; setTimeout(() => { g.gen = { status: 'done', total: 4 }; g.cands = state.newCands; }, 300); return { status: 200, body: { scenario: g } }; }
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
     if (!req.path.startsWith('/insights/evals')) return undefined;
@@ -196,7 +197,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(state.list[0].context[0].kind, 'texts');
     await o.page.fill('.evc [data-d$=".from"]', '2026-11-23T05:00');
     await o.page.click('[data-a^="evcpull:"]');
-    await o.page.waitForFunction(() => /pulled texts/.test(document.querySelector('.evc textarea').value));
+    await o.page.waitForFunction(() => /pulled texts/.test(document.querySelector('.evc textarea')?.value || ''));
     await o.page.waitForTimeout(900);
     assert.match(state.list[0].context[0].text, /pulled texts/);
     assert.equal(state.list[0].context[0].from, new Date('2026-11-23T05:00').toISOString());
@@ -293,16 +294,32 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await openEvals(o); await o.page.click('.evrow .grow');
     await o.page.click('[data-a^="evgen:"]');
     await o.page.waitForSelector('.evgen .spin');
-    await o.page.waitForFunction(() => document.querySelectorAll('.evcand').length === 4, null, { timeout: 8000 });
+    await o.page.waitForFunction(() => document.querySelectorAll('.evtab').length === 4, null, { timeout: 8000 });
     assert.equal(await o.page.locator('.evgen .spin').count(), 0);
-    assert.equal(await o.page.locator('.evcand .xchip').count(), 4, 'cards go through the chat renderer');
-    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.evch b')].map((e) => e.textContent)), ['A', 'B', 'C', 'D']);
+    // tabs: one candidate shown full-width at a time, a gist under each letter (labelled lazily by the box), switching is client-only
+    await o.page.waitForFunction(() => [...document.querySelectorAll('.evtab small')].every((e) => e.textContent), null, { timeout: 4000 });
+    assert.equal(state.gistCalls, 1);
+    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.evtab')].map((e) => e.textContent)), ['AGist A', 'BGist B', 'CGist C', 'DGist D']);
+    assert.equal(await o.page.locator('.evcand').count(), 1); assert.match(await o.page.textContent('.evcand'), /Answer A/);
+    assert.equal(await o.page.locator('.evcand .xchip').count(), 1, 'cards go through the chat renderer');
+    const before = o.boxCalls.length;
+    await o.page.click('.evtab >> nth=2');
+    assert.match(await o.page.textContent('.evcand'), /Answer C/); assert.equal(await o.page.locator('.evtab.act').count(), 1);
+    assert.equal(o.boxCalls.length, before, 'switching tabs makes no request');
+    assert.doesNotMatch(await o.page.evaluate(() => document.body.innerText), /shorter|validating|practical|actual/i, 'candidates stay blind');
+    // the chip in a card is the same pill + v/^ chevron as in chat
+    const chip = await o.page.evaluate(() => { const c = document.querySelector('.evcand .xchip'), cs = getComputedStyle(c), ic = getComputedStyle(c.querySelector('.ic')); return { disp: cs.display, br: cs.borderTopLeftRadius, tf: ic.transform }; });
+    assert.equal(chip.disp, 'inline-flex'); assert.equal(chip.br, '11px'); assert.equal(chip.tf, 'matrix(0, -1, 1, 0, 0, 0)', 'collapsed chevron points right-ish (rotate -90), like chat');
+    await o.page.click('.evcand .xchip'); assert.equal(await o.page.locator('.evcand .xchip.on').count(), 1);
+    await o.page.click('.evtab >> nth=1');
     state.fail = true; // the box refuses: the tap still shows
-    await o.page.click('.evcand >> nth=1');
-    assert.equal(await o.page.locator('.evcand.on').count(), 1);
+    await o.page.click('.evcand');
+    assert.equal(await o.page.locator('.evcand.on').count(), 1); assert.equal(await o.page.locator('.evtab.picked').count(), 1);
     assert.match(await o.page.textContent('.evcand.on'), /Answer B/);
-    assert.equal(await o.page.locator('.evwrong').count(), 3);
-    await o.page.fill('.evwrong >> nth=0', 'too cold');
+    assert.equal(await o.page.locator('.evwrong').count(), 0);
+    await o.page.click('.evtab >> nth=0');
+    assert.equal(await o.page.locator('.evwrong').count(), 1);
+    await o.page.fill('.evwrong', 'too cold');
     await o.page.fill('[data-d$=":why"]', 'warm opener');
     state.fail = false;
     await o.page.waitForTimeout(900);
@@ -311,6 +328,51 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.locator('.evcand.on').count(), 0); assert.equal(await o.page.locator('.evnone.on').count(), 1);
     const sent = state.list[0];
     assert.equal(sent.pick.id, 'none'); assert.equal(sent.notes.why, 'warm opener'); assert.equal(sent.notes.wrong.cand0000, 'too cold');
+    await o.context.close();
+  });
+
+  test('a fight the box marks late shows "logged after your message"; one that is not, does not', async () => {
+    const f = (late) => ({ id: late ? 'ctx0000L' : 'ctx0000E', kind: 'fight', label: 'Fight Nov 23, 9:59am', from: '', to: '', text: '# Fight 2026-11-23 09:59\nid: x\nbody', ...(late ? { late: true } : {}) });
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [f(false), f(true)] }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evc');
+    assert.deepEqual(await o.page.evaluate(() => [...document.querySelectorAll('.evc')].map((e) => !!e.querySelector('.evlate'))), [false, true]);
+    assert.equal(await o.page.textContent('.evlate'), 'logged after your message');
+    await o.context.close();
+  });
+
+  test('flag a span on a candidate: long-press marks it before the network, saves a critique under the answer that survives a reload; picking is not triggered', async () => {
+    const T = (n) => ({ id: 'cand000' + n, gist: 'Gist ' + n, text: n ? 'Other answer ' + n : 'Give her space with the door open. Then check in later.' });
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands: [0, 1, 2, 3].map(T), gen: { status: 'done' } }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evcand');
+    await o.page.evaluate(() => {
+      const root = document.querySelector('.evcb'), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n, r;
+      while ((n = w.nextNode())) { const k = n.textContent.indexOf('Give her'); if (k >= 0) { r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 2); break; } }
+      const b = r.getBoundingClientRect(), x = b.left + 2, y = b.top + b.height / 2, t = document.createTouch(window, root, 1, x, y, x, y), ev = new TouchEvent('touchstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', { value: document.createTouchList(t) }); root.dispatchEvent(ev);
+    });
+    await o.page.waitForTimeout(650);
+    await o.page.waitForSelector('.bs.flgs .flq');
+    assert.equal(await o.page.textContent('.bs.flgs .flq'), 'Give her space with the door open.');
+    await o.page.fill('[data-d="flag_reason"]', 'she likes privacy when overwhelmed');
+    await o.context.setOffline(true);
+    await o.page.tap('[data-a="flagsave:0"]');
+    await o.page.waitForSelector('mark.flg');
+    assert.equal(await o.page.textContent('mark.flg'), 'Give her space with the door open.', 'marked on the same frame, offline');
+    assert.equal(await o.page.locator('.evcand.on').count(), 0, 'the long-press did not pick the card');
+    await o.page.waitForSelector('.im.err');
+    await o.context.setOffline(false);
+    await o.page.click('.im.err');
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    const c = state.list[0].critiques;
+    assert.equal(c.length, 1); assert.equal(c[0].target, 'cand0000'); assert.equal(c[0].quote, 'Give her space with the door open.'); assert.equal(c[0].reason, 'she likes privacy when overwhelmed');
+    assert.match(await o.page.textContent('.evcw'), /she likes privacy when overwhelmed/, 'critique row under the answer');
+    await o.page.reload({ waitUntil: 'domcontentloaded' }); await o.page.waitForSelector('.tabbar');
+    await openEvals(o); await o.page.click('.evrow .grow'); await o.page.waitForSelector('.evcand');
+    assert.match(await o.page.textContent('.evcw'), /she likes privacy when overwhelmed/);
     await o.context.close();
   });
 

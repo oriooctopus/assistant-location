@@ -1615,20 +1615,28 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evideal textarea.inp{min-height:140px}
 
 /* Example / Why chips after a point in an advisor answer; the tapped one opens its block under the paragraph or bullet. */
-.im.a .xchip{display:inline-flex;align-items:center;gap:2px;margin-left:6px;padding:1px 6px 1px 9px;border:1px solid #3a3a3a;border-radius:11px;font-size:12px;font-weight:600;line-height:18px;color:#bdbdbd;cursor:pointer;vertical-align:baseline;white-space:nowrap}
-.im.a .xchip .ic{width:12px;height:12px;transform:rotate(-90deg);transition:transform .15s}
-.im.a .xchip.on{border-color:var(--pk);color:#fff}
-.im.a .xchip.on .ic{transform:rotate(90deg)}
-.im.a .xpn{margin:6px 0 8px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6}
-.im.a .xpn.why{border-left-color:#3a3a3a}
-.im.a .xpn p{margin:0 0 6px}.im.a .xpn p:last-child{margin:0}
+:is(.im.a,.evcand) .xchip{display:inline-flex;align-items:center;gap:2px;margin-left:6px;padding:1px 6px 1px 9px;border:1px solid #3a3a3a;border-radius:11px;font-size:12px;font-weight:600;line-height:18px;color:#bdbdbd;cursor:pointer;vertical-align:baseline;white-space:nowrap}
+:is(.im.a,.evcand) .xchip .ic{width:12px;height:12px;transform:rotate(-90deg);transition:transform .15s}
+:is(.im.a,.evcand) .xchip.on{border-color:var(--pk);color:#fff}
+:is(.im.a,.evcand) .xchip.on .ic{transform:rotate(90deg)}
+:is(.im.a,.evcand) .xpn{margin:6px 0 8px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6}
+:is(.im.a,.evcand) .xpn.why{border-left-color:#3a3a3a}
+:is(.im.a,.evcand) .xpn p{margin:0 0 6px}:is(.im.a,.evcand) .xpn p:last-child{margin:0}
 
 .evp .evgen{display:flex;align-items:center;gap:10px;margin:6px 0}
 .evp .evgen small,.evp .evfail{color:#8a8a8a;font:500 13px "Space Grotesk",sans-serif}
 .evp .evfail{color:#ff6b6b}
 .evp .evrs{width:14px;height:14px;border-radius:50%;border:2px solid #444;border-top-color:#ff2e88;animation:micspin .8s linear infinite;flex:none}
-.evp .evcands{display:grid;grid-template-columns:1fr;gap:10px}
-@media(min-width:900px){.evp .evcands{grid-template-columns:repeat(2,1fr)}}
+.evp .evcands{display:block}
+.evp .evtabs{display:flex;gap:6px;margin:4px 0 10px}
+.evp .evtab{flex:1;min-width:0;padding:6px 8px;border:1px solid #333;border-radius:12px;cursor:pointer;text-align:center}
+.evp .evtab b{display:block;font:700 13px "Space Grotesk",sans-serif;color:#8a8a8a}
+.evp .evtab small{display:block;min-height:15px;font-size:12px;line-height:1.25;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evp .evtab.act{background:#1d1d1d;border-color:#777}
+.evp .evtab.act b{color:#fff}
+.evp .evtab.picked{border-color:#ff2e88;background:rgba(255,46,136,.1)}
+.evp .evtab.picked b{color:#ff2e88}
+.evp .evlate{margin-left:8px;padding:1px 8px;border:1px solid #ff2e88;border-radius:10px;color:#ff2e88;font:600 12px "Space Grotesk",sans-serif}
 .evp .evcand{border:1px solid #333;border-radius:14px;padding:10px 12px;cursor:pointer}
 .evp .evcand.on{border-color:#ff2e88;background:rgba(255,46,136,.08)}
 .evp .evch{display:flex;justify-content:space-between;align-items:center;font:700 13px "Space Grotesk",sans-serif;color:#8a8a8a;margin-bottom:4px}
@@ -1644,3 +1652,9 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evnote{margin-top:6px;font-size:14px}
 .evp .evrend{padding:2px 0;cursor:text;font-size:15px;line-height:1.45}
 .evp .evfh .txtbtn{margin-left:8px}
+
+.flg{background:none;color:inherit;text-decoration:line-through;text-decoration-color:#ff2e88;text-decoration-thickness:2px;opacity:.7}
+.im.a,.evcb,.evrend{-webkit-touch-callout:none}
+.flq{margin:10px 0;padding:8px 10px;border-left:2px solid #ff2e88;background:#161616;border-radius:0 8px 8px 0;font-size:15px;line-height:1.4}
+.flr{display:flex;justify-content:space-between;gap:8px;margin:4px 0 0;font-size:13px;color:#aaa}
+.flr .ic{width:14px;height:14px}

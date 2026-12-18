@@ -196,4 +196,57 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     assert.match(await old.page.textContent('.im.a'), /Plain old answer with a < b and a list:/);
     await old.context.close();
   });
+
+  // A touch held 500ms on a sentence (synthetic: WebKit has no real touch long-press driver here); the point is the first word of `sentence`.
+  const longPress = async (page, sel, sentence) => {
+    await page.evaluate(({ sel, sentence }) => {
+      const root = document.querySelector(sel), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n, r;
+      while ((n = w.nextNode())) { const k = n.textContent.indexOf(sentence); if (k >= 0) { r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 2); break; } }
+      const b = r.getBoundingClientRect(), x = b.left + 2, y = b.top + b.height / 2, t = document.createTouch(window, root, 1, x, y, x, y), l = document.createTouchList(t), ev = new TouchEvent('touchstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', { value: l }); root.dispatchEvent(ev);
+    }, { sel, sentence });
+    await page.waitForTimeout(650);
+  };
+
+  test('flag a span: long-press a sentence opens the sheet with that quote; Save marks it with no network; Save and rewrite flags, shows a spinner and replaces the reply in place', async () => {
+    const A1 = 'Give her space with the door open. Then check in later.', A2 = 'Knock once and let her pick.';
+    let release; const gate = new Promise((r) => { release = r; });
+    const o = await open({ box: async (req) => {
+      if (req.method === 'PATCH') return { status: 200, body: {} };
+      if (req.method === 'POST' && req.path === '/insights') { if (req.body.regenerate) { await gate; return answer(A2); } return answer(A1); }
+    } });
+    await o.page.click('[data-a="tab:insights"]');
+    await o.page.fill('[data-d="ins_msg"]', 'she shut the door');
+    await o.page.click('[data-a="inssend"]');
+    await o.page.waitForSelector('.im.a');
+    await longPress(o.page, '.im.a', 'Then check in later.');
+    await o.page.waitForSelector('.bs.flgs .flq');
+    assert.equal(await o.page.textContent('.bs.flgs .flq'), 'Then check in later.', 'the pressed sentence, not the whole message');
+    await o.page.keyboard.press('Escape'); await o.page.tap('.dim'); await o.page.waitForSelector('.bs.flgs', { state: 'detached' });
+    assert.equal((await o.page.$$('mark.flg')).length, 0, 'closing the sheet flags nothing');
+    await longPress(o.page, '.im.a', 'Give her space with the door open.');
+    await o.page.waitForSelector('.bs.flgs .flq');
+    assert.equal(await o.page.textContent('.bs.flgs .flq'), 'Give her space with the door open.');
+    await o.page.fill('[data-d="flag_reason"]', 'she likes privacy when overwhelmed');
+    await o.context.setOffline(true);
+    const calls0 = o.boxCalls.length;
+    await o.page.tap('[data-a="flagsave:0"]');
+    await o.page.waitForSelector('mark.flg');
+    assert.equal(await o.page.textContent('mark.flg'), 'Give her space with the door open.', 'the span is marked on the same frame');
+    await o.context.setOffline(false);
+    // the failed save left a visible Retry; a second flag on the last reply, with a rewrite
+    await longPress(o.page, '.im.a', 'Then check in later.');
+    await o.page.waitForSelector('.bs.flgs .flq');
+    await o.page.fill('[data-d="flag_reason"]', 'too vague');
+    await o.page.tap('[data-a="flagsave:1"]');
+    await o.page.waitForSelector('.im.st.ld .spin, .im.a .spin');
+    await o.page.waitForFunction(() => window.__x !== 1);
+    release();
+    await o.page.waitForFunction((t) => document.body.textContent.includes(t), A2);
+    const patches = o.boxCalls.filter((c) => c.method === 'PATCH' && c.body.flag).map((c) => c.body.flag);
+    assert.deepEqual(patches.at(-1), { index: 1, quote: 'Then check in later.', reason: 'too vague' });
+    const rw = posts(o).at(-1).body; assert.equal(rw.regenerate, true); assert.deepEqual(rw.critique, { quote: 'Then check in later.', reason: 'too vague' });
+    assert.ok(o.boxCalls.length > calls0);
+    await o.context.close();
+  });
 });
