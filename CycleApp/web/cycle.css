@@ -1631,7 +1631,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evtabs{display:flex;gap:6px;margin:4px 0 10px}
 .evp .evtab{flex:1;min-width:0;padding:6px 8px;border:1px solid #333;border-radius:12px;cursor:pointer;text-align:center}
 .evp .evtab b{display:block;font:700 13px "Space Grotesk",sans-serif;color:#8a8a8a}
-.evp .evtab small{display:block;min-height:15px;font-size:12px;line-height:1.25;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evp .evtab small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-height:30px;font-size:12px;line-height:1.25;color:#aaa;overflow:hidden}
 .evp .evtab.act{background:#1d1d1d;border-color:#777}
 .evp .evtab.act b{color:#fff}
 .evp .evtab.picked{border-color:#ff2e88;background:rgba(255,46,136,.1)}
