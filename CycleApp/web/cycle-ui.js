@@ -2624,8 +2624,27 @@ function insRedoHtml() { return ui.insRedo ? '<div class="im err" data-a="insred
 // An answer's text -> html: markdown plus generative-UI blocks (cycle-blocks.js). Datasets load once a block on screen needs them.
 function insBody(text, mi, ver, state, streaming) {
   // While streaming, a [phrase][^n] shows as the plain phrase and a marker not yet closed is held back.
-  if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '');
-  return insCite(insBodyRaw(text, mi, ver, state, streaming), mi);
+  if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '').replace(/\s*<(example|why)>(?![\s\S]*<\/\1>)[\s\S]*$/, '').replace(/<\/?(e(x(a(m(p(l(e)?)?)?)?)?)?|w(h(y)?)?)?$/, '');
+  var xp = insXpSplit(text);
+  return insCite(insXpJoin(insBodyRaw(xp.text, mi, ver, state, streaming), xp.panels, mi), mi);
+}
+// <example>..</example> and <why>..</why> after a point: the point stays short, a chip ("Example", "Why") opens the block below it.
+// Each block becomes a token in the text (so markdown never sees the tag) and is put back as chip + panel after the markdown is rendered.
+function insXpSplit(text) {
+  var panels = [];
+  text = text.replace(/\s*<(example|why)>([\s\S]*?)<\/\1>/g, function (m, kind, body) { panels.push({ kind: kind, body: body.trim() }); return ' \u27e6' + (panels.length - 1) + '\u27e7'; });
+  return { text: text, panels: panels };
+}
+function insXpJoin(html, panels, mi) {
+  panels.forEach(function (p, k) {
+    var tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
+    var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : 'Example';
+    var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
+    var panel = on ? '<div class="xpn ' + p.kind + '">' + C.mdToHtml(p.body) + '</div>' : '';
+    var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
+    html = html.slice(0, at) + chip + rest.slice(0, cut) + panel + rest.slice(cut);
+  });
+  return html;
 }
 // [^n] footnote markers: a tappable pink dot (no number) when the saved answer has that source (opens the sheet from the stored data, no network),
 // a plain superscript while it streams, nothing when no source came with it.
@@ -5333,6 +5352,7 @@ var ACT = {
     var row = St.ins.convs().filter(function (x) { return x.id === id; })[0], np = !row.pinned, c = St.ins.local(id);
     return St.ins.setLocal(id, 'pinned', np).then(function () { render(); if (!(c && c.local)) return insTry('Couldn\u2019t ' + (np ? 'pin' : 'unpin'), function () { return St.ins.pin(id, np); }); });
   },
+  xp: function (a) { var k = a.replace(/^-?\d+:/, ''), mi = a.slice(0, a.length - k.length - 1); ui.insXp = ui.insXp || {}; ui.insXp[mi + ':' + k] = !ui.insXp[mi + ':' + k]; if (mi === '-1' && insStream[ui.insId]) insPaint(ui.insId); else render(); },
   cite: function (a) { var p = a.split(':'); ui.sheet = { type: 'cite', mi: +p[0], n: +p[1] }; render(); },
   insver: function (a) {
     var p = a.split(':'), i = +p[0], v = +p[1], id = ui.insId, c = St.ins.local(id), m = c && c.messages[i];

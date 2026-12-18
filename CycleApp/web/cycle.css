@@ -1613,3 +1613,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evimp .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(10,10,10,.25);border-top-color:#0a0a0a;animation:micspin .8s linear infinite}
 .evp .evideal{padding:10px;border:1px solid #ff2e88;border-radius:14px;background:rgba(255,46,136,.06)}
 .evp .evideal textarea.inp{min-height:140px}
+
+/* Example / Why chips after a point in an advisor answer; the tapped one opens its block under the paragraph or bullet. */
+.im.a .xchip{display:inline-flex;align-items:center;gap:2px;margin-left:6px;padding:1px 6px 1px 9px;border:1px solid #3a3a3a;border-radius:11px;font-size:12px;font-weight:600;line-height:18px;color:#bdbdbd;cursor:pointer;vertical-align:baseline;white-space:nowrap}
+.im.a .xchip .ic{width:12px;height:12px;transition:transform .15s}
+.im.a .xchip.on{border-color:var(--pk);color:#fff}
+.im.a .xchip.on .ic{transform:rotate(90deg)}
+.im.a .xpn{margin:6px 0 8px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6}
+.im.a .xpn.why{border-left-color:#3a3a3a}
+.im.a .xpn p{margin:0 0 6px}.im.a .xpn p:last-child{margin:0}
