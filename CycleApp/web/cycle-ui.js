@@ -3346,7 +3346,7 @@ function evGists(id) {
 function evCards(s) {
   var g = s.gen, c = s.cands || [], nt = s.notes || { why: '', wrong: {} }, pk = s.pick && s.pick.id, real = pk && pk !== 'none', dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
-    (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
+    (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (s.stale && !evRunning(s) ? '<small class="evstale">Earlier answer changed, regenerate</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
   if (!c.length) return h;
   var ti = ui.evTab && ui.evTab[s.id] != null ? ui.evTab[s.id] : Math.max(0, c.findIndex(function (x) { return x.id === pk; }));
   if (ti >= c.length) ti = 0;

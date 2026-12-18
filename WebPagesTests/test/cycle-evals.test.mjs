@@ -331,6 +331,24 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('an Earlier turns entry shows the picked upstream answer with its label; "Earlier answer changed" shows only when the box marks the candidates stale', async () => {
+    const turns = { id: 'ctx0000T', kind: 'turns', label: 'Earlier turns', from: '', to: '', text: 'Oliver: hi\n\nAssistant (your pick on "She is sad"): The picked reply text.' };
+    const cands = [0, 1, 2, 3].map((n) => ({ id: 'cand000' + n, gist: 'Gist ' + n, text: 'Answer ' + n }));
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [turns], cands, gen: { status: 'done' }, stale: true }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evc');
+    assert.match(await o.page.inputValue('.evc textarea'), /Assistant \(your pick on "She is sad"\): The picked reply text\./);
+    assert.equal(await o.page.textContent('.evstale'), 'Earlier answer changed, regenerate');
+    await o.context.close();
+    const state2 = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands, gen: { status: 'done' }, stale: false }] };
+    const o2 = await open({ convs: seedX(undefined), box: boxFor(state2) });
+    await openEvals(o2); await o2.page.click('.evrow .grow');
+    await o2.page.waitForSelector('.evcand');
+    assert.equal(await o2.page.locator('.evstale').count(), 0);
+    await o2.context.close();
+  });
+
   test('a fight the box marks late shows "logged after your message"; one that is not, does not', async () => {
     const f = (late) => ({ id: late ? 'ctx0000L' : 'ctx0000E', kind: 'fight', label: 'Fight Nov 23, 9:59am', from: '', to: '', text: '# Fight 2026-11-23 09:59\nid: x\nbody', ...(late ? { late: true } : {}) });
     const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [f(false), f(true)] }] };
