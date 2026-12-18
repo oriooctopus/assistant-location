@@ -143,7 +143,7 @@ test('leaving the fight while the clip uploads puts the words in that fight box 
   await context.close();
 });
 
-test('a clip the box hears no words in shows "No words heard" instead of silently doing nothing', async () => {
+test('a clip the box hears no words in is kept: "No words heard", Retry/Discard shown, Retry places the words', async () => {
   const { context, page } = await open();
   await openFight(page);
   await page.click('[data-a="mic:more"]');
@@ -151,8 +151,14 @@ test('a clip the box hears no words in shows "No words heard" instead of silentl
   said = '';
   await page.click('[data-a="mic:more"]');
   await page.waitForFunction(() => document.body.textContent.includes('No words heard'));
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-no-words.png') });
   assert.equal(await more(page), 'We argued');
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('cycle:voiceclips'))).length, 1, 'the clip is kept');
+  await page.waitForSelector('[data-a^="clipretry:"]');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-no-words.png') });
+  said = 'at dinner';
+  await page.click('[data-a^="clipretry:"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]').value === 'We argued at dinner');
+  assert.equal(await page.evaluate(() => localStorage.getItem('cycle:voiceclips')), '[]');
   await context.close();
 });
 

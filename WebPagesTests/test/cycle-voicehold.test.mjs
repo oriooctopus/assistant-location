@@ -134,7 +134,7 @@ test('no hold menu on a mic that is not recording', async () => {
   await context.close();
 });
 
-test('a tap stops, the mic is busy while the clip uploads, then the transcript is appended to the box; no speech leaves it alone', async () => {
+test('a tap stops, the mic is busy while the clip uploads, then the transcript is appended to the box; no speech leaves the box alone and keeps the clip', async () => {
   const { context, page } = await open();
   delay = 400;
   await startAndHear(page);
@@ -151,7 +151,8 @@ test('a tap stops, the mic is busy while the clip uploads, then the transcript i
   await page.click('[data-a="mic:note"]');
   await page.waitForFunction(() => !document.querySelector('.mic.rec, .mic.busy'));
   assert.equal(await note(page), 'We argued at dinner');
-  assert.equal(await page.$('.errbar'), null);
+  await page.waitForSelector('.errbar:has-text("No words heard")'); // no speech is a visible failure and the clip stays kept
+  await page.waitForSelector('[data-a^="clipretry:"]');
   await context.close();
 });
 

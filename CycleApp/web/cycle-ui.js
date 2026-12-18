@@ -520,6 +520,7 @@ function errScreen(home) {
 // Every screen gets the tab bar, active tab from the route; opts.tab=false only for modal flows (auth, editors, Week).
 function phone(cls, inner, o) {
   o = o || {};
+  if (inner.indexOf('class="vclip"') < 0) inner += clipsHtml(); // a kept clip shows Retry / Discard on whatever screen owns it
   var band = o.band === false ? '' : '<div class="band" aria-hidden="true"></div>';
   var dl = S.deadLetters.length, shown = ui.err || S.persistError || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
   // Refused writes sit in S.deadLetters until the person reads/exports them; the bar opens that list when nothing more urgent shows.
@@ -706,7 +707,7 @@ async function finishRec(submit) {
       ui.d[f] = C.appendSpeech(ui.d[f] || '', text); el.value = ui.d[f];
       saveDraft(key); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync(); render();
     } else addToDraft(key, f, text);
-  } else if (meta.id) showErr('No words heard'); // the box keeps every clip it received, so dropping this copy loses no audio
+  }
   if (meta.id) await St.clipDone(meta.id);
   var b = text && here && submit && rec.go && document.querySelector('[data-a="' + rec.go + '"]');
   if (b) b.click();
@@ -734,7 +735,8 @@ async function recoverClips() {
     for (var i = 0; i < clips.length; i++) {
       var c = clips[i], text;
       try { text = await St.uploadClip(c); } catch (e) { St.logErr('voice clip', e); continue; }
-      if (text) {
+      if (!text) { if (ui.clipRetry === c.id) showErr('No words heard'); continue; } // kept: only Discard drops a clip with no words
+      {
         var el = document.querySelector('[data-d="' + c.field + '"]');
         if (el && draftKey() === c.key) { ui.d[c.field] = C.appendSpeech(ui.d[c.field] || '', text); el.value = ui.d[c.field]; saveDraft(c.key); render(); }
         else addToDraft(c.key, c.field, text);

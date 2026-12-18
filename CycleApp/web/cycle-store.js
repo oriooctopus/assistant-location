@@ -981,6 +981,9 @@ var CycleStore = (function () {
       }
       var text;
       try { text = await uploadClip(rec); } finally { if (meta) delete clipsInflight[meta.id]; }
+      // An empty transcript is a failure, never a reason to drop the clip: it stays kept with Retry / Discard (2026-12-17 a
+      // 422 'no speech' auto-deleted a whole voice message).
+      if (meta && !text) throw new Error('No words heard');
       if (!meta && rec.id) await ackNative(rec.id);
       return text;
     } finally { if (rec.id) delete nativeHeld[rec.id]; }
