@@ -2636,14 +2636,14 @@ function insXpSplit(text) {
   return { text: text, panels: panels };
 }
 function insXpJoin(html, panels, mi) {
-  panels.forEach(function (p, k) {
-    var tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
+  for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
+    var p = panels[k], tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
     var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : 'Example';
     var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
     var panel = on ? '<div class="xpn ' + p.kind + '">' + C.mdToHtml(p.body) + '</div>' : '';
     var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
     html = html.slice(0, at) + chip + rest.slice(0, cut) + panel + rest.slice(cut);
-  });
+  }
   return html;
 }
 // [^n] footnote markers: a tappable pink dot (no number) when the saved answer has that source (opens the sheet from the stored data, no network),

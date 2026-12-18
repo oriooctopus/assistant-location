@@ -174,6 +174,7 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.page.tap('.im.a .xchip >> nth=1');
     assert.equal((await o.page.$$('.im.a .xpn')).length, 2);
     assert.equal(await o.page.textContent('.im.a .xpn.why'), 'Shame precedes urges to self-injure.');
+    assert.equal(await o.page.evaluate(() => [...document.querySelectorAll('.im.a .xpn')].map((e) => e.classList[1]).join()), 'example,why', 'blocks keep reading order');
     await o.page.tap('.im.a .xpn.why sup.fn[data-a^="cite:"]');
     await o.page.waitForSelector('.bs.cite');
     assert.equal(await o.page.textContent('.bs.cite .cq .hl'), 'shame precedes urges');
