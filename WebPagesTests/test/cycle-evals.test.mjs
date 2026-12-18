@@ -33,9 +33,9 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   after(async () => { await browser.close(); });
 
   // box(req) -> {status, body}; held answers: return a promise to keep the request open. Every box call lands in `boxCalls`.
-  async function open({ uid = OLIVER, box, convs, live } = {}) {
+  async function open({ uid = OLIVER, box, convs, live, wide } = {}) {
     const boxCalls = [];
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !wide });
     await context.clock.setFixedTime(new Date(NOW));
     await context.addInitScript(({ sd }) => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [] };
@@ -373,6 +373,18 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.reload({ waitUntil: 'domcontentloaded' }); await o.page.waitForSelector('.tabbar');
     await openEvals(o); await o.page.click('.evrow .grow'); await o.page.waitForSelector('.evcand');
     assert.match(await o.page.textContent('.evcw'), /she likes privacy when overwhelmed/);
+    await o.context.close();
+  });
+
+  test('desktop 1440: the Evals list and detail use a wide column with the tab bar lined up; Home keeps its phone-width column; phone width unchanged', async () => {
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands: [0, 1, 2, 3].map((n) => ({ id: 'cand000' + n, gist: 'Gist ' + n, text: 'Answer ' + n })), gen: { status: 'done' } }] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
+    const w = () => o.page.evaluate(() => ({ app: document.querySelector('#app').getBoundingClientRect().width, tab: document.querySelector('.tabbar').getBoundingClientRect().width, main: document.querySelector('.evp main, main').getBoundingClientRect().width }));
+    const home = await w(); assert.equal(home.app, 430); // another screen keeps the old width
+    await openEvals(o);
+    let e = await w(); assert.ok(e.app >= 1000 && e.main >= 900, JSON.stringify(e)); assert.ok(Math.abs(e.tab - e.app) <= 2, 'tab bar lines up with the content');
+    await o.page.click('.evrow .grow'); await o.page.waitForSelector('.evtab');
+    e = await w(); assert.ok(e.app >= 1000 && e.main >= 900, 'detail ' + JSON.stringify(e)); assert.ok(Math.abs(e.tab - e.app) <= 2);
     await o.context.close();
   });
 

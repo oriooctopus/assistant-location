@@ -332,6 +332,10 @@ label.pick{min-height:44px;display:inline-flex;align-items:center}
   #app{width:430px;margin:0 auto;border-left:1px solid #1c1c1c;border-right:1px solid #1c1c1c}
   .au .code{font-size:min(56px,calc(370px / (var(--n, 8) * .9)))}
 }
+/* Evals (list and detail) use the wide desktop window; the tab bar is inside #app so it widens with it. */
+@media (min-width:1000px) and (hover:hover) and (pointer:fine){
+  #app:has(.evp){width:min(1100px,100%)}
+}
 
 /* Section labels: first content under the header sits the same distance below it on every screen (sweep BAND_GAP). */
 .p2 main > .hd + section{margin-top:10px}
