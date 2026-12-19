@@ -3504,7 +3504,8 @@ function mrTyped(k, el) {
   clearTimeout(MR.t[k]); MR.t[k] = setTimeout(function () { delete MR.t[k]; guard(function () { var b = {}; b[p[2]] = r[p[2]]; return St.ins.call('PATCH', '/insights/my-rules/' + p[1], b); })(); }, 600);
 }
 
-function mrQuote(q) { return '<p class="mrq"><span class="txtbtn" data-a="insopen:' + q.conv + '">' + esc(q.text) + '</span> <small>' + esc(fmtWhen(q.at)) + '</small></p>'; }
+function mrSrc(q) { const l = q.label || 'Chat', dated = !q.conv && /\d/.test(l); /* chat: exact time; other sources carry their date in the label (notes only a day) */ return esc(l) + (q.at && !dated ? ' \u00b7 ' + esc(q.conv || !q.label ? fmtWhen(q.at) : new Date(q.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''); }
+function mrQuote(q) { return '<p class="mrq">' + (q.conv ? '<span class="txtbtn" data-a="insopen:' + q.conv + '">' + esc(q.text) + '</span>' : '<span class="mrqt">' + esc(q.text) + '</span>') + ' <small>' + mrSrc(q) + '</small></p>'; }
 function mrSug() {
   var l = MR.sug || []; if (!l.length) return '';
   return '<h3 class="insgh">Suggested ' + l.length + '</h3>' + l.map(function (s) {
@@ -3533,7 +3534,7 @@ SCREEN.reflect = function () {
     var head = tab === 'tense' ? (r.tense ? 'Tense now' : 'From your last tense stretch') : (r.tense ? 'From calm times' : 'Calm times');
     if (tab === 'tense' && !r.tense) { var last = {}; r.last_stretch_thoughts.forEach(function (i) { last[i] = 1; }); l = l.filter(function (x) { return last[x.id]; }); }
     return '<h3 class="insgh">' + head + ' ' + l.length + '</h3>' + (!l.length ? '<p class="empty">None</p>' : l.map(function (x) {
-      return '<div class="mrth" data-thought="' + x.id + '"><p>' + esc(x.text) + '</p><small>' + esc(fmtWhen(x.at)) + '</small><textarea class="inp" rows="2" placeholder="Rebuttal" data-d="rb:' + x.id + '">' + esc(x.rebuttal) + '</textarea></div>';
+      return '<div class="mrth" data-thought="' + x.id + '"><p>' + esc(x.text) + '</p><small class="mrsrc">' + mrSrc(x) + '</small><textarea class="inp" rows="2" placeholder="Rebuttal" data-d="rb:' + x.id + '">' + esc(x.rebuttal) + '</textarea></div>';
     }).join('')) + (r.pending ? '<small class="mrpend">Reading ' + r.pending + ' older messages</small>' : '');
   })();
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Reflect</h2></div></header><div class="mrtabs"><span class="' + (tab === 'tense' ? 'on' : '') + '" data-a="mrtab:tense">Tense</span><span class="' + (tab === 'calm' ? 'on' : '') + '" data-a="mrtab:calm">Calm</span></div>' + body);

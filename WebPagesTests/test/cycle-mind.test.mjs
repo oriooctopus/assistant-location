@@ -162,4 +162,19 @@ describe('my rules + reflect (webkit)', { skip: !haveWebkit }, () => {
     assert.deepEqual(st.calls.at(-1), ['SUG', { action: 'dismiss' }]);
     await o2.context.close();
   });
+
+  test('source labels: Reflect cards and Based-on quotes show the source label and date; only chat quotes link', async () => {
+    const st = { calls: [], rules: [], reflect: reflect(false) };
+    st.reflect.thoughts[0] = { ...th('t1', 'I need to decide whether to stay', 'tense', '2026-12-03T15:00:00Z'), label: 'Therapy (Irene) Dec 3', source: 'note' };
+    const q = (id, text, label, conv) => ({ id, text, label, at: '2026-12-01T21:00:00Z', ...(conv ? { conv, index: 0 } : {}) });
+    st.sug = [{ id: '40000000-0000-4000-8000-000000000001', when: 'w', remind: 'r', status: 'pending', other_sources: true, basis: { tense: [q('a', 'I could do better', 'Text to Esme Dec 1'), q('b', 'In chat', 'Chat', 'conv-9')], calm: [] } }];
+    const o = await open({ convs: seedX(), box: boxFor(st) });
+    await go(o, 'reflect'); await o.page.waitForSelector('.mrth');
+    assert.match(await o.page.textContent('.mrsrc'), /^Therapy \(Irene\) Dec 3$/);
+    await o.page.click('[data-a="back"]'); await go(o, 'myrules'); await o.page.waitForSelector('.mrsug');
+    await o.page.click('[data-a="mrbasis:40000000-0000-4000-8000-000000000001"]');
+    assert.deepEqual(await o.page.locator('.mrq small').allTextContents().then((l) => l.map((s) => s.split(' \u00b7 ')[0])), ['Text to Esme Dec 1', 'Chat']);
+    assert.equal(await o.page.locator('.mrq .txtbtn').count(), 1, 'only the chat quote links');
+    await o.context.close();
+  });
 });
