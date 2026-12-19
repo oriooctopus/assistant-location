@@ -1663,3 +1663,13 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .flq{margin:10px 0;padding:8px 10px;border-left:2px solid #ff2e88;background:#161616;border-radius:0 8px 8px 0;font-size:15px;line-height:1.4}
 .flr{display:flex;justify-content:space-between;gap:8px;margin:4px 0 0;font-size:13px;color:#aaa}
 .flr .ic{width:14px;height:14px}
+
+.mrrule,.mrth{padding:12px 0;border-bottom:1px solid #222}
+.mrrule label{display:block;font:600 12px "Space Grotesk",sans-serif;color:#888;margin:8px 0 4px}
+.mrrule .mrmeta{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.mrrule small,.mrth small,.mrpend{color:#888;font-size:12px}
+.mrth p{margin:0 0 4px;font:600 16px/1.35 "Space Grotesk",sans-serif;color:#fff}
+.mrth textarea.inp{margin-top:8px}
+.mrtabs{display:flex;gap:8px;margin:4px 0 8px}
+.mrtabs span{flex:1;text-align:center;padding:9px 0;border-radius:12px;background:#141414;border:1px solid #333;color:#aaa;font:600 15px "Space Grotesk",sans-serif}
+.mrtabs span.on{background:#2a2a2a;color:#fff;border-color:#555}

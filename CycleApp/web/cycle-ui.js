@@ -545,9 +545,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -604,7 +604,7 @@ var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, t
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', evaldetail: 'evals', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -2978,7 +2978,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
+function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
   var t = xs('techniques').filter(function (x) { return x.id === f.id; })[0];
@@ -3484,6 +3484,45 @@ SCREEN.evals = function () {
   };
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() + (loaded ? (evPoll(), evDerivePanel()) : '') +
     (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
+};
+// My rules + Reflect. Local copies paint at once; edits update the screen first and PATCH after (autosave on typing, flush on blur).
+var MR = { rules: null, ref: null, tab: null, seen: null, t: {} };
+function mrLoad() {
+  if (MR.seen !== ui.route) { MR.seen = ui.route; MR.rules = ui.route === 'myrules' ? null : MR.rules; MR.ref = ui.route === 'reflect' ? null : MR.ref; MR.loading = false; }
+  if (MR.loading || navigator.onLine === false) return;
+  var isR = ui.route === 'myrules'; if (isR ? MR.rules : MR.ref) return;
+  MR.loading = true;
+  guard(function () { return St.ins.call('GET', isR ? '/insights/my-rules' : '/insights/reflect').then(function (r) { if (isR) MR.rules = r.rules; else { MR.ref = r; if (!MR.tab) MR.tab = r.tense ? 'calm' : 'tense'; if (r.pending) setTimeout(function () { MR.ref = null; MR.loading = false; if (ui.route === 'reflect') render(); }, 4000); } MR.loading = false; render(); }); })();
+}
+function mrSave(key, path, body) { clearTimeout(MR.t[key]); MR.t[key] = setTimeout(function () { delete MR.t[key]; guard(function () { return St.ins.call('PATCH', path, body); })(); }, 600); }
+function mrTyped(k, el) {
+  var p = k.split(':'); evFit(el);
+  if (p[0] === 'rb') { var th = MR.ref.thoughts.filter(function (x) { return x.id === p[1]; })[0]; th.rebuttal = el.value; mrSave(k, '/insights/thoughts/' + p[1], { rebuttal: el.value }); return; }
+  var r = MR.rules.filter(function (x) { return x.id === p[1]; })[0]; r[p[2]] = el.value;
+  if (MR.fresh === p[1]) { clearTimeout(MR.t[k]); MR.t[k] = setTimeout(function () { delete MR.t[k]; if (!r.when.trim()) return; MR.fresh = null; guard(function () { return St.ins.call('POST', '/insights/my-rules', { id: r.id, when: r.when, remind: r.remind }); })(); }, 600); return; }
+  clearTimeout(MR.t[k]); MR.t[k] = setTimeout(function () { delete MR.t[k]; guard(function () { var b = {}; b[p[2]] = r[p[2]]; return St.ins.call('PATCH', '/insights/my-rules/' + p[1], b); })(); }, 600);
+}
+SCREEN.myrules = function () {
+  var ready = insBoot(); if (ready) mrLoad();
+  var l = ready && MR.rules;
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Rules</h2></div><span class="insib" data-a="mrnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' +
+    (!l ? '<div class="im a ld"><i class="spin"></i></div>' : !l.length ? '<p class="empty">None</p>' : l.map(function (r) {
+      return '<div class="mrrule" data-rule="' + r.id + '"><label>When</label><textarea class="inp" rows="1" data-d="mr:' + r.id + ':when">' + esc(r.when) + '</textarea><label>Remind me</label><textarea class="inp" rows="2" data-d="mr:' + r.id + ':remind">' + esc(r.remind) + '</textarea>' +
+        '<div class="mrmeta"><small>' + esc((r.history[r.history.length - 1] || {}).change || '') + ' ' + esc(fmtWhen(r.updated_at)) + (r.history.length > 1 ? ' · ' + r.history.length + ' changes' : '') + '</small><span class="txtbtn" data-a="mrdel:' + r.id + '">Delete</span></div></div>';
+    }).join('')));
+};
+SCREEN.reflect = function () {
+  var ready = insBoot(); if (ready) mrLoad();
+  var r = ready && MR.ref, tab = MR.tab || 'tense';
+  var body = !r ? '<div class="im a ld"><i class="spin"></i></div>' : (function () {
+    var l = r.thoughts.filter(function (x) { return x.tone === tab; });
+    var head = tab === 'tense' ? (r.tense ? 'Tense now' : 'From your last tense stretch') : (r.tense ? 'From calm times' : 'Calm times');
+    if (tab === 'tense' && !r.tense) { var last = {}; r.last_stretch_thoughts.forEach(function (i) { last[i] = 1; }); l = l.filter(function (x) { return last[x.id]; }); }
+    return '<h3 class="insgh">' + head + ' ' + l.length + '</h3>' + (!l.length ? '<p class="empty">None</p>' : l.map(function (x) {
+      return '<div class="mrth" data-thought="' + x.id + '"><p>' + esc(x.text) + '</p><small>' + esc(fmtWhen(x.at)) + '</small><textarea class="inp" rows="2" placeholder="Rebuttal" data-d="rb:' + x.id + '">' + esc(x.rebuttal) + '</textarea></div>';
+    }).join('')) + (r.pending ? '<small class="mrpend">Reading ' + r.pending + ' older messages</small>' : '');
+  })();
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Reflect</h2></div></header><div class="mrtabs"><span class="' + (tab === 'tense' ? 'on' : '') + '" data-a="mrtab:tense">Tense</span><span class="' + (tab === 'calm' ? 'on' : '') + '" data-a="mrtab:calm">Calm</span></div>' + body);
 };
 SCREEN.evaldetail = function () {
   var ready = insBoot(); if (ready) evLoad();
@@ -4871,6 +4910,7 @@ app.addEventListener('input', function (e) {
     return;
   }
   var k = e.target.getAttribute('data-d'); if (!k) return;
+  if (k.indexOf('mr:') === 0 || k.indexOf('rb:') === 0) { mrTyped(k, e.target); return; }
   if (k.indexOf('ev:') === 0) { evTyped(k, e.target.value); if (e.target.tagName === 'TEXTAREA') evFit(e.target); return; } // eval text lives in the cached scenario, not in ui.d or a draft
   ui.d[k] = e.target.value;
   saveDraft(draftKey());
@@ -5409,6 +5449,9 @@ var ACT = {
       }, function (e) { ui.evImporting = 0; render(); throw e; });
     });
   },
+  mrtab: function (k) { MR.tab = k; render(); },
+  mrnew: function () { var id = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); })), n = new Date().toISOString(); (MR.rules = MR.rules || []).push({ id: id, when: '', remind: '', updated_at: n, history: [{ at: n, change: 'created' }] }); MR.fresh = id; render(); var el = document.querySelector('[data-d="mr:' + id + ':when"]'); if (el) el.focus(); },
+  mrdel: function (id) { MR.rules = MR.rules.filter(function (r) { return r.id !== id; }); render(); guard(function () { return St.ins.call('DELETE', '/insights/my-rules/' + id); })(); },
   evdroptog: function () { ui.evDrop = !ui.evDrop; render(); },
   evstatus: function (a) { var p = a.split('|'); return evStatus(p[0], p[1]); },
   evfadd: function (label) {
