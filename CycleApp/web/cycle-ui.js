@@ -2632,7 +2632,7 @@ function insBody(text, mi, ver, state, streaming) {
 // Each block becomes a token in the text (so markdown never sees the tag) and is put back as chip + panel after the markdown is rendered.
 function insXpSplit(text) {
   var panels = [];
-  text = text.replace(/\s*<(example|why)>([\s\S]*?)<\/\1>/g, function (m, kind, body) { panels.push({ kind: kind, body: body.trim() }); return ' \u27e6' + (panels.length - 1) + '\u27e7'; });
+  text = text.replace(/\s*<(example|why)>([\s\S]*?)<\/\1>/g, function (m, kind, body) { panels.push({ kind: kind, body: body.trim() }); return '\u27e6' + (panels.length - 1) + '\u27e7'; }); // no space: the chip's margin is the gap
   return { text: text, panels: panels };
 }
 function insXpJoin(html, panels, mi) {

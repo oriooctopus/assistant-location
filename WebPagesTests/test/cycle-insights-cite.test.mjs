@@ -149,7 +149,7 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
   });
   test('example/why blocks: collapsed chips after the point, tap opens the block on the same frame with its footnote still tappable, a partial block is held back while streaming, an old answer is unchanged', async () => {
     const SRC = [{ n: 1, label: 'BPD research', file: 'shame.md', excerpt: 'shame precedes urges', context: 'a\nshame precedes urges\nb', verified: true }];
-    const TEXT = 'Offer her company gently, then give her space. <example>Knock and say "I\'m here if you want company", then leave the door ajar.</example>\n\n- Don\'t bring up the fight yet. <why>Shame [precedes urges][^1] to self-injure.</why>';
+    const TEXT = 'Offer her company gently, then give her space. <example>Knock and say "I\'m here if you want company", then leave the door ajar.</example>\n\n- Don\'t bring up the fight yet. <why>Shame precedes [urges to self-injure][^1].</why>';
     const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
     await o.page.click('[data-a="tab:insights"]');
     await o.page.fill('[data-d="ins_msg"]', 'q');
@@ -174,6 +174,11 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.page.tap('.im.a .xchip >> nth=1');
     assert.equal((await o.page.$$('.im.a .xpn')).length, 2);
     assert.equal(await o.page.textContent('.im.a .xpn.why'), 'Shame precedes urges to self-injure.');
+    // Spacing: a chip sits one margin (6px) after its point with no text space; the source dot hugs the word before it and the period after it.
+    const gaps = await o.page.evaluate(() => { const end = (t) => { const i = t.textContent.trimEnd().length, r = document.createRange(); r.setStart(t, i - 1); r.setEnd(t, i); return r.getBoundingClientRect().right; }; const c = document.querySelector('.im.a .xchip'), d = document.querySelector('.im.a .xpn.why sup.fn'), dot = d.getBoundingClientRect(), cs = getComputedStyle(d), q = document.createRange(); q.setStart(d.nextSibling, 0); q.setEnd(d.nextSibling, 1); return { chip: Math.round(c.getBoundingClientRect().left - end(c.previousSibling)), before: Math.round(dot.left + parseFloat(cs.paddingLeft) - end(d.previousSibling)), after: Math.round(q.getBoundingClientRect().left - (dot.right - parseFloat(cs.paddingRight))), border: cs.borderBottomWidth }; });
+    assert.ok(gaps.chip >= 4 && gaps.chip <= 8, 'chip gap ' + JSON.stringify(gaps));
+    assert.ok(gaps.before <= 2 && gaps.after <= 1, 'dot gaps ' + JSON.stringify(gaps));
+    assert.equal(gaps.border, '0px', 'the Fight notes .p2 .fn divider never reaches the dot');
     assert.equal(await o.page.evaluate(() => [...document.querySelectorAll('.im.a .xpn')].map((e) => e.classList[1]).join()), 'example,why', 'blocks keep reading order');
     await o.page.tap('.im.a .xpn.why sup.fn[data-a^="cite:"]');
     await o.page.waitForSelector('.bs.cite');
