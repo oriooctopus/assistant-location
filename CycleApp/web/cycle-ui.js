@@ -3492,7 +3492,7 @@ function mrLoad() {
   if (MR.loading || navigator.onLine === false) return;
   var isR = ui.route === 'myrules'; if (isR ? MR.rules : MR.ref) return;
   MR.loading = true;
-  guard(function () { return St.ins.call('GET', isR ? '/insights/my-rules' : '/insights/reflect').then(function (r) { if (isR) MR.rules = r.rules; else { MR.ref = r; if (!MR.tab) MR.tab = r.tense ? 'calm' : 'tense'; if (r.pending) setTimeout(function () { MR.ref = null; MR.loading = false; if (ui.route === 'reflect') render(); }, 4000); } MR.loading = false; render(); }); })();
+  guard(function () { return (isR ? St.ins.call('GET', '/insights/suggestions').then(function (s) { MR.sug = s.suggestions; }) : Promise.resolve()).then(function () { return St.ins.call('GET', isR ? '/insights/my-rules' : '/insights/reflect'); }).then(function (r) { if (isR) MR.rules = r.rules; else { MR.ref = r; if (!MR.tab) MR.tab = r.tense ? 'calm' : 'tense'; if (r.pending) setTimeout(function () { MR.ref = null; MR.loading = false; if (ui.route === 'reflect') render(); }, 4000); } MR.loading = false; render(); }); })();
 }
 function mrSave(key, path, body) { clearTimeout(MR.t[key]); MR.t[key] = setTimeout(function () { delete MR.t[key]; guard(function () { return St.ins.call('PATCH', path, body); })(); }, 600); }
 function mrTyped(k, el) {
@@ -3502,11 +3502,24 @@ function mrTyped(k, el) {
   if (MR.fresh === p[1]) { clearTimeout(MR.t[k]); MR.t[k] = setTimeout(function () { delete MR.t[k]; if (!r.when.trim()) return; MR.fresh = null; guard(function () { return St.ins.call('POST', '/insights/my-rules', { id: r.id, when: r.when, remind: r.remind }); })(); }, 600); return; }
   clearTimeout(MR.t[k]); MR.t[k] = setTimeout(function () { delete MR.t[k]; guard(function () { var b = {}; b[p[2]] = r[p[2]]; return St.ins.call('PATCH', '/insights/my-rules/' + p[1], b); })(); }, 600);
 }
+
+function mrQuote(q) { return '<p class="mrq"><span class="txtbtn" data-a="insopen:' + q.conv + '">' + esc(q.text) + '</span> <small>' + esc(fmtWhen(q.at)) + '</small></p>'; }
+function mrSug() {
+  var l = MR.sug || []; if (!l.length) return '';
+  return '<h3 class="insgh">Suggested ' + l.length + '</h3>' + l.map(function (s) {
+    var ed = MR.sugEdit === s.id, open = MR.sugOpen === s.id;
+    return '<div class="mrrule mrsug" data-sug="' + s.id + '"><label>When</label>' + (ed ? '<textarea class="inp" rows="1" data-d="sg:' + s.id + ':when">' + esc(s.when) + '</textarea>' : '<p class="mrv">' + esc(s.when) + '</p>') +
+      '<label>Remind me</label>' + (ed ? '<textarea class="inp" rows="2" data-d="sg:' + s.id + ':remind">' + esc(s.remind) + '</textarea>' : '<p class="mrv">' + esc(s.remind) + '</p>') +
+      '<span class="txtbtn" data-a="mrbasis:' + s.id + '">Based on ' + (open ? '\u2212' : '+') + '</span>' +
+      (open ? '<div class="mrbasis">' + (s.basis.tense.length ? '<label>Tense</label>' + s.basis.tense.map(mrQuote).join('') : '') + (s.basis.calm.length ? '<label>Calm</label>' + s.basis.calm.map(mrQuote).join('') : '') + '</div>' : '') +
+      '<div class="mrmeta"><span class="txtbtn" data-a="mrsugno:' + s.id + '">Dismiss</span>' + (ed ? '' : '<span class="txtbtn" data-a="mrsugedit:' + s.id + '">Edit</span>') + '<span class="txtbtn mrok" data-a="mrsugok:' + s.id + '">Accept</span></div></div>';
+  }).join('');
+}
 SCREEN.myrules = function () {
   var ready = insBoot(); if (ready) mrLoad();
   var l = ready && MR.rules;
-  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Rules</h2></div><span class="insib" data-a="mrnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' +
-    (!l ? '<div class="im a ld"><i class="spin"></i></div>' : !l.length ? '<p class="empty">None</p>' : l.map(function (r) {
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Rules</h2></div><span class="insib" data-a="mrnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + (l ? mrSug() + ((MR.sug || []).length ? '<h3 class="insgh">Rules ' + l.length + '</h3>' : '') : '') +
+    (!l ? '<div class="im a ld"><i class="spin"></i></div>' : !l.length ? ((MR.sug || []).length ? '' : '<p class="empty">None</p>') : l.map(function (r) {
       return '<div class="mrrule" data-rule="' + r.id + '"><label>When</label><textarea class="inp" rows="1" data-d="mr:' + r.id + ':when">' + esc(r.when) + '</textarea><label>Remind me</label><textarea class="inp" rows="2" data-d="mr:' + r.id + ':remind">' + esc(r.remind) + '</textarea>' +
         '<div class="mrmeta"><small>' + esc((r.history[r.history.length - 1] || {}).change || '') + ' ' + esc(fmtWhen(r.updated_at)) + (r.history.length > 1 ? ' · ' + r.history.length + ' changes' : '') + '</small><span class="txtbtn" data-a="mrdel:' + r.id + '">Delete</span></div></div>';
     }).join('')));
@@ -4910,6 +4923,7 @@ app.addEventListener('input', function (e) {
     return;
   }
   var k = e.target.getAttribute('data-d'); if (!k) return;
+  if (k.indexOf('sg:') === 0) { var q = k.split(':'); MR.sug.filter(function (x) { return x.id === q[1]; })[0][q[2]] = e.target.value; evFit(e.target); return; }
   if (k.indexOf('mr:') === 0 || k.indexOf('rb:') === 0) { mrTyped(k, e.target); return; }
   if (k.indexOf('ev:') === 0) { evTyped(k, e.target.value); if (e.target.tagName === 'TEXTAREA') evFit(e.target); return; } // eval text lives in the cached scenario, not in ui.d or a draft
   ui.d[k] = e.target.value;
@@ -5448,6 +5462,14 @@ var ACT = {
         ui.evImporting = 0; ui.insXFor = ui.insXFor || {}; delete ui.insXFor.evals; render();
       }, function (e) { ui.evImporting = 0; render(); throw e; });
     });
+  },
+  mrbasis: function (id) { MR.sugOpen = MR.sugOpen === id ? null : id; render(); },
+  mrsugedit: function (id) { MR.sugEdit = id; render(); var el = document.querySelector('[data-d="sg:' + id + ':when"]'); if (el) el.focus(); },
+  mrsugno: function (id) { MR.sug = MR.sug.filter(function (s) { return s.id !== id; }); render(); guard(function () { return St.ins.call('PATCH', '/insights/suggestions/' + id, { action: 'dismiss' }); })(); },
+  mrsugok: function (id) {
+    var s = MR.sug.filter(function (x) { return x.id === id; })[0], n = new Date().toISOString(); MR.sug = MR.sug.filter(function (x) { return x.id !== id; }); MR.sugEdit = null;
+    var tmp = { id: id, when: s.when, remind: s.remind, updated_at: n, history: [{ at: n, change: 'created' }] }; MR.rules.push(tmp); render();
+    guard(function () { return St.ins.call('PATCH', '/insights/suggestions/' + id, { action: 'accept', when: s.when, remind: s.remind }).then(function (r) { tmp.id = r.rule.id; tmp.history = r.rule.history; tmp.updated_at = r.rule.updated_at; render(); }); })();
   },
   mrtab: function (k) { MR.tab = k; render(); },
   mrnew: function () { var id = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); })), n = new Date().toISOString(); (MR.rules = MR.rules || []).push({ id: id, when: '', remind: '', updated_at: n, history: [{ at: n, change: 'created' }] }); MR.fresh = id; render(); var el = document.querySelector('[data-d="mr:' + id + ':when"]'); if (el) el.focus(); },

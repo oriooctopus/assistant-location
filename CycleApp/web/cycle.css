@@ -1673,3 +1673,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .mrtabs{display:flex;gap:8px;margin:4px 0 8px}
 .mrtabs span{flex:1;text-align:center;padding:9px 0;border-radius:12px;background:#141414;border:1px solid #333;color:#aaa;font:600 15px "Space Grotesk",sans-serif}
 .mrtabs span.on{background:#2a2a2a;color:#fff;border-color:#555}
+
+.mrsug{background:#101010;border:1px solid #2a2a2a;border-radius:14px;padding:12px;margin:8px 0}
+.mrsug .mrv{margin:0;font:600 16px/1.35 "Space Grotesk",sans-serif;color:#fff}
+.mrsug .mrbasis{margin:6px 0}.mrq{margin:4px 0;font-size:14px;color:#ddd}
+.mrsug .mrok{color:#e0457b}
+.mrsug .mrmeta{gap:16px;justify-content:flex-start}.mrsug .mrmeta .mrok{margin-left:auto}
+.mrq .txtbtn{text-transform:none;letter-spacing:0;font:500 14px/1.35 "Space Grotesk",sans-serif;color:#ddd;text-decoration:underline #444}.mrq small{display:block;margin-top:2px}

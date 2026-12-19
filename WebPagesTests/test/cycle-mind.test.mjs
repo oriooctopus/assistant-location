@@ -78,6 +78,9 @@ describe('my rules + reflect (webkit)', { skip: !haveWebkit }, () => {
     if (req.path === '/insights/my-rules' && req.method === 'POST') { st.calls.push(['POST', req.body]); const r = rule(req.body.id, req.body.when, req.body.remind); st.rules.push(r); return { status: 200, body: { rule: r } }; }
     let m = req.path.match(/^\/insights\/my-rules\/(.+)$/);
     if (m) { st.calls.push([req.method, req.body]); const r = st.rules.find((x) => x.id === m[1]); if (req.method === 'PATCH') Object.assign(r, req.body); else st.rules.splice(st.rules.indexOf(r), 1); return { status: 200, body: { rule: r, ok: true } }; }
+    if (req.path === '/insights/suggestions') return { status: 200, body: { suggestions: st.sug || [] } };
+    m = req.path.match(/^\/insights\/suggestions\/(.+)$/);
+    if (m) { if (st.hold) await st.hold; st.calls.push(['SUG', req.body]); if (req.body.action === 'accept') st.rules.push(rule('20000000-0000-4000-8000-00000000000' + st.rules.length, req.body.when, req.body.remind)); return { status: 200, body: { rule: st.rules.at(-1), ok: true } }; }
     if (req.path === '/insights/reflect') return { status: 200, body: st.reflect };
     m = req.path.match(/^\/insights\/thoughts\/(.+)$/);
     if (m) { st.calls.push(['PATCH', req.body]); st.reflect.thoughts.find((x) => x.id === m[1]).rebuttal = req.body.rebuttal; return { status: 200, body: { thought: {} } }; }
@@ -126,5 +129,37 @@ describe('my rules + reflect (webkit)', { skip: !haveWebkit }, () => {
     assert.equal((await o.page.textContent('.insgh')).trim(), 'From calm times 1');
     assert.equal(await o.page.inputValue('[data-d="rb:c1"]'), 'yes, usually');
     await o.context.close();
+  });
+
+  test('suggested: cards render above the rules with quotes linking to the chat; Accept shows the rule on the same frame; Edit then accept sends the edit; Dismiss removes', async () => {
+    const q = (id, text, conv) => ({ id, text, at: '2026-12-01T21:00:00Z', conv, index: 0 });
+    const sug = (id, when, remind) => ({ id, when, remind, status: 'pending', basis: { tense: [q('a', 'I could do better', 'conv-1')], calm: [q('b', 'She is lovely', 'conv-2')] } });
+    const st = { calls: [], rules: [rule(R1, 'seed when', 'seed remind')], sug: [sug('30000000-0000-4000-8000-000000000001', 'I think I could do better', 'She is lovely'), sug('30000000-0000-4000-8000-000000000002', 'Money spiral', 'We are fine')] };
+    let release; st.hold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(), box: boxFor(st) });
+    await go(o, 'myrules'); await o.page.waitForSelector('.mrsug');
+    assert.equal(await o.page.locator('.mrsug').count(), 2);
+    assert.equal((await o.page.textContent('.insgh')).trim(), 'Suggested 2');
+    assert.equal(await o.page.locator('.mrq').count(), 0, 'Based on is collapsed');
+    await o.page.click('[data-a="mrbasis:30000000-0000-4000-8000-000000000001"]');
+    assert.deepEqual(await o.page.locator('.mrq .txtbtn').evaluateAll((e) => e.map((x) => x.getAttribute('data-a'))), ['insopen:conv-1', 'insopen:conv-2']);
+    await o.page.click('[data-a="mrsugok:30000000-0000-4000-8000-000000000001"]'); // box is held: the frame after the tap already shows it
+    assert.equal(await o.page.locator('.mrsug').count(), 1); assert.equal(await o.page.locator('.mrrule:not(.mrsug)').count(), 2);
+    assert.equal(await o.page.inputValue('[data-d="mr:30000000-0000-4000-8000-000000000001:when"]'), 'I think I could do better');
+    release(); await o.page.waitForTimeout(300);
+    assert.deepEqual(st.calls.at(-1), ['SUG', { action: 'accept', when: 'I think I could do better', remind: 'She is lovely' }]);
+    await o.page.click('[data-a="mrsugedit:30000000-0000-4000-8000-000000000002"]');
+    await o.page.fill('[data-d="sg:30000000-0000-4000-8000-000000000002:remind"]', 'We are fine, I checked.');
+    await o.page.click('[data-a="mrsugok:30000000-0000-4000-8000-000000000002"]'); await o.page.waitForTimeout(300);
+    assert.deepEqual(st.calls.at(-1), ['SUG', { action: 'accept', when: 'Money spiral', remind: 'We are fine, I checked.' }]);
+    assert.equal(await o.page.locator('.mrsug').count(), 0);
+    await o.context.close();
+    st.sug = [sug('30000000-0000-4000-8000-000000000003', 'x', 'y')];
+    const o2 = await open({ convs: seedX(), box: boxFor(st) });
+    await go(o2, 'myrules'); await o2.page.waitForSelector('.mrsug');
+    await o2.page.click('[data-a="mrsugno:30000000-0000-4000-8000-000000000003"]');
+    assert.equal(await o2.page.locator('.mrsug').count(), 0); await o2.page.waitForTimeout(300);
+    assert.deepEqual(st.calls.at(-1), ['SUG', { action: 'dismiss' }]);
+    await o2.context.close();
   });
 });
