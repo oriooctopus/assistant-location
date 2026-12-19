@@ -1739,6 +1739,18 @@
     }
     rerenderRecent();
   }
+  /** A loose dictation (Insert, or a late poll) whose transcript is empty, blank or failed: the clip stays behind a Failed row (Play / Retry / Discard). Retry brings the text back as a held note. */
+  function keepFailedVoice(id, msg) {
+    delete handledVoice[id];
+    var launch = launchForVoice({ id: id });
+    if (launch) { updateVoiceLaunch(launch.localId, { voiceId: id, status: 'failed', error: msg }); return; }
+    var snap = { project: '', prefix: '', attachmentIds: [], pendingIds: [], autoSkill: true, portuguese: false, notify: false };
+    if (!addVoiceLaunch({ localId: 'loose-' + id, voiceId: id, loose: true, snap: snap, status: 'failed', error: msg, at: Date.now() })) {
+      showError("Couldn't save the failed voice note on this device; it stays on the phone and shows again on the next load.");
+      return;
+    }
+    rerenderRecent();
+  }
   function sendHeldVoiceNote(l) {
     startSessionWith(l.snap.project, l.text, [], false, [], l.snap.autoSkill, l.voiceId, l.localId, undefined, false);
   }
@@ -2115,7 +2127,7 @@
     if (target === 'launcher' && (autoSend ? autoSend.portuguese : portuguese)) stopParams.lang = 'pt';
     GLBridge.call('voiceStop', stopParams, { timeoutMs: VOICE_STOP_TIMEOUT_MS }).then(function (res) {
       settle();
-      var text = res && res.text;
+      var text = ((res && res.text) || '').trim();
       var code = res && res.code;
       // mic_denied is NOT expected here -- voiceStop only ever runs after a
       // voiceStart that already succeeded, so a mid-recording permission
@@ -2130,8 +2142,7 @@
         if (code === 'failed') console.error('transcription failed', res.error);
         var why = code === 'failed' ? "Couldn't transcribe" : "Didn't catch anything";
         if (autoSend || sink) { failLaunch(why, res.id); return; }
-        showError(why);
-        if (res.id) ackVoice(res.id).catch(function () {});
+        keepFailedVoice(res.id, why);
         return;
       }
       // "acked": while native waited on its outbox flush, pollVoice delivered this
@@ -2156,7 +2167,7 @@
         return;
       }
       if (!text) {
-        if (autoSend || sink) failLaunch('Transcription failed', res.id); else showError('Transcription failed.');
+        if (autoSend || sink) failLaunch('Transcription failed', res.id); else keepFailedVoice(res.id, "Didn't catch anything");
         return;
       }
       // A concurrent pollVoice may already have started this one.
@@ -2178,7 +2189,7 @@
       if (err.message === 'timeout') {
         if (sink) sink.store.update(sink.localId, { status: 'waiting' }); else updateVoiceLaunch(launchId, { status: 'waiting' });
         pollVoice();
-      } else { console.error("Couldn't transcribe", err); failLaunch("Couldn't transcribe"); }
+      } else { console.error("Couldn't transcribe", err); failLaunch("Couldn't transcribe"); pollVoice(); }
     });
   }
 
@@ -2216,7 +2227,10 @@
         handledVoice[r.id] = true;
         var launch = launchForVoice(r);
         if (launch && launch.status === 'held') return; // waits for Send / Edit / Discard on its row
-        if (launch) {
+        if (!(r.text || '').trim() && !replyLaunchForVoice(r) && !clarifyLaunches.forVoice(r)) { keepFailedVoice(r.id, "Didn't catch anything"); return; }
+        if (launch && launch.loose) {
+          updateVoiceLaunch(launch.localId, { status: 'held', text: r.text, error: null });
+        } else if (launch) {
           var snap = launch.snap;
           startSessionWith(snap.project, [snap.prefix, r.text].filter(Boolean).join(' '), snap.attachmentIds, false, snap.pendingIds, snap.autoSkill, r.id, launch.localId, undefined, snap.portuguese, snap.notify);
         } else if (replyLaunchForVoice(r)) {
@@ -2252,8 +2266,8 @@
         }
         if (handledVoice[r.id] || voiceOwnedByStart(r.id)) return;
         handledVoice[r.id] = true;
-        console.error('saved voice note failed to transcribe', r.error); showError("Couldn't transcribe");
-        ackVoice(r.id).catch(function () {});
+        console.error('saved voice note failed to transcribe', r.error);
+        keepFailedVoice(r.id, "Couldn't transcribe");
       });
       // A launch from an earlier page life that native never heard of: the app died before the recording was queued. Say so loudly.
       var all = readVoiceLaunches();

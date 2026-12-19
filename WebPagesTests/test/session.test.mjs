@@ -6154,3 +6154,115 @@ test('photo-only Start asks first: the modal shows on the tap and nothing is sen
   assert.deepEqual(second.calls[0].attachments, [idForBuffer(fakeImage('shot.png').buffer)]);
   await second.context.close();
 });
+
+// --- voice-capture rule: an empty, blank or failed transcript NEVER acks (deletes) the clip; a Failed row keeps it ---
+
+const VOICE_LAUNCHES = 'gl-session-voice-launches-v1';
+const failedRow = (page) => page.locator('.gl-row-failed');
+const rowActions = (page) => page.locator('.gl-row-failed button').allTextContents();
+
+for (const [name, stop] of [
+  ['empty transcript', { code: 'empty_transcript', id: 'v1' }],
+  ['failed transcription', { code: 'failed', id: 'v1', error: 'transcription failed (HTTP 422)' }],
+  ['blank text', { text: '   ', id: 'v1' }],
+]) {
+  test(`Insert-path dictation, ${name}: the clip is NOT acked, a Failed row keeps Play/Retry/Discard, the prompt is untouched`, async () => {
+    const bodies = [];
+    const { context, page } = await slidePage(bodies);
+    await mockVoice(page, { voiceStop: stop });
+    await stopViaInsert(page);
+    await page.waitForSelector('.gl-row-failed');
+    assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
+    assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the clip must stay');
+    assert.equal(await page.inputValue('#session-prompt'), 'typed words', 'nothing inserted');
+    assert.equal(bodies.length, 0);
+    await context.close();
+  });
+}
+
+test('tap-stop auto-send, blank text: nothing is posted, the clip is NOT acked, a Failed row keeps Retry/Discard', async () => {
+  const bodies = [];
+  const { context, page } = await slidePage(bodies);
+  await mockVoice(page, { voiceStop: { text: '   ', id: 'v1' } });
+  await page.click('#session-record-btn');
+  await page.waitForSelector('.gl-row-failed');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  assert.equal(bodies.length, 0);
+  assert.ok((await rowActions(page)).includes('Retry'));
+  await context.close();
+});
+
+test('Insert-path Failed row: Discard acks the clip; Retry sends voiceRetry and the retried transcript comes back as a held note, never auto-sent', async () => {
+  const bodies = [];
+  const { context, page } = await slidePage(bodies);
+  await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
+  await stopViaInsert(page);
+  await page.waitForSelector('.gl-row-failed');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  assert.equal((await callsTo(page, 'voiceRetry')).length, 1);
+  const launchId = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k)))[0], VOICE_LAUNCHES);
+  await mockVoice(page, { voicePending: { ready: [{ id: 'v1', launchId, text: 'late words' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-recent-list').textContent));
+  assert.equal(bodies.length, 0, 'held for Send/Edit/Discard, not sent');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await context.close();
+});
+
+test('Insert-path Failed row Discard acks the clip and removes the row', async () => {
+  const { context, page } = await slidePage([]);
+  await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' } });
+  await stopViaInsert(page);
+  await page.waitForSelector('.gl-row-failed');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.waitForSelector('.gl-row-failed', { state: 'detached' });
+  assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['v1']);
+  await context.close();
+});
+
+for (const [name, item] of [
+  ['No speech detected', { error: 'No speech detected' }],
+  ['rejected HTTP 415', { error: 'transcription failed (HTTP 415)' }],
+]) {
+  test(`pollVoice, loose dictation in failed[] (${name}): the clip is NOT acked and a Failed row keeps Play/Retry/Discard`, async () => {
+    const context = await browser.newContext({ hasTouch: true });
+    await context.addInitScript(buildMockBridgeScript(baseConfig()));
+    await routeProjects(context); await routeRecent(context);
+    const page = await newSessionPage(context);
+    await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v3', launchId: 'nomatch', ...item }], pending: [], waiting: 0 } });
+    await pollNow(page);
+    await page.waitForSelector('.gl-row-failed');
+    assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
+    assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+    await pollNow(page);
+    assert.equal(await failedRow(page).count(), 1, 'a repeated poll does not duplicate the row');
+    await context.close();
+  });
+}
+
+test('pollVoice, loose dictation ready with blank text: not inserted or held, the clip is NOT acked, a Failed row keeps Retry/Discard', async () => {
+  const context = await browser.newContext({ hasTouch: true });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context); await routeRecent(context);
+  const page = await newSessionPage(context);
+  await mockVoice(page, { voicePending: { ready: [{ id: 'v3', launchId: 'nomatch', text: '  ' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForSelector('.gl-row-failed');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  assert.equal(await page.inputValue('#session-prompt'), '');
+  await pollNow(page);
+  assert.equal(await failedRow(page).count(), 1);
+  await context.close();
+});
+
+test('launcher mic, voiceStop rejects: the failed launch asks native for its clip (voicePending) so the row can gain Retry', async () => {
+  const bodies = [];
+  const { context, page } = await slidePage(bodies);
+  await page.evaluate(() => window.__glMock.configure({ errors: { voiceStop: 'upload failed' } }));
+  const before = (await callsTo(page, 'voicePending')).length;
+  await page.click('#session-record-btn');
+  await page.waitForSelector('.gl-row-failed');
+  await page.waitForFunction((n) => window.__glCallLog.filter((c) => c.method === 'voicePending').length > n, before);
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await context.close();
+});
