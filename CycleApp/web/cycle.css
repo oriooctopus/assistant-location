@@ -1080,7 +1080,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .im.u{align-self:flex-end;background:var(--pk);color:#0a0a0a;font-weight:600}
 .im.a{align-self:flex-start;background:#161616;border:1px solid #262626;color:#fff}
 .im.a.up{border-color:var(--pk)}
-.im.a p{margin:0 0 8px}.im.a p:last-child,.im.a ul:last-child,.im.a ol:last-child{margin-bottom:0}
+.im.a b{font-weight:700;-webkit-text-stroke:.6px currentColor}.im.a p{margin:0 0 8px}.im.a p:last-child,.im.a ul:last-child,.im.a ol:last-child{margin-bottom:0}
 .im.a ul,.im.a ol{margin:0 0 8px;padding-left:20px}
 .im.a h4{margin:0 0 6px;font-size:16px}
 .im.a code{background:#222;padding:1px 5px;border-radius:5px}

@@ -158,6 +158,7 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await feed({ t: 'done', conversation_id: 'x', answer: 'It\u2019s on the brief. **Topic:** dates with no room. **The question to bring:** what helps?\n\nKeep it **short: ok** now.', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 });
     await o.page.waitForSelector('.im.a p');
     assert.deepEqual(await o.page.$$eval('.im.a p', (e) => e.map((x) => x.textContent)), ['It\u2019s on the brief.', 'Topic: dates with no room.', 'The question to bring: what helps?', 'Keep it short: ok now.']);
+    assert.equal(await o.page.$eval('.im.a b', (e) => getComputedStyle(e).webkitTextStrokeWidth), '0.6px', 'bold in answers is stroked heavier than the 700 face alone');
     await o.context.close();
   });
   test('example/why blocks: collapsed chips after the point, tap opens the block on the same frame with its footnote still tappable, a partial block is held back while streaming, an old answer is unchanged', async () => {
