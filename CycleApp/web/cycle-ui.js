@@ -2625,6 +2625,7 @@ function insRedoHtml() { return ui.insRedo ? '<div class="im err" data-a="insred
 function insBody(text, mi, ver, state, streaming) {
   // While streaming, a [phrase][^n] shows as the plain phrase and a marker not yet closed is held back.
   if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '').replace(/\s*<(example|why)>(?![\s\S]*<\/\1>)[\s\S]*$/, '').replace(/<\/?(e(x(a(m(p(l(e)?)?)?)?)?)?|w(h(y)?)?)?$/, '');
+  text = text.replace(/([.!?]["”’)]?)[ \t]+(\*\*[^*\n]{1,40}:\*\*)/g, '$1\n\n$2'); // a bold 'Label:' after a sentence starts its own paragraph
   var xp = insXpSplit(text);
   return insCite(insXpJoin(insBodyRaw(xp.text, mi, ver, state, streaming), xp.panels, mi), mi);
 }

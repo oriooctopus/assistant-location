@@ -147,6 +147,19 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     assert.ok((await o.page.textContent('.bs.cite .cq')).includes('the session'));
     await o.context.close();
   });
+  test('a bold Label: run on after a sentence renders as its own paragraph; a label opening a paragraph or bold mid-sentence is untouched', async () => {
+    const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
+    await o.page.click('[data-a="tab:insights"]');
+    await o.page.fill('[data-d="ins_msg"]', 'q');
+    await o.page.click('[data-a="inssend"]');
+    await o.page.waitForSelector('.im.st.ld .spin');
+    const feed = (e) => o.page.evaluate((x) => window.__sc.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(x) + '\n\n')), e);
+    await feed({ t: 'start', mode: 'normal', model: 'opus' });
+    await feed({ t: 'done', conversation_id: 'x', answer: 'It\u2019s on the brief. **Topic:** dates with no room. **The question to bring:** what helps?\n\nKeep it **short: ok** now.', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 });
+    await o.page.waitForSelector('.im.a p');
+    assert.deepEqual(await o.page.$$eval('.im.a p', (e) => e.map((x) => x.textContent)), ['It\u2019s on the brief.', 'Topic: dates with no room.', 'The question to bring: what helps?', 'Keep it short: ok now.']);
+    await o.context.close();
+  });
   test('example/why blocks: collapsed chips after the point, tap opens the block on the same frame with its footnote still tappable, a partial block is held back while streaming, an old answer is unchanged', async () => {
     const SRC = [{ n: 1, label: 'BPD research', file: 'shame.md', excerpt: 'shame precedes urges', context: 'a\nshame precedes urges\nb', verified: true }];
     const TEXT = 'Offer her company gently, then give her space. <example>Knock and say "I\'m here if you want company", then leave the door ajar.</example>\n\n- Don\'t bring up the fight yet. <why>Shame precedes [urges to self-injure][^1].</why>';
