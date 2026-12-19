@@ -1740,12 +1740,12 @@
     rerenderRecent();
   }
   /** A loose dictation (Insert, or a late poll) whose transcript is empty, blank or failed: the clip stays behind a Failed row (Play / Retry / Discard). Retry brings the text back as a held note. */
-  function keepFailedVoice(id, msg) {
+  function keepFailedVoice(id, msg, owner) {
     delete handledVoice[id];
     var launch = launchForVoice({ id: id });
     if (launch) { updateVoiceLaunch(launch.localId, { voiceId: id, status: 'failed', error: msg }); return; }
     var snap = { project: '', prefix: '', attachmentIds: [], pendingIds: [], autoSkill: true, portuguese: false, notify: false };
-    if (!addVoiceLaunch({ localId: 'loose-' + id, voiceId: id, loose: true, snap: snap, status: 'failed', error: msg, at: Date.now() })) {
+    if (!addVoiceLaunch({ localId: 'loose-' + id, voiceId: id, loose: true, snap: snap, status: 'failed', error: msg, at: Date.now(), replySessionId: owner && owner.replySessionId, clarifyStartKey: owner && owner.clarifyStartKey })) {
       showError("Couldn't save the failed voice note on this device; it stays on the phone and shows again on the next load.");
       return;
     }
@@ -1928,7 +1928,7 @@
     var rec = clarifyLaunches.read()[localId];
     if (!rec) return;
     clarifyLaunches.remove(localId);
-    if (voiceId || rec.voiceId) ackVoice(voiceId || rec.voiceId).catch(function () {});
+    if (voiceId || rec.voiceId) keepFailedVoice(voiceId || rec.voiceId, msg, { clarifyStartKey: rec.startKey });
     if (rec.startKey === clarifyStartKey) {
       clarifyTextEl.value = [rec.prefix, clarifyTextEl.value.trim()].filter(Boolean).join(' ');
       restoreClarifyShots(rec.shots);
@@ -2031,8 +2031,8 @@
     var rec = readReplyLaunches()[localId];
     if (!rec) return;
     updateReplyLaunch(localId, { status: 'failed', error: msg });
-    // The audio cannot be re-attached to a reply, and the text is being restored: native can drop the recording.
-    if (voiceId || rec.voiceId) ackVoice(voiceId || rec.voiceId).catch(function () {});
+    // The text is restored below; the clip stays behind a launcher Failed row, whose Retry puts the transcript in that session's reply draft.
+    if (voiceId || rec.voiceId) keepFailedVoice(voiceId || rec.voiceId, msg, { replySessionId: rec.sessionId });
     var d = openDetailFor(rec.sessionId);
     if (d) restoreFailedReplyLaunches(d);
     else showError(msg + ' Your reply text is back in that session\'s reply box.');
@@ -2227,8 +2227,28 @@
         handledVoice[r.id] = true;
         var launch = launchForVoice(r);
         if (launch && launch.status === 'held') return; // waits for Send / Edit / Discard on its row
-        if (!(r.text || '').trim() && !replyLaunchForVoice(r) && !clarifyLaunches.forVoice(r)) { keepFailedVoice(r.id, "Didn't catch anything"); return; }
-        if (launch && launch.loose) {
+        if (!(r.text || '').trim()) {
+          var blankReply = replyLaunchForVoice(r);
+          var blankClarify = clarifyLaunches.forVoice(r);
+          if (blankReply) failReplyLaunch(blankReply.localId, "Didn't catch anything", r.id);
+          else if (blankClarify) failClarifyLaunch(blankClarify.localId, "Didn't catch anything", r.id);
+          else keepFailedVoice(r.id, "Didn't catch anything");
+          return;
+        }
+        if (launch && launch.loose && launch.replySessionId) {
+          // Retried dictation for a reply: appended to that session's reply draft (the open box, else the stored draft), never sent.
+          var rd = openDetailFor(launch.replySessionId);
+          if (rd) insertVoiceText(r.text, rd);
+          else {
+            var dk = REPLY_DRAFT_PREFIX + launch.replySessionId;
+            var cur = localStorage.getItem(dk) || '';
+            localStorage.setItem(dk, cur + (cur && !/\s$/.test(cur) ? ' ' : '') + r.text);
+          }
+          ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
+        } else if (launch && launch.loose && launch.clarifyStartKey === clarifyStartKey && clarifyStartKey) {
+          insertVoiceText(r.text, null, launch.clarifyStartKey);
+          ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
+        } else if (launch && launch.loose) {
           updateVoiceLaunch(launch.localId, { status: 'held', text: r.text, error: null });
         } else if (launch) {
           var snap = launch.snap;

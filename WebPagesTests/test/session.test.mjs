@@ -4163,11 +4163,12 @@ test('reply dictation, empty transcript: typed text and screenshots come back to
   await page.fill('#detail-reply', 'do not lose me');
   await page.setInputFiles('#detail-attach-input', fakeImage('keep.png'));
   await page.waitForSelector('#detail-thumbs .gl-thumb');
-  await mockVoice(page, { voiceStop: { code: 'empty_transcript' } });
+  await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'rv0' } });
   await page.click('#detail-record-btn');
   await page.waitForSelector('#detail-record-btn.recording');
   await page.click('#detail-record-btn');
   await page.waitForFunction(() => document.getElementById('detail-reply').value === 'do not lose me');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the clip is kept, not acked');
   assert.equal(await page.locator('#detail-thumbs .gl-thumb').count(), 1, 'screenshot restored');
   assert.match(await page.locator('#gl-error-text').textContent(), /Didn't catch anything/);
   assert.equal(await page.locator('.gl-bubble.pending').count(), 0);
@@ -4205,7 +4206,9 @@ test('reply dictation, failed transcription while the detail is closed: the text
   await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v7', error: 'asr down', launchId }], pending: [], waiting: 0 } });
   await pollNow(page);
   await page.waitForFunction(() => /Couldn't transcribe/.test(document.getElementById('gl-error-text').textContent));
-  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('.gl-row-failed'); // the clip stays behind a launcher row
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await page.click('#session-recent-list .gl-row:not(.gl-row-failed)');
   await page.waitForFunction(() => document.getElementById('detail-reply').value === 'still mine');
   assert.deepEqual(await replyLaunches(page), {});
   await context.close();
@@ -6264,5 +6267,80 @@ test('launcher mic, voiceStop rejects: the failed launch asks native for its cli
   await page.waitForSelector('.gl-row-failed');
   await page.waitForFunction((n) => window.__glCallLog.filter((c) => c.method === 'voicePending').length > n, before);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await context.close();
+});
+
+// --- reply / clarify mic: a failed, empty or blank transcript keeps the clip behind a launcher Failed row ---
+
+async function failedReplyDictation(stop) {
+  const r = await openDetailPage();
+  await r.page.fill('#detail-reply', 'mine');
+  await mockVoice(r.page, { voiceStop: stop, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
+  await r.page.click('#detail-record-btn');
+  await r.page.waitForSelector('#detail-record-btn.recording');
+  await r.page.click('#detail-record-btn');
+  await r.page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine');
+  await r.page.waitForTimeout(300);
+  await r.page.click('#gl-back-btn');
+  await r.page.waitForSelector('#gl-launcher', { state: 'visible' });
+  return r;
+}
+
+for (const [name, stop] of [
+  ['empty transcript', { code: 'empty_transcript', id: 'rv1' }],
+  ['failed transcription', { code: 'failed', id: 'rv1', error: 'HTTP 422' }],
+  ['blank text', { text: '  ', id: 'rv1' }],
+]) {
+  test(`reply mic, ${name}: the clip is NOT acked and the launcher has a Failed row with Play/Retry/Discard`, async () => {
+    const { context, page } = await failedReplyDictation(stop);
+    await page.waitForSelector('.gl-row-failed');
+    assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
+    assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+    await context.close();
+  });
+}
+
+test('reply mic Failed row: Retry appends the new transcript to the persisted reply draft (survives a reload, not sent), then acks', async () => {
+  const { context, page, h } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
+  await page.waitForSelector('.gl-row-failed');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await mockVoice(page, { voicePending: { ready: [{ id: 'rv1', launchId: 'x', text: 'late words' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForFunction((k) => localStorage.getItem(k) === 'mine late words', REPLY_DRAFT('sess-uuid-1'));
+  await page.waitForSelector('.gl-row-failed', { state: 'detached' });
+  assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['rv1']);
+  assert.equal(h.replies.length, 0, 'never auto-sent');
+  await page.reload();
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), REPLY_DRAFT('sess-uuid-1')), 'mine late words');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine late words');
+  await context.close();
+});
+
+test('reply mic Failed row: Discard acks the clip and removes the row', async () => {
+  const { context, page } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
+  await page.waitForSelector('.gl-row-failed');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.waitForSelector('.gl-row-failed', { state: 'detached' });
+  assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['rv1']);
+  await context.close();
+});
+
+test('clarify mic, empty transcript: the clip is NOT acked and a Failed row keeps it; Retry puts the text in the clarify box and acks', async () => {
+  const { context, page, bodies } = await startedClarifyPage();
+  await page.fill('#session-clarify-text', 'typed');
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'empty_transcript', id: 'cv1' } } }));
+  await recordClarify(page);
+  await page.click('#session-clarify-record-btn');
+  await page.waitForFunction(() => document.getElementById('session-clarify-text').value === 'typed');
+  await page.waitForSelector('.gl-row-failed');
+  assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await mockVoice(page, { voicePending: { ready: [{ id: 'cv1', launchId: 'x', text: 'more' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForFunction(() => document.getElementById('session-clarify-text').value === 'typed more');
+  assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['cv1']);
+  assert.equal(bodies.length, 0);
   await context.close();
 });
