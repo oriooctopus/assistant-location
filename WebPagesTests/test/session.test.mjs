@@ -6161,6 +6161,12 @@ test('photo-only Start asks first: the modal shows on the tap and nothing is sen
 // --- voice-capture rule: an empty, blank or failed transcript NEVER acks (deletes) the clip; a Failed row keeps it ---
 
 const VOICE_LAUNCHES = 'gl-session-voice-launches-v1';
+// Snapshot localStorage at the moment each voiceAck is called (the transcript must already be durable then).
+const snapOnAck = (page) => page.evaluate(() => {
+  const log = window.__glCallLog; const push = log.push.bind(log); window.__glSnaps = [];
+  log.push = (c) => { if (c.method === 'voiceAck') window.__glSnaps.push({ ...localStorage }); return push(c); };
+});
+const ackSnaps = (page) => page.evaluate(() => window.__glSnaps);
 const failedRow = (page) => page.locator('.gl-row-failed');
 const rowActions = (page) => page.locator('.gl-row-failed button').allTextContents();
 
@@ -6195,7 +6201,7 @@ test('tap-stop auto-send, blank text: nothing is posted, the clip is NOT acked, 
   await context.close();
 });
 
-test('Insert-path Failed row: Discard acks the clip; Retry sends voiceRetry and the retried transcript comes back as a held note, never auto-sent', async () => {
+test('Insert-path Failed row: Retry sends voiceRetry and the retried transcript comes back as a held note, never auto-sent', async () => {
   const bodies = [];
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
@@ -6303,12 +6309,14 @@ for (const [name, stop] of [
 test('reply mic Failed row: Retry appends the new transcript to the persisted reply draft (survives a reload, not sent), then acks', async () => {
   const { context, page, h } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
   await page.waitForSelector('.gl-row-failed');
+  await snapOnAck(page);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await mockVoice(page, { voicePending: { ready: [{ id: 'rv1', launchId: 'x', text: 'late words' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
   await page.waitForFunction((k) => localStorage.getItem(k) === 'mine late words', REPLY_DRAFT('sess-uuid-1'));
   await page.waitForSelector('.gl-row-failed', { state: 'detached' });
   assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['rv1']);
+  assert.equal((await ackSnaps(page))[0][REPLY_DRAFT('sess-uuid-1')], 'mine late words', 'draft stored before the ack');
   assert.equal(h.replies.length, 0, 'never auto-sent');
   await page.reload();
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), REPLY_DRAFT('sess-uuid-1')), 'mine late words');
@@ -6336,11 +6344,80 @@ test('clarify mic, empty transcript: the clip is NOT acked and a Failed row keep
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await snapOnAck(page);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await mockVoice(page, { voicePending: { ready: [{ id: 'cv1', launchId: 'x', text: 'more' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
   await page.waitForFunction(() => document.getElementById('session-clarify-text').value === 'typed more');
   assert.deepEqual((await callsTo(page, 'voiceAck')).map((c) => c.id), ['cv1']);
+  const draftKey = Object.keys(await page.evaluate(() => ({ ...localStorage }))).find((k) => k.startsWith('gl-session-clarify-draft-v1:'));
+  assert.ok(draftKey, 'a clarify draft is stored');
+  assert.equal((await ackSnaps(page))[0][draftKey], 'typed more', 'draft stored before the ack');
+  assert.equal(bodies.length, 0);
+  await page.reload();
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), draftKey), 'typed more');
+  await context.close();
+});
+
+test('clarify draft: typed text survives a reload, comes back in the box when the card shows that Start, and is cleared by Send', async () => {
+  const { context, page, bodies } = await startedClarifyPage();
+  await page.fill('#session-clarify-text', 'keep me');
+  const draftKey = await page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith('gl-session-clarify-draft-v1:')));
+  assert.ok(draftKey, 'draft stored on typing');
+  await page.click('#session-clarify-send');
+  await waitFor(() => bodies.length === 1, 'the clarification');
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), draftKey), null, 'cleared on send');
+  await context.close();
+});
+
+test('Insert-path Failed row, Retry: the held note carries the retry-arrival time, so an old failure does not make it auto-send', async () => {
+  const bodies = [];
+  const { context, page } = await slidePage(bodies);
+  await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
+  await stopViaInsert(page);
+  await page.waitForSelector('.gl-row-failed');
+  await page.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); Object.values(o).forEach((l) => { l.at -= 31 * 60 * 1000; }); localStorage.setItem(k, JSON.stringify(o)); }, VOICE_LAUNCHES);
+  await page.reload();
+  await mockVoice(page, { voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
+  await page.waitForSelector('.gl-row-failed');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  const launchId = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k)))[0], VOICE_LAUNCHES);
+  await mockVoice(page, { voicePending: { ready: [{ id: 'v1', launchId, text: 'late words' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-recent-list').textContent));
+  await pollNow(page);
+  await page.waitForTimeout(500);
+  assert.equal(bodies.length, 0, 'nothing auto-started');
+  assert.ok(/Send/.test(await page.textContent('#session-recent-list')), 'the held row is still there');
+  await context.close();
+});
+
+test('pollVoice ready[] with blank text for an in-flight reply launch: nothing is acked', async () => {
+  const { context, page } = await recordingReplyPage({ beforeNav: (c) => c.addInitScript(HOLD_TIMERS) });
+  await page.fill('#detail-reply', 'mine');
+  await mockVoice(page, { voiceStop: { code: 'queued', id: 'v7' } });
+  await page.click('#detail-record-btn');
+  await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) || '{}')).some((r) => r.status === 'waiting'), REPLY_LAUNCHES);
+  const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
+  await mockVoice(page, { voicePending: { ready: [{ id: 'v7', launchId, text: '   ' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
+  await context.close();
+});
+
+test('pollVoice ready[] with blank text for a clarify launch: nothing is acked', async () => {
+  const { context, page, bodies } = await startedClarifyPage();
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'queued', id: 'cv2' } } }));
+  await recordClarify(page);
+  await page.click('#session-clarify-record-btn');
+  await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) || '{}')).length > 0, CLARIFY_LAUNCHES);
+  const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
+  await mockVoice(page, { voicePending: { ready: [{ id: 'cv2', launchId, text: '  ' }], failed: [], pending: [], waiting: 0 } });
+  await pollNow(page);
+  await page.waitForSelector('.gl-row-failed');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(bodies.length, 0);
   await context.close();
 });

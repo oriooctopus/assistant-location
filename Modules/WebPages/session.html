@@ -912,6 +912,7 @@
       clarifyStatusEl.classList.add('gl-hidden');
     }
     clarifyStartKey = startKey || null;
+    if (clarifyStartKey && !clarifyTextEl.value) clarifyTextEl.value = localStorage.getItem(clarifyDraftKey(clarifyStartKey)) || '';
     clarifyEl.classList.toggle('gl-hidden', !clarifyStartKey);
     if (clarifyStartKey) paintCardBell();
     // Only a Start the box has not taken yet can be cancelled.
@@ -1617,11 +1618,21 @@
     if (detail) updateComposer();
   }
 
+  // The clarify box keeps a draft per Start, like the reply box: written before any clip is acked, restored when the card shows that Start.
+  function clarifyDraftKey(startKey) { return 'gl-session-clarify-draft-v1:' + startKey; }
+  function saveClarifyDraft() {
+    if (!clarifyStartKey) return;
+    if (clarifyTextEl.value) localStorage.setItem(clarifyDraftKey(clarifyStartKey), clarifyTextEl.value);
+    else localStorage.removeItem(clarifyDraftKey(clarifyStartKey));
+  }
+  clarifyTextEl.addEventListener('input', saveClarifyDraft);
+
   /** Inserts a transcript into the box that dictated it if that box is still showing the same thing, else the launcher prompt. */
   function insertVoiceText(text, targetDetail, targetClarifyKey) {
     if (targetClarifyKey && targetClarifyKey === clarifyStartKey) {
       var clarifySep = clarifyTextEl.value && !/\s$/.test(clarifyTextEl.value) ? ' ' : '';
       clarifyTextEl.value = clarifyTextEl.value + clarifySep + text;
+      saveClarifyDraft();
     } else if (targetDetail && detail === targetDetail) {
       var sep = replyEl.value && !/\s$/.test(replyEl.value) ? ' ' : '';
       replyEl.value = replyEl.value + sep + text;
@@ -1892,7 +1903,7 @@
       showError("Couldn't save the clarification on this device, so nothing was sent or cleared.", 'clarify');
       return;
     }
-    if (live) { clarifyTextEl.value = ''; takeClarifyShots(); }
+    if (live) { clarifyTextEl.value = ''; saveClarifyDraft(); takeClarifyShots(); }
     stopVoiceCapture(null, rec.localId, {
       localId: rec.localId,
       store: clarifyLaunches,
@@ -1931,6 +1942,7 @@
     if (voiceId || rec.voiceId) keepFailedVoice(voiceId || rec.voiceId, msg, { clarifyStartKey: rec.startKey });
     if (rec.startKey === clarifyStartKey) {
       clarifyTextEl.value = [rec.prefix, clarifyTextEl.value.trim()].filter(Boolean).join(' ');
+      saveClarifyDraft();
       restoreClarifyShots(rec.shots);
       showClarifyStatus('');
       showError(msg, 'clarify');
@@ -2245,11 +2257,17 @@
             localStorage.setItem(dk, cur + (cur && !/\s$/.test(cur) ? ' ' : '') + r.text);
           }
           ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
-        } else if (launch && launch.loose && launch.clarifyStartKey === clarifyStartKey && clarifyStartKey) {
-          insertVoiceText(r.text, null, launch.clarifyStartKey);
+        } else if (launch && launch.loose && launch.clarifyStartKey) {
+          // Retried dictation for a clarification: persisted in that Start's draft before the ack, never sent.
+          if (launch.clarifyStartKey === clarifyStartKey) insertVoiceText(r.text, null, launch.clarifyStartKey);
+          else {
+            var ck = clarifyDraftKey(launch.clarifyStartKey);
+            var cc = localStorage.getItem(ck) || '';
+            localStorage.setItem(ck, cc + (cc && !/\s$/.test(cc) ? ' ' : '') + r.text);
+          }
           ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
         } else if (launch && launch.loose) {
-          updateVoiceLaunch(launch.localId, { status: 'held', text: r.text, error: null });
+          updateVoiceLaunch(launch.localId, { status: 'held', text: r.text, error: null, at: Date.now() });
         } else if (launch) {
           var snap = launch.snap;
           startSessionWith(snap.project, [snap.prefix, r.text].filter(Boolean).join(' '), snap.attachmentIds, false, snap.pendingIds, snap.autoSkill, r.id, launch.localId, undefined, snap.portuguese, snap.notify);
@@ -3627,6 +3645,7 @@
         return;
       }
       clarifyTextEl.value = '';
+      saveClarifyDraft();
       takeClarifyShots();
       showClarifyStatus('Sending clarification…');
       rerenderRecent();
@@ -3704,6 +3723,7 @@
         var msg = (result.json && result.json.error) || ('HTTP ' + result.status);
         if (mine) {
           clarifyTextEl.value = [item.text, clarifyTextEl.value.trim()].filter(Boolean).join('\n\n');
+          saveClarifyDraft();
           restoreClarifyShots(item.pending); // blobs stay for the next send
           showClarifyStatus('');
         } else {
