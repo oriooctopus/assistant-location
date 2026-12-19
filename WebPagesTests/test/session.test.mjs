@@ -3790,6 +3790,61 @@ test('clarify: a 4xx puts the text back in the box, shows the error, and is not 
   await context.close();
 });
 
+// --- the Started card's bell: flips on the frame, POSTs /sessions/start-notify once the Start is answered ---
+
+async function routeStartNotify(context, handler) {
+  const bodies = [];
+  await context.route(`${API_BASE}/sessions/start-notify`, (route) => {
+    const body = JSON.parse(route.request().postData());
+    bodies.push(body);
+    return handler(route, body);
+  });
+  return bodies;
+}
+const cardBellPressed = (page) => page.getAttribute('#session-clarify-notify', 'aria-pressed');
+
+test("card bell: shows the composer bell's state, a tap flips it at once, and the POST waits for the Start, with THAT start's key", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { context, page, calls } = await startPageWithStartRoute(async (route) => { await gate; return OK_START(route); });
+  const bodies = await routeStartNotify(context, (route, body) => OK_JSON(route, 200, { on: body.on }));
+  await page.click('#session-notify-btn');
+  await pressStart(page, 'ping me when done');
+  await waitFor(() => calls.length === 1, 'the start request to be sent');
+  assert.equal(calls[0].notify, true);
+  assert.equal(await cardBellPressed(page), 'true', 'the card carries the composer bell over');
+  assert.equal(await page.getAttribute('#session-notify-btn', 'aria-pressed'), 'false', 'the composer bell resets for the next Start');
+  await page.click('#session-clarify-notify');
+  assert.equal(await cardBellPressed(page), 'false', 'flipped on the tap, before any network');
+  await page.waitForTimeout(400);
+  assert.equal(bodies.length, 0, 'no start-notify while the Start is unanswered');
+  release();
+  await waitFor(() => bodies.length === 1, 'the bell to be sent after the start resolved');
+  assert.deepEqual(bodies[0], { startKey: calls[0].idempotencyKey, on: false });
+  await drained(page, 'gl-session-pending-start-notify-v1');
+  await page.click('#session-clarify-notify');
+  await waitFor(() => bodies.length === 2, 'the second tap to be sent');
+  assert.deepEqual(bodies[1], { startKey: calls[0].idempotencyKey, on: true });
+  assert.equal(await cardBellPressed(page), 'true');
+  await context.close();
+});
+
+test('card bell: a 4xx flips it back and shows the error; it is not retried', async () => {
+  const { context, page } = await startPageWithStartRoute((route) => OK_START(route));
+  const bodies = await routeStartNotify(context, (route) => OK_JSON(route, 409, { error: 'that session never started' }));
+  await pressStart(page, 'bell refused');
+  await page.waitForFunction(() => /made it/.test(document.getElementById('session-confirmation-body').textContent));
+  assert.equal(await cardBellPressed(page), 'false');
+  await page.click('#session-clarify-notify');
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  assert.match(await page.locator('#gl-error-text').textContent(), /^Couldn't change the bell$/);
+  assert.equal(await cardBellPressed(page), 'false', 'back to what the box has');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(400);
+  assert.equal(bodies.length, 1, 'a 4xx must never be replayed');
+  await context.close();
+});
+
 test('clarify: a REJECTED Start keeps its clarifications queued; Edit gives them back in the prompt, after the original prompt', async () => {
   let release;
   const gate = new Promise((r) => { release = r; });

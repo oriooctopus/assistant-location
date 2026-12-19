@@ -269,8 +269,9 @@
   #session-pt-btn { font-size: 13px; font-weight: 700; font-family: inherit; letter-spacing: 0.04em; border: 1.5px solid transparent; color: var(--gl-text-dim); }
   #session-pt-btn[aria-pressed="true"] { background: var(--gl-accent); color: var(--gl-bg); }
   /* One-shot notify bell beside PT: outlined off, filled accent on. */
-  #session-notify-btn { border: 1.5px solid transparent; color: var(--gl-text-dim); }
-  #session-notify-btn[aria-pressed="true"] { background: var(--gl-accent); color: var(--gl-bg); }
+  /* The Started card's bell (#session-clarify-notify) is the same toggle for a Start already sent. */
+  #session-notify-btn, #session-clarify-notify { border: 1.5px solid transparent; color: var(--gl-text-dim); }
+  #session-notify-btn[aria-pressed="true"], #session-clarify-notify[aria-pressed="true"] { background: var(--gl-accent); color: var(--gl-bg); }
   .gl-icon-btn:disabled { opacity: 0.5; }
   /* While a stopped clip is transcribed the tapped mic shows a spinning accent ring in place of its icon. */
   .gl-icon-btn.busy { pointer-events: none; }
@@ -746,6 +747,9 @@
           <div id="session-clarify-cancel-target" class="gl-hold-target">Cancel ✕</div>
           <div id="session-clarify-insert-target" class="gl-hold-target">Insert ↵</div>
         </div>
+        <button id="session-clarify-notify" class="gl-icon-btn" type="button" aria-label="Notify" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
         <textarea id="session-clarify-text" rows="1" placeholder="Add a clarification…"></textarea>
         <button id="session-clarify-send" class="gl-btn" type="button">Send</button>
       </div>
@@ -888,6 +892,7 @@
   var clarifyAttachBtn = document.getElementById('session-clarify-attach-btn');
   var clarifyAttachInput = document.getElementById('session-clarify-attach-input');
   var clarifyShots = []; // photos picked for the clarification being composed: {localId, fileName, objectUrl}
+  var clarifyNotifyBtn = document.getElementById('session-clarify-notify');
   var askSkillEl = document.getElementById('session-ask-skill');
   // Idempotency key of the Start the card describes; a clarification is
   // addressed by it, so it works before the box has even spawned the session.
@@ -908,6 +913,7 @@
     }
     clarifyStartKey = startKey || null;
     clarifyEl.classList.toggle('gl-hidden', !clarifyStartKey);
+    if (clarifyStartKey) paintCardBell();
     // Only a Start the box has not taken yet can be cancelled.
     confirmationCancelEl.classList.toggle('gl-hidden', !(clarifyStartKey && title === 'Starting'));
   }
@@ -2379,6 +2385,7 @@
     if (launch) snapshot.launch = launch;
     // Durable FIRST, like a typed Start: the send is a Recent row before anything is cleared or uploaded.
     var launchId = randomIdempotencyKey();
+    setCardBell(launchId, notify);
     if (!addVoiceLaunch({ localId: launchId, voiceId: null, snap: snapshot, status: 'transcribing', error: null, at: Date.now() })) {
       showError("Couldn't save the request on this device, so nothing was sent or cleared.");
       return;
@@ -3128,7 +3135,11 @@
     if (autoSkill) requestBody.autoSkill = true;
     if (answersKey) requestBody.answers = answersKey;
     if (portugueseStart) requestBody.portuguese = true;
-    if (notifyStart) requestBody.notify = true;
+    // A voice Start reuses its launch id, whose card bell may have been tapped while it transcribed: that tap wins over the snapshot.
+    var bells = cardBells();
+    var bellOn = Object.prototype.hasOwnProperty.call(bells, key) ? bells[key] === true : notifyStart === true;
+    if (bellOn) requestBody.notify = true;
+    setCardBell(key, bellOn); // before setConfirmation below paints the card's bell
 
     // Durable FIRST: the request is on disk before anything is cleared or
     // sent, so what Oliver typed can never exist only in memory. If the
@@ -3168,6 +3179,7 @@
   var PENDING_STARTS_KEY = 'gl-session-pending-starts-v1';
   var PENDING_REPLIES_KEY = 'gl-session-pending-replies-v1';
   var PENDING_CLARIFY_KEY = 'gl-session-pending-clarify-v1';
+  var PENDING_START_NOTIFY_KEY = 'gl-session-pending-start-notify-v1';
   var QUEUE_RETRY_MS = 15000;
 
   function readQueue(storageKey) {
@@ -3207,6 +3219,7 @@
     flushStarts();
     flushReplies();
     flushClarifications();
+    flushStartNotify();
   }
 
   function postJson(path, body, timeoutMs) {
@@ -3296,6 +3309,7 @@
       if (result.json.askSkill) onAskSkill(entry, result.json.askSkill);
       else onStartSucceeded(result.json, entry.key);
       flushClarifications();
+      flushStartNotify(); // a card bell tapped while this Start was queued goes out now
     }, function (err) {
       // Network-level failure: the entry stays saved and is retried.
       delete sendingStarts[sentKey];
@@ -3334,6 +3348,8 @@
     clarifyLaunches.write(inFlight);
     if (voiceClarifyKey === oldKey) voiceClarifyKey = newKey;
     if (clarifyStartKey === oldKey) clarifyStartKey = newKey;
+    setCardBell(newKey, cardBells()[oldKey] === true);
+    writeQueue(PENDING_START_NOTIFY_KEY, readQueue(PENDING_START_NOTIFY_KEY).map(function (n) { if (n.startKey === oldKey) n.startKey = newKey; return n; }));
     rerenderRecent();
     postJson('/sessions/submissions/' + encodeURIComponent(oldKey) + '/dismiss', {}).then(loadRecent, function () {});
     return newKey;
@@ -3424,7 +3440,10 @@
     setConfirmation('Which skill?', '', true, null);
     askSkillEl.textContent = '';
     askSkillEl.dataset.key = entry.key;
-    askChips(candidates, function (project) { answerAsk(entry.key, project, promptText, ids, entry.body.portuguese === true, entry.body.notify === true); })
+    // The card bell may have been flipped after this Start was sent; its latest state rides on the answer.
+    var bell = Object.prototype.hasOwnProperty.call(cardBells(), entry.key) ? cardBells()[entry.key] : entry.body.notify === true;
+    writeQueue(PENDING_START_NOTIFY_KEY, readQueue(PENDING_START_NOTIFY_KEY).filter(function (n) { return n.startKey !== entry.key; }));
+    askChips(candidates, function (project) { answerAsk(entry.key, project, promptText, ids, entry.body.portuguese === true, bell); })
       .forEach(function (b) { askSkillEl.appendChild(b); });
     askSkillEl.classList.remove('gl-hidden');
     confirmationEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -3667,6 +3686,70 @@
     });
   }
   clarifySendBtn.addEventListener('click', sendClarification);
+
+  // --- the Started card's bell: the composer's one-shot bell, still flippable
+  // once the Start is sent. Its state per Start key lives in CARD_BELLS_KEY
+  // (seeded from the composer bell when the Start is created), so the card
+  // paints it on any reload; each tap queues POST /sessions/start-notify,
+  // which like a clarification waits here until the Start has left this
+  // device's queue, and on the box until a spawn in flight has finished.
+  var CARD_BELLS_KEY = 'gl-session-card-bells-v1';
+  var CARD_BELLS_KEEP = 40; // one entry per Start; only recent cards can show, so older ones are dropped
+  function cardBells() {
+    try { return JSON.parse(localStorage.getItem(CARD_BELLS_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function setCardBell(key, on) {
+    var map = cardBells();
+    delete map[key]; // re-inserted last, so the pruning below drops the oldest Starts
+    map[key] = on === true;
+    var keys = Object.keys(map);
+    keys.slice(0, Math.max(keys.length - CARD_BELLS_KEEP, 0)).forEach(function (k) { delete map[k]; });
+    try { localStorage.setItem(CARD_BELLS_KEY, JSON.stringify(map)); } catch (e) { console.error('card bell not saved', e); }
+  }
+  function paintCardBell() {
+    var on = cardBells()[clarifyStartKey] === true;
+    clarifyNotifyBtn.setAttribute('aria-pressed', String(on));
+    clarifyNotifyBtn.setAttribute('aria-label', on ? 'Stop notifying' : 'Notify');
+  }
+  clarifyNotifyBtn.addEventListener('click', function () {
+    if (!clarifyStartKey) return;
+    var on = cardBells()[clarifyStartKey] !== true;
+    setCardBell(clarifyStartKey, on);
+    paintCardBell(); // this frame; the box catches up below
+    // Only the latest tap for a Start matters: an older queued one is replaced, not sent.
+    var queue = readQueue(PENDING_START_NOTIFY_KEY).filter(function (n) { return n.startKey !== clarifyStartKey; });
+    queue.push({ key: randomIdempotencyKey(), startKey: clarifyStartKey, on: on });
+    if (!writeQueue(PENDING_START_NOTIFY_KEY, queue)) {
+      setCardBell(clarifyStartKey, !on);
+      paintCardBell();
+      showError("Couldn't save the bell on this device.", 'clarify');
+      return;
+    }
+    flushStartNotify();
+  });
+
+  var flushingStartNotify = false;
+  function flushStartNotify() {
+    if (flushingStartNotify) return;
+    var startsQueued = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.key; }).concat(Object.keys(readVoiceLaunches()));
+    var item = readQueue(PENDING_START_NOTIFY_KEY).filter(function (n) { return startsQueued.indexOf(n.startKey) === -1; })[0];
+    if (!item) return;
+    flushingStartNotify = true;
+    postJson('/sessions/start-notify', { startKey: item.startKey, on: item.on }, SPAWN_TIMEOUT_MS).then(function (result) {
+      dequeue(PENDING_START_NOTIFY_KEY, item.key);
+      flushingStartNotify = false;
+      if (!result.ok) {
+        console.error('start-notify got HTTP ' + result.status, result.json && result.json.error);
+        // The box refused: show what it really has. A newer tap queued meanwhile still wins.
+        if (!readQueue(PENDING_START_NOTIFY_KEY).some(function (n) { return n.startKey === item.startKey; })) setCardBell(item.startKey, !item.on);
+        if (item.startKey === clarifyStartKey) { paintCardBell(); showError("Couldn't change the bell", 'clarify'); }
+      }
+      flushStartNotify();
+    }, function () {
+      flushingStartNotify = false;
+      scheduleQueueRetry();
+    });
+  }
 
   window.addEventListener('online', flushQueues);
   document.addEventListener('visibilitychange', function () {
