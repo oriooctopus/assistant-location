@@ -484,4 +484,21 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(state.gistCalls, 1); assert.equal(state.tldrCalls, 1);
     await o.context.close();
   });
+
+  test('written Good answer: the row says Written (with ratings when both), "Your answer" sits above the Answers area, and Generate 4 is folded until tapped', async () => {
+    const fld = { id: 'fld0009', label: 'Good answer', text: 'Normalizes shutdown; one step for tonight.' };
+    const state = { list: [sc(A, 'picked', 'Written one', 'm', { at: '2026-11-23T15:00:00Z', fields: [fld], tldr: 'x', tldr_stale: false }), sc(B, 'picked', 'Both', 'm2', { at: '2026-11-23T15:00:00Z', fields: [fld], cands: [{ id: 'c1', text: 'a', gist: 'g' }, { id: 'c2', text: 'b', gist: 'h' }], ratings: { c1: 'good', c2: 'bad' }, tldr: 'x', tldr_stale: false })] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
+    await openEvals(o);
+    const small = await o.page.evaluate(() => [...document.querySelectorAll('.evrow')].map((r) => r.querySelector('.evrc') && r.querySelector('.evrc').textContent));
+    assert.deepEqual(small, ['Written', 'Written · 1 good · 1 bad']);
+    await o.page.click('[data-ev="' + A + '"] .grow');
+    await o.page.waitForSelector('.evrend');
+    const order = await o.page.evaluate(() => { const h = [...document.querySelectorAll('.evp h3.insgh')].map((e) => e.textContent.trim()); return { h, mine: h.indexOf('Your answer') }; });
+    assert.ok(order.mine >= 0 && order.h.indexOf('Generate 4 +') > order.mine, JSON.stringify(order)); assert.ok(!order.h.includes('Answers'));
+    assert.equal(await o.page.locator('[data-a="evgen:' + A + '"]').count(), 0, 'no Generate 4 button while folded');
+    await o.page.click('[data-a="evg4tog:' + A + '"]');
+    assert.equal(await o.page.locator('[data-a="evgen:' + A + '"]').count(), 1, 'one tap opens it');
+    await o.context.close();
+  });
 });

@@ -3225,6 +3225,8 @@ function evLoad() {
     });
   })();
 }
+var EV_WRITTEN = ['Good answer', 'Ideal response', 'Ideal reply']; // his own written good answer (a full answer or criteria): counts as done like a rated candidate
+function evWritten(s) { return (s.fields || []).some(function (f) { return EV_WRITTEN.indexOf(f.label) >= 0 && f.text.trim(); }); }
 var EV_IDEAL = 'Ideal response', EV_ANSWER = ['Good answer', 'Ideal response', 'Ideal reply', 'Actual answer', 'Bad answer'];
 var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
 function evIso(v) { return v ? new Date(v).toISOString() : ''; }
@@ -3371,6 +3373,8 @@ function evGists(id) {
 }
 function evCards(s) {
   var g = s.gen, c = s.cands || [], nt = s.notes || { good: {}, wrong: {} }, rt = s.ratings || {}, dk = function (w) { return 'ev:' + s.id + ':' + w; };
+  // Written Good answer and nothing rated yet: Generate 4 stays one tap away but is folded, no nudge to make candidates.
+  if (evWritten(s) && !Object.keys(rt).length && !c.length && !evRunning(s) && !(ui.evG4 || {})[s.id]) return '<h3 class="insgh" data-a="evg4tog:' + s.id + '">Generate 4 +</h3>';
   var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
     (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (s.stale && !evRunning(s) ? '<small class="evstale">Earlier answer changed, regenerate</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
   if (!c.length) return h;
@@ -3484,12 +3488,12 @@ document.addEventListener('click', function (e) { if (flgHold) { flgHold = false
 document.addEventListener('contextmenu', function (e) { var g = e.target.closest && !ui.sheet && flgTarget(e.target); if (g) { e.preventDefault(); guard(function () { flgOpen(g, e.clientX, e.clientY); })(); } });
 function evDerivePanel() {
   var d = ui.evDerive; if (!d) return '';
-  var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more rated</small>' : '') + '</div>';
+  var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more rated or written</small>' : '') + '</div>';
   if (run && run.status === 'failed') h += '<p class="evfail">' + esc(run.error) + '</p>';
   if (run && run.status === 'done') {
-    h += '<p class="evl">Agreed on ' + Math.round(run.agreement * 100) + '% of ' + run.rated_candidates + ' rated answers' + (run.top_rate == null ? '' : '; its top choice was one of your Goods ' + Math.round(run.top_rate * 100) + '%') + '</p>' +
+    h += (run.agreement == null ? '' : '<p class="evl">Agreed on ' + Math.round(run.agreement * 100) + '% of ' + run.rated_candidates + ' rated answers' + (run.top_rate == null ? '' : '; its top choice was one of your Goods ' + Math.round(run.top_rate * 100) + '%') + '</p>') + (run.written_rate == null ? '' : '<p class="evl">Its top choice met your written answer ' + Math.round(run.written_rate * 100) + '% of ' + run.written_n + '</p>') +
       '<p class="evl">' + (run.alongside ? 'Saved as ' + esc(run.rulebook_file) + '; your edited note was left as it is' : 'Saved as ' + esc(run.rulebook_file)) + '</p>' +
-      run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b>' + m.wrong_labels.map(function (w) { return '<p>You: ' + w.human + ', grader: ' + w.grader + (w.why ? ' (' + esc(w.why) + ')' : '') + '</p>'; }).join('') + (m.top_ok === false ? '<p>Its top choice was not one of your Goods</p>' : '') + '<p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
+      run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b>' + m.wrong_labels.map(function (w) { return '<p>You: ' + w.human + ', grader: ' + w.grader + (w.why ? ' (' + esc(w.why) + ')' : '') + '</p>'; }).join('') + (m.top_ok === false ? '<p>Its top choice was not one of your Goods</p>' : '') + (m.written_ok === false ? '<p>Its top choice missed your written answer</p>' : '') + '<p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
       (d.note ? '<span class="txtbtn" data-a="evnotetog">' + (ui.evNote ? 'Hide rulebook' : 'Show rulebook') + '</span>' + (ui.evNote ? '<div class="evnote">' + C.mdToHtml(d.note) + '</div>' : '') : '');
   }
   return h + '</div>';
@@ -3497,7 +3501,7 @@ function evDerivePanel() {
 function evRow(s) {
   var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status, rv = Object.keys(s.ratings || {}).map(function (k) { return s.ratings[k]; }), ng = rv.filter(function (x) { return x === 'good'; }).length, nb = rv.length - ng;
   var btn = function (to, label) { return '<span class="evt" data-a="evstatus:' + s.id + '|' + to + '" role="button">' + label + '</span>'; };
-  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length ? '<small class="evrc">' + ng + ' good · ' + nb + ' bad</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
+  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length || evWritten(s) ? '<small class="evrc">' + [evWritten(s) ? 'Written' : '', rv.length ? ng + ' good · ' + nb + ' bad' : ''].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
     (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
 }
 SCREEN.evals = function () {
@@ -3581,7 +3585,8 @@ SCREEN.evaldetail = function () {
   };
   // An imported chat scenario opens on the one thing left to write: Message, then the Ideal response box, then the rest.
   var ideal = s.fields.filter(function (f) { return f.label === EV_IDEAL; }).map(fieldHtml).join(''), hasIdeal = !!ideal;
-  var fields = s.fields.filter(function (f) { return f.label !== EV_IDEAL; }).map(fieldHtml).join('');
+  var mine = s.fields.filter(function (f) { return f.label === 'Good answer' || f.label === 'Ideal reply'; }), mineHtml = mine.length ? '<h3 class="insgh">Your answer</h3>' + mine.map(fieldHtml).join('') : ''; // pinned near the top, empty or not, so typing never moves the box
+  var fields = s.fields.filter(function (f) { return f.label !== EV_IDEAL && mine.indexOf(f) < 0; }).map(fieldHtml).join('');
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
   var ctx = evCtx(s).map(function (c) {
@@ -3595,7 +3600,7 @@ SCREEN.evaldetail = function () {
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg + (loaded ? evTldrBlock(s) : '') +
-    (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') +
+    (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') + mineHtml +
     (loaded ? (evPoll(), evCards(s)) : '') + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (hasIdeal ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
@@ -5467,6 +5472,7 @@ var ACT = {
   },
   evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
   evgen: function (id) { return evGen(id); },
+  evg4tog: function (id) { ui.evG4 = ui.evG4 || {}; ui.evG4[id] = !ui.evG4[id]; render(); },
   evtab: function (a) { var p = a.split('|'); (ui.evTab || (ui.evTab = {}))[p[0]] = +p[1]; render(); },
   evedit: function (id) { ui.evEdit = id; render(); var el = document.querySelector('[data-f="' + id + '"] textarea'); if (el) { el.focus(); evFit(el); } },
   flagsave: function (a) { return flgSave(a === '1'); },
