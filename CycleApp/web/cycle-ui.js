@@ -3287,17 +3287,14 @@ function logRow(c) {
     (c.reasoning ? '<p class="sm">' + esc(c.reasoning) + '</p>' : '') + (c.rejected ? '<p class="sm">' + esc(c.rejected) + '</p>' : '') +
     (c.ops || []).map(function (o) { return '<p class="op">' + opLine(o) + '</p>'; }).join('') + (undoable ? '<span class="txtbtn" data-a="logrev:' + c.id + '">Revert</span>' : '') + '</div>';
 }
-// Chips: generic lists, independent of any chat. "Good things about her" is his live Me nudges in their own order; each options label from his saved
-// answers is one row, newest body wins (the server returns chips newest first, so the first of each label is the newest).
+// Chips: generic lists, independent of any chat. "Good things about her" is his live Me nudges in their own order; then one row per chip in the
+// Situation guide's ## Chips section, in guide order ({label, body}: why line + bullets, served by the box).
 var REM_LIST = 'Good things about her';
 function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
 function chipLists(all) {
-  var seen = {}, rem = chipRem(), out = rem.length ? [{ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' }] : [];
+  var rem = chipRem(), out = rem.length ? [{ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' }] : [];
   all.forEach(function (c) {
-    var k = c.kind === 'options' && c.label.toLowerCase();
-    if (!k || seen[k]) return;
-    seen[k] = 1;
-    out.push({ id: encodeURIComponent(k), name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: C.mdToHtml(c.body) });
+    out.push({ id: encodeURIComponent(c.label.toLowerCase()), name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: C.mdToHtml(c.body) });
   });
   return out;
 }

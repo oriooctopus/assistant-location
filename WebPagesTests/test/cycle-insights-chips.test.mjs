@@ -69,25 +69,22 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   }
   const conv = () => ({ convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: {}, x: {} });
   const CHIPS = [
-    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'Because pausing calms it.' },
-    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'remember', label: null, body: 'Stale chat list.' },
-    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T09:00:00Z', kind: 'example', label: null, body: 'Say: hi' },
-    { conv: 'c2', title: 'Trip', mi: 1, at: '2026-11-22T09:00:00Z', kind: 'options', label: 'Ways to Ask', body: 'Newest why.\n- one\n- two\n- three' },
-    { conv: 'c3', title: 'Old', mi: 1, at: '2026-11-20T09:00:00Z', kind: 'options', label: 'ways to ask', body: 'Old why.\n- old' },
-    { conv: 'c4', title: 'Cool', mi: 1, at: '2026-11-18T09:00:00Z', kind: 'options', label: 'Calm down', body: '- breathe\n- walk' },
+    { label: 'Make her feel better', body: 'Break the cycle.\n- one\n- two\n- three' },
+    { label: 'Calm down', body: 'Calm yourself first.\n- breathe\n- walk' },
+    { label: 'Why not be cold', body: 'It hurts you both.\n- a' },
   ];
   const nd = (id, body, extra) => ({ id, body, pinned: false, sort_order: 0, created_at: '2026-11-01T00:00:00Z', deleted_at: null, archived_at: null, ...extra });
   const NUDGES = [nd('n1', 'You are safe here.'), nd('n2', 'Deleted one', { deleted_at: '2026-11-02T00:00:00Z' }), nd('n3', 'Archived one', { archived_at: '2026-11-02T00:00:00Z' }), nd('n4', 'You can wait.')];
   const openChips = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr'); };
   const box = async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined);
 
-  test('landing has a Chips pill; collapsed rows: Good things about her (live Me nudges) first, then one per options label; no why/example/remember chat chips, no filter row', async () => {
+  test('landing has a Chips pill; collapsed rows: Good things about her (live Me nudges) first, then one per guide chip in guide order; no filter row', async () => {
     const o = await open({ convs: conv(), box, nudges: NUDGES });
     await o.page.click('[data-a="tab:insights"]');
     assert.equal(await o.page.textContent('[data-a="insto:chips"]'), 'Chips');
     await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr');
     const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent]));
-    assert.deepEqual(rows, [['Good things about her', '2'], ['Ways to Ask', '3'], ['Calm down', '2']], 'deleted and archived nudges excluded; same-label options (case differs) -> one row');
+    assert.deepEqual(rows, [['Good things about her', '2'], ['Make her feel better', '3'], ['Calm down', '2'], ['Why not be cold', '1']], 'deleted and archived nudges excluded; one row per guide chip, guide order');
     assert.equal(await o.page.$('.chipb'), null, 'bodies start collapsed');
     assert.equal(await o.page.$('.chipf'), null, 'no filter row');
     await o.context.close();
@@ -98,13 +95,13 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await openChips(o);
     await o.page.click('.chiph >> text=Good things about her');
     assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => [e.textContent, e.className])), [['You are safe here.', ''], ['You can wait.', '']], 'live nudges in order, no highlight');
-    await o.page.click('.chiph >> text=Ways to Ask');
+    await o.page.click('.chiph >> text=Make her feel better');
     assert.equal((await o.page.$$('.chipb')).length, 1, 'one open at a time');
-    assert.deepEqual(await o.page.$$eval('.chipb li', (l) => l.map((e) => e.textContent)), ['one', 'two', 'three'], 'newest options body wins');
-    assert.match(await o.page.textContent('.chipb'), /Newest why\./);
+    assert.deepEqual(await o.page.$$eval('.chipb li', (l) => l.map((e) => e.textContent)), ['one', 'two', 'three'], 'guide chip bullets');
+    assert.match(await o.page.textContent('.chipb'), /Break the cycle\./);
     assert.doesNotMatch(await o.page.textContent('.p2'), /open chat/i);
     assert.equal(await o.page.$('[data-a^="insopen"]'), null);
-    await o.page.click('.chiph >> text=Ways to Ask'); assert.equal(await o.page.$('.chipb'), null);
+    await o.page.click('.chiph >> text=Make her feel better'); assert.equal(await o.page.$('.chipb'), null);
     await o.context.close();
     const e = await open({ convs: conv(), nudges: NUDGES, box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [] } } : undefined) });
     await openChips(e);
@@ -112,8 +109,8 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await e.context.close();
   });
 
-  test('no nudges and no options shows None', async () => {
-    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [{ conv: 'c1', title: 'T', mi: 1, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'x' }] } } : undefined) });
+  test('no nudges and no guide chips shows None', async () => {
+    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [] } } : undefined) });
     await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.empty');
     assert.equal(await o.page.textContent('.empty'), 'None');
     await o.context.close();
