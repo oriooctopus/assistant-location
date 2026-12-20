@@ -327,7 +327,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.doesNotMatch(await o.page.evaluate(() => document.body.innerText), /shorter|validating|practical|actual/i, 'candidates stay blind');
     // the chip in a card is the same pill + v/^ chevron as in chat
     const chip = await o.page.evaluate(() => { const c = document.querySelector('.evcand .xchip'), cs = getComputedStyle(c), ic = getComputedStyle(c.querySelector('.ic')); return { disp: cs.display, br: cs.borderTopLeftRadius, tf: ic.transform }; });
-    assert.equal(chip.disp, 'inline-flex'); assert.equal(chip.br, '11px'); assert.equal(chip.tf, 'matrix(0, -1, 1, 0, 0, 0)', 'collapsed chevron points right-ish (rotate -90), like chat');
+    assert.equal(chip.disp, 'flex', 'a flex item of the chip row (blockified inline-flex)'); assert.equal(chip.br, '11px'); assert.equal(chip.tf, 'matrix(0, -1, 1, 0, 0, 0)', 'collapsed chevron points right-ish (rotate -90), like chat');
     await o.page.click('.evcand .xchip'); assert.equal(await o.page.locator('.evcand .xchip.on').count(), 1);
     await o.page.click('.evtab >> nth=1');
     state.fail = true; // the box refuses: the tap still shows

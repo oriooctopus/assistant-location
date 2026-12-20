@@ -1,4 +1,4 @@
-// Insights footnotes: a [^n] marker renders as a tappable superscript; the tap opens a sheet from stored data (no network) with the excerpt marked.
+// Insights footnotes: a block with [^n] markers gets a Source chip in its chip row; the tap opens an inline panel from stored data (no network) with the excerpt marked.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -71,38 +71,67 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
   const posts = (o) => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights');
   const answer = (text, mode = 'normal', model = 'opus', extra = {}) => ({ sse: [{ t: 'start', mode, model }, { t: 'd', text }, { t: 'done', conversation_id: 'x', answer: text, mode, model, stopped: false, vers: 1, sel: 0, ...extra }] });
 
-  test('footnote: superscript opens a sheet with label, file and the marked excerpt; works offline; an orphan marker is not tappable; reload keeps it', async () => {
+  test('footnote: a Source chip under the paragraph opens an inline panel with label, file and the marked excerpt; works offline; an orphan marker shows no chip; reload keeps the chip', async () => {
     const SRC = [{ n: 1, label: 'Rita, Aug 27', file: 'Rita’s advice.md', excerpt: 'Tell yourself I won’t carry yesterday into today', context: 'Before line\nTell yourself I won’t carry yesterday into today\nAfter line', verified: true }];
     const o = await open({ box: async (req) => { if (req.method === 'POST' && req.path === '/insights') return answer('Try the reset[^1] and the other thing[^2].', 'normal', 'opus', { sources: SRC }); } });
     await o.page.click('[data-a="tab:insights"]');
     await o.page.fill('[data-d="ins_msg"]', 'what helps');
     await o.page.click('[data-a="inssend"]');
-    await o.page.waitForSelector('sup.fn[data-a^="cite:"]');
-    assert.equal((await o.page.$$('sup.fn')).length, 1, 'the marker with no source is cut');
-    assert.ok(await o.page.$eval('sup.fn', (e) => e.getBoundingClientRect().width >= 16 && getComputedStyle(e).borderRadius === '50%'), 'the dot is round and keeps a tappable box');
-    assert.equal(await o.page.textContent('.im.a'), 'Try the reset and the other thing.');
+    await o.page.waitForSelector('.im.a .xrow .xchip');
+    assert.deepEqual(await o.page.$$eval('.im.a .xchip', (e) => e.map((x) => x.textContent)), ['Source'], 'one chip; the marker with no source adds none');
+    assert.equal(await o.page.$('.im.a sup.fn'), null, 'no pink dot');
+    assert.equal(await o.page.textContent('.im.a p'), 'Try the reset and the other thing.');
     const posts0 = posts(o).length;
     await o.context.setOffline(true);
-    await o.page.tap('sup.fn');
-    await o.page.waitForSelector('.bs.cite');
-    assert.equal(await o.page.textContent('.bs.cite h3'), 'Rita, Aug 27');
-    assert.equal(await o.page.textContent('.bs.cite .cf'), 'Rita’s advice.md');
-    assert.equal(await o.page.textContent('.bs.cite .cq .hl'), SRC[0].excerpt);
+    await o.page.tap('.im.a .xchip');
+    assert.equal(await o.page.getAttribute('.im.a .xchip', 'aria-expanded'), 'true');
+    assert.equal(await o.page.textContent('.im.a .xpn.source .srcit > b'), 'Rita, Aug 27');
+    assert.equal(await o.page.textContent('.im.a .xpn.source .cf'), 'Rita’s advice.md');
+    assert.equal(await o.page.textContent('.im.a .xpn.source .cq .hl'), SRC[0].excerpt);
+    assert.equal(await o.page.$('.bs.cite'), null, 'no bottom sheet');
     assert.equal(posts(o).length, posts0);
-    // Mouse drag across the source text selects it (body is user-select:none app-wide; this sheet opts back in).
-    const qb = await o.page.locator('.bs.cite .cq').boundingBox();
+    // Mouse drag across the source text selects it (body is user-select:none app-wide; the source text opts back in).
+    const qb = await o.page.locator('.im.a .xpn.source .cq').boundingBox();
     await o.page.mouse.move(qb.x + 2, qb.y + 8); await o.page.mouse.down();
     await o.page.mouse.move(qb.x + qb.width - 4, qb.y + qb.height - 8, { steps: 5 }); await o.page.mouse.up();
     assert.ok((await o.page.evaluate(() => String(getSelection()))).trim().length > 5, 'drag selects source text');
-    await o.page.tap('.bs.cite .x');
-    assert.equal(await o.page.$('.bs.cite'), null);
+    await o.page.tap('.im.a .xchip');
+    assert.equal(await o.page.$('.im.a .xpn'), null, 'a second tap closes it');
     await o.context.setOffline(false);
     await o.page.reload({ waitUntil: 'domcontentloaded' });
-    await o.page.waitForSelector('sup.fn[data-a^="cite:"]');
+    await o.page.waitForSelector('.im.a .xchip');
     await o.context.close();
   });
 
-  test('footnote phrase: [phrase][^n] is plain text followed by a tappable superscript number that opens the sheet; an unsourced one is plain; a streaming partial is hidden', async () => {
+  test('chips sit on their own row under the block: Example, Why and Source in one row in that order, below the last text line; a second source makes it Sources', async () => {
+    const SRC = [{ n: 1, label: 'A', file: 'a.md', excerpt: 'x1', context: 'x1', verified: true }, { n: 2, label: 'B', file: 'b.md', excerpt: 'x2', context: 'x2', verified: false }];
+    const TEXT = 'Offer her company gently, then give her space for a good while so the paragraph wraps onto several lines of text here[^1] and again[^2]. <example>Knock first.</example> <why>She needs room.</why>';
+    const o = await open({ box: async (req) => { if (req.method === 'POST' && req.path === '/insights') return answer(TEXT, 'normal', 'opus', { sources: SRC }); } });
+    await o.page.click('[data-a="tab:insights"]');
+    await o.page.fill('[data-d="ins_msg"]', 'q');
+    await o.page.click('[data-a="inssend"]');
+    await o.page.waitForSelector('.im.a .xrow .xchip');
+    assert.deepEqual(await o.page.$$eval('.im.a .xrow .xchip', (e) => e.map((x) => x.textContent)), ['Example', 'Why', 'Sources']);
+    const g = await o.page.evaluate(() => {
+      const p = document.querySelector('.im.a p'), r = document.createRange(); r.selectNodeContents(p);
+      const lines = [...r.getClientRects()], textBottom = Math.max(...lines.map((x) => x.bottom)), row = document.querySelector('.im.a .xrow'), chips = [...row.querySelectorAll('.xchip')].map((c) => c.getBoundingClientRect());
+      return { textBottom, rowTop: row.getBoundingClientRect().top, rowLeft: row.getBoundingClientRect().left, pLeft: p.getBoundingClientRect().left, tops: chips.map((c) => Math.round(c.top)), lefts: chips.map((c) => c.left), inP: p.contains(row), nlines: new Set(lines.map((x) => Math.round(x.top))).size };
+    });
+    assert.ok(g.nlines >= 2, 'the paragraph wraps: ' + JSON.stringify(g));
+    assert.ok(g.rowTop >= g.textBottom - 1, 'row is below the last text line ' + JSON.stringify(g));
+    assert.ok(!g.inP && Math.abs(g.rowLeft - g.pLeft) <= 1, 'row is left-aligned under the text ' + JSON.stringify(g));
+    assert.equal(new Set(g.tops).size, 1, 'all chips share one row');
+    assert.ok(g.lefts[0] < g.lefts[1] && g.lefts[1] < g.lefts[2], 'reading order');
+    await o.page.tap('.im.a .xchip >> nth=2');
+    await o.page.tap('.im.a .xchip >> nth=0');
+    assert.equal(await o.page.evaluate(() => [...document.querySelectorAll('.im.a .xpn')].map((e) => e.classList[1]).join()), 'example,source', 'panels follow chip order, below the row');
+    assert.equal(await o.page.evaluate(() => document.querySelector('.im.a .xrow').nextElementSibling.classList.contains('xpn')), true);
+    assert.deepEqual(await o.page.$$eval('.im.a .xpn.source .srcit > b', (e) => e.map((x) => x.textContent)), ['A', 'B']);
+    assert.match(await o.page.textContent('.im.a .xpn.source .srcit:nth-child(2) .cf'), /b\.md · unverified/);
+    await o.context.close();
+  });
+
+  test('footnote phrase: [phrase][^n] is plain text and the block gets a Source chip; an unsourced one is plain; a streaming partial is hidden', async () => {
     const SRC = [{ n: 1, label: 'Rita, Aug 27', file: 'Rita.md', excerpt: 'carry yesterday', context: 'a\ncarry yesterday\nb', verified: true }];
     const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
     await o.page.click('[data-a="tab:insights"]');
@@ -115,36 +144,35 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForFunction(() => /Say carry yesterday then/.test(document.querySelector('.im.st')?.textContent || ''));
     assert.equal(await o.page.textContent('.im.st'), 'Say carry yesterday then');
     await feed({ t: 'done', conversation_id: 'x', answer: 'Say [carry yesterday][^1] then [plain one][^2].', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, sources: SRC });
-    await o.page.waitForSelector('sup.fn[data-a^="cite:"]');
-    assert.equal(await o.page.textContent('.im.a'), 'Say carry yesterday then plain one.');
-    assert.equal((await o.page.$$('sup.fn')).length, 1);
+    await o.page.waitForSelector('.im.a .xchip');
+    assert.equal(await o.page.textContent('.im.a p'), 'Say carry yesterday then plain one.');
+    assert.equal((await o.page.$$('.im.a .xchip')).length, 1);
     assert.equal((await o.page.$$('.cp')).length, 0);
     assert.equal(await o.page.$eval('.im.a', (e) => getComputedStyle(e).textDecorationLine), 'none');
-    await o.page.tap('sup.fn');
-    await o.page.waitForSelector('.bs.cite');
-    assert.equal(await o.page.textContent('.bs.cite .cq .hl'), 'carry yesterday');
+    await o.page.tap('.im.a .xchip');
+    assert.equal(await o.page.textContent('.im.a .xpn.source .cq .hl'), 'carry yesterday');
     await o.context.close();
   });
 
-  test('footnote sheet: the source renders as formatted markdown (headings, nested bullets, bold, no wikilinks) and highlights the whole item holding the excerpt', async () => {
+  test('footnote panel: the source renders as formatted markdown (headings, nested bullets, bold, no wikilinks) and highlights the whole item holding the excerpt', async () => {
     const ctx = '---\ntitle: x\n---\n### Morning Routine\n- **Waking up** feels heavy\n  - Name something to be thankful for first\n  - See [[2026-08-27 Talkspace session|the session]]\n- Second item\n\nPlain paragraph';
     const SRC = [{ n: 1, label: 'Rita, Aug 27', file: 'Rita.md', excerpt: '  - Name something to be thankful for first', context: ctx, verified: true }];
     const o = await open({ box: async (req) => { if (req.method === 'POST' && req.path === '/insights') return answer('Do [this][^1].', 'normal', 'opus', { sources: SRC }); } });
     await o.page.click('[data-a="tab:insights"]');
     await o.page.fill('[data-d="ins_msg"]', 'q');
     await o.page.click('[data-a="inssend"]');
-    await o.page.waitForSelector('sup.fn[data-a^="cite:"]');
-    await o.page.tap('sup.fn');
-    await o.page.waitForSelector('.bs.cite .cq');
-    const txt = await o.page.textContent('.bs.cite .cq');
+    await o.page.waitForSelector('.im.a .xchip');
+    await o.page.tap('.im.a .xchip');
+    await o.page.waitForSelector('.xpn.source .cq');
+    const txt = await o.page.textContent('.xpn.source .cq');
     assert.ok(!txt.includes('###') && !/(^|\n)\s*- /.test(txt) && !txt.includes('**') && !txt.includes('[[') && !txt.includes('title: x'), txt);
-    assert.equal(await o.page.textContent('.bs.cite .cq h5'), 'Morning Routine');
-    assert.equal((await o.page.$$('.bs.cite .cq li')).length, 4);
-    assert.equal((await o.page.$$('.bs.cite .cq li li')).length, 2, 'indented bullets nest');
-    assert.equal(await o.page.textContent('.bs.cite .cq b'), 'Waking up');
-    assert.equal((await o.page.$$('.bs.cite .cq .hl')).length, 1);
-    assert.equal(await o.page.textContent('.bs.cite .cq .hl'), 'Name something to be thankful for first');
-    assert.ok((await o.page.textContent('.bs.cite .cq')).includes('the session'));
+    assert.equal(await o.page.textContent('.xpn.source .cq h5'), 'Morning Routine');
+    assert.equal((await o.page.$$('.xpn.source .cq li')).length, 4);
+    assert.equal((await o.page.$$('.xpn.source .cq li li')).length, 2, 'indented bullets nest');
+    assert.equal(await o.page.textContent('.xpn.source .cq b'), 'Waking up');
+    assert.equal((await o.page.$$('.xpn.source .cq .hl')).length, 1);
+    assert.equal(await o.page.textContent('.xpn.source .cq .hl'), 'Name something to be thankful for first');
+    assert.ok((await o.page.textContent('.xpn.source .cq')).includes('the session'));
     await o.context.close();
   });
   test('a bold Label: run on after a sentence renders as its own paragraph; a label opening a paragraph or bold mid-sentence is untouched', async () => {
@@ -187,19 +215,14 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.getAttribute('.im.a .xchip >> nth=0', 'aria-expanded'), 'true');
     await o.page.tap('.im.a .xchip >> nth=1');
     assert.equal((await o.page.$$('.im.a .xpn')).length, 2);
-    assert.equal(await o.page.textContent('.im.a .xpn.why'), 'Shame precedes urges to self-injure.');
+    assert.equal(await o.page.textContent('.im.a .xpn.why p'), 'Shame precedes urges to self-injure.');
     // Spacing: a chip sits one margin (6px) after its point with no text space; the source dot hugs the word before it and the period after it.
-    const gaps = await o.page.evaluate(() => { const end = (t) => { const i = t.textContent.trimEnd().length, r = document.createRange(); r.setStart(t, i - 1); r.setEnd(t, i); return r.getBoundingClientRect().right; }; const c = document.querySelector('.im.a .xchip'), d = document.querySelector('.im.a .xpn.why sup.fn'), dot = d.getBoundingClientRect(), cs = getComputedStyle(d), q = document.createRange(); q.setStart(d.nextSibling, 0); q.setEnd(d.nextSibling, 1); return { chip: Math.round(c.getBoundingClientRect().left - end(c.previousSibling)), before: Math.round(dot.left + parseFloat(cs.paddingLeft) - end(d.previousSibling)), after: Math.round(q.getBoundingClientRect().left - (dot.right - parseFloat(cs.paddingRight))), border: cs.borderBottomWidth }; });
-    assert.ok(gaps.chip >= 4 && gaps.chip <= 8, 'chip gap ' + JSON.stringify(gaps));
-    assert.ok(gaps.before <= 2 && gaps.after <= 1, 'dot gaps ' + JSON.stringify(gaps));
-    assert.equal(gaps.border, '0px', 'the Fight notes .p2 .fn divider never reaches the dot');
+    assert.equal(await o.page.$('.im.a sup.fn'), null, 'the why block\'s marker is a Source chip in its panel, never a dot');
     assert.equal(await o.page.evaluate(() => [...document.querySelectorAll('.im.a .xpn')].map((e) => e.classList[1]).join()), 'example,why', 'blocks keep reading order');
-    await o.page.tap('.im.a .xpn.why sup.fn[data-a^="cite:"]');
-    await o.page.waitForSelector('.bs.cite');
-    assert.equal(await o.page.textContent('.bs.cite .cq .hl'), 'shame precedes urges');
-    await o.page.tap('.bs.cite .x');
+    await o.page.tap('.im.a .xpn.why .xchip');
+    assert.equal(await o.page.textContent('.im.a .xpn.why .xpn.source .cq .hl'), 'shame precedes urges');
     await o.page.tap('.im.a .xchip >> nth=0');
-    assert.equal((await o.page.$$('.im.a .xpn')).length, 1, 'a second tap closes it');
+    assert.equal(await o.page.$('.im.a .xpn.example'), null, 'a second tap closes it');
     await o.context.setOffline(false);
     await o.context.close();
     const old = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });

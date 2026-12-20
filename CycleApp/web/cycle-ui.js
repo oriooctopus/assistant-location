@@ -2627,7 +2627,7 @@ function insBody(text, mi, ver, state, streaming) {
   if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '').replace(/\s*<(example|why|remember|options)(?:\s[^>]*)?>(?![\s\S]*<\/\1>)[\s\S]*$/, '').replace(/<options\s[^>]*$/, '').replace(/<\/?(e(x(a(m(p(l(e)?)?)?)?)?)?|w(h(y)?)?|r(e(m(e(m(b(e(r)?)?)?)?)?)?)?|o(p(t(i(o(n(s)?)?)?)?)?)?)?$/, '');
   text = text.replace(/([.!?]["”’)]?)[ \t]+(\*\*[^*\n]{1,40}:\*\*)/g, '$1\n\n$2'); // a bold 'Label:' after a sentence starts its own paragraph
   var xp = insXpSplit(text);
-  return insCite(insXpJoin(insBodyRaw(xp.text, mi, ver, state, streaming), xp.panels, mi), mi);
+  return insChips(insBodyRaw(xp.text, mi, ver, state, streaming), xp.panels, mi);
 }
 // <example>..</example>, <why>..</why>, <remember>..</remember> and <options label="..">..</options> after a point: the point stays short, a chip ("Example", "Why", the options label) opens the block below it.
 // Each block becomes a token in the text (so markdown never sees the tag) and is put back as chip + panel after the markdown is rendered.
@@ -2641,17 +2641,29 @@ function insRememberList(picked) {
   var rest = ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(function (b) { return b && b !== picked; });
   return '<ul class="remlist"><li class="rpick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
-function insXpJoin(html, panels, mi) {
+// Every p / li gets one chip row directly under its own text: its Example/Why/Remember/options chips in reading order, then "Source(s)" when
+// a [^n] marker in it has a saved source. Open panels sit below the row in chip order. `key` namespaces the open-state keys (panels nest one level).
+function insChips(html, panels, mi, key) {
+  key = key || '';
   var optAt = {}; panels.forEach(function (p, j) { if (p.kind === 'options' && p.label) optAt[p.label.trim().toLowerCase()] = j; });
-  for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
-    var p = panels[k], tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
-    var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : p.kind === 'options' ? esc(p.label || 'Options') : 'Example';
-    var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
-    var panel = on ? '<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : p.kind === 'options' ? insOptLinks(C.mdToHtml(p.body), optAt, k, mi) : C.mdToHtml(p.body)) + '</div>' : '';
-    var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
-    html = html.slice(0, at) + chip + rest.slice(0, cut) + panel + rest.slice(cut);
-  }
-  return html;
+  var c = St.ins.local(ui.insId), src = mi >= 0 && c && c.messages[mi] && c.messages[mi].sources || [], open = ui.insXp || {}, bi = 0;
+  html = html.replace(/\[([^\[\]]+)\]\[\^(\d+)\]/g, '$1[^$2]'); // [phrase][^n]: the phrase stays plain text
+  return html.replace(/<(p|li)>([\s\S]*?)(<\/p>|<\/li>|<ul[ >]|<ol[ >])/g, function (m, tag, body, end) {
+    var chips = [], pans = [], ns = [];
+    body = body.replace(/\u27e6(\d+)\u27e7/g, function (t, k) {
+      var p = panels[+k], on = !!open[mi + ':' + key + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : p.kind === 'options' ? esc(p.label || 'Options') : 'Example';
+      chips.push('<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + key + k + '">' + label + ic('chev', 'sm') + '</span>');
+      if (on) pans.push('<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : p.kind === 'options' ? insOptLinks(insChips(C.mdToHtml(p.body), [], mi, 'p' + k), optAt, +k, mi) : insChips(C.mdToHtml(p.body), [], mi, 'p' + k)) + '</div>');
+      return '';
+    }).replace(/\s*\[\^(\d+)\]/g, function (t, n) { if (src.some(function (x) { return x.n === +n; }) && ns.indexOf(+n) < 0) ns.push(+n); return ''; });
+    if (ns.length) {
+      var sk = 's' + key + bi++, on = !!open[mi + ':' + sk];
+      chips.push('<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + sk + '">' + (ns.length > 1 ? 'Sources' : 'Source') + ic('chev', 'sm') + '</span>');
+      if (on) pans.push('<div class="xpn source">' + ns.map(function (n) { return insSourceHtml(src.filter(function (x) { return x.n === n; })[0]); }).join('') + '</div>');
+    }
+    var row = chips.length ? '<div class="xrow">' + chips.join('') + '</div>' + pans.join('') : '';
+    return end === '</p>' ? '<p>' + body + '</p>' + row : '<' + tag + '>' + body + row + end;
+  });
 }
 // A bullet in an options panel that names another options chip of the same answer ("Make her feel better") opens that chip.
 function insOptLinks(html, optAt, self, mi) {
@@ -2660,24 +2672,13 @@ function insOptLinks(html, optAt, self, mi) {
     return j == null || j === self ? m : '<li><span class="xlink" role="button" data-a="xpgo:' + mi + ':' + j + '">' + t + ' \u2192</span></li>';
   });
 }
-// [^n] footnote markers: a tappable pink dot (no number) when the saved answer has that source (opens the sheet from the stored data, no network),
-// a plain superscript while it streams, nothing when no source came with it.
-function insCite(html, mi) {
-  var c = St.ins.local(ui.insId), src = c && c.messages[mi] && c.messages[mi].sources || [];
-  var hasSrc = function (n) { return src.some(function (x) { return x.n === +n; }); };
-  html = html.replace(/\[([^\[\]]+)\]\[\^(\d+)\]/g, '$1[^$2]'); // [phrase][^n]: the phrase stays plain text, the number is the tap target
-  return html.replace(/\s*\[\^(\d+)\]/g, function (m, n) {
-    var has = hasSrc(n);
-    return has ? '<sup class="fn" role="button" data-a="cite:' + mi + ':' + n + '" aria-label="Source ' + n + '"></sup>' : mi === -1 ? '<sup class="fn"></sup>' : '';
-  });
-}
 function insBodyRaw(text, mi, ver, state, streaming) {
   if (!CycleBlocks.hasBlocks(text)) return C.mdToHtml(text);
   var ds = St.ins.dsCached();
   if (CycleBlocks.needsDatasets(text)) insDatasets();
   return CycleBlocks.html(text, { md: C.mdToHtml, ds: ds && ds.datasets, dsError: ui.insDsErr || null, today: today(), mi: mi, ver: ver, state: state, sel: ui.bkSel, tab: ui.bkTab, err: ui.bkErr, streaming: streaming });
 }
-// The sheet a tapped footnote opens: label, file, and the source's context with the excerpt marked.
+// A source's panel entry: label, file, and the source's context with the excerpt marked.
 // The source's real text as formatted markdown: headings, nested bullets, bold, paragraphs; frontmatter dropped, [[wikilinks]] plain.
 // Every rendered line or item that overlaps the excerpt (character range [a, b) of ctx) is highlighted whole.
 function citeMd(ctx, a, b) {
@@ -2704,11 +2705,9 @@ function citeMd(ctx, a, b) {
   closeAll();
   return h.join('');
 }
-function citeSheet() {
-  var c = St.ins.local(ui.insId), m = c && c.messages[ui.sheet.mi], x = m && (m.sources || []).filter(function (y) { return y.n === ui.sheet.n; })[0];
-  if (!x) return '';
+function insSourceHtml(x) {
   var ctx = x.context || x.excerpt, at = ctx.indexOf(x.excerpt);
-  return sheet('cite', '<div class="bsh"><h3>' + esc(x.label || x.file) + '</h3><span class="x" data-a="sheet:close">&#x2715;</span></div><p class="cf">' + esc(x.file) + (x.verified ? '' : ' &middot; unverified') + '</p><div class="cq">' + citeMd(ctx, at, at + x.excerpt.length) + '</div>');
+  return '<div class="srcit"><b>' + esc(x.label || x.file) + '</b><span class="cf">' + esc(x.file) + (x.verified ? '' : ' &middot; unverified') + '</span><div class="cq">' + citeMd(ctx, at, at + x.excerpt.length) + '</div></div>';
 }
 // Datasets: show the cached copy at once, fetch a fresh one once per opening of the screen and after each answer (a new fight changes them).
 function insDatasets(force) {
@@ -2824,7 +2823,7 @@ SCREEN.insights = function () {
     // A feedback note gets the whole screen above the keyboard: the Ask bar and the tab bar stacked over it hid its Send (2026-11-25).
     clipsHtml() + ('<div class="insbar">' + liveHtml('ins_msg') + insDraftThumbs() + '<div class="insta"><textarea data-d="ins_msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(val('ins_msg')) + '</textarea><span class="insxb" data-a="insexpand" role="button" aria-label="Expand">' + ic('i-expand') + '</span></div><span class="insph-b" data-a="inspick" role="button" aria-label="Add photo">' + ic('i-photo') + '</span>' + insTextsBtn(busy) + (St.hasNative ? micBtn('ins_msg') : '') +
     (busy ? '<span class="insgo" data-a="insstop" role="button" aria-label="Stop"><svg class="ic" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" style="fill:#0a0a0a;stroke:none"/></svg></span><span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>'
-      : (St.hasNative ? '<span class="insgo vm" data-a="vmopen" role="button" aria-label="Voice mode">' + ic('wave') + '</span>' : '') + '<span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>') + '</div>'), Object.assign({}, ui.sheet && ui.sheet.type === 'cite' ? { sheet: citeSheet() } : {}));
+      : (St.hasNative ? '<span class="insgo vm" data-a="vmopen" role="button" aria-label="Voice mode">' + ic('wave') + '</span>' : '') + '<span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>') + '</div>'));
 };
 // "Read texts": idle it is a toggle for the next question; while an answer runs a tap refreshes the texts and tells the running model.
 function insTextsBtn(busy) {
@@ -5722,7 +5721,6 @@ var ACT = {
   },
   xpgo: function (a) { ui.insXp = ui.insXp || {}; ui.insXp[a] = true; render(); var el = document.querySelector('[data-a="xp:' + a + '"]'); if (el) el.scrollIntoView({ block: 'center' }); },
   xp: function (a) { var k = a.replace(/^-?\d+:/, ''), mi = a.slice(0, a.length - k.length - 1); ui.insXp = ui.insXp || {}; ui.insXp[mi + ':' + k] = !ui.insXp[mi + ':' + k]; if (mi === '-1' && insStream[ui.insId]) insPaint(ui.insId); else render(); },
-  cite: function (a) { var p = a.split(':'); ui.sheet = { type: 'cite', mi: +p[0], n: +p[1] }; render(); },
   insver: function (a) {
     var p = a.split(':'), i = +p[0], v = +p[1], id = ui.insId, c = St.ins.local(id), m = c && c.messages[i];
     if (!m || !m.vers || v < 0 || v >= m.vers.length) return;
