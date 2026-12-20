@@ -1,4 +1,4 @@
-// Sim (chat simulator) on the real page (WebKit): Options shows 3 cards, a tap creates the sim and opens it with the opener in the composer, Send shows the spinner then the answer, Eval flips to Saved and opens that scenario.
+// Sim (chat simulator) on the real page (WebKit): Options shows 3 cards, a tap creates the sim and opens it with the opener in the composer, Send shows the spinner then the answer, Correct saves an eval and opens it at the Your answer box.
 // WebKit only (GL_WEBKIT_PW/GL_WEBKIT_EXEC, see ~/.claude/bin/cycle-webkit.sh); skipped without it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -82,7 +82,7 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
       st.sendHold.then(() => { st.sim.messages.push({ role: 'assistant', text: 'Real advice here.' }); st.sim.pending = false; });
       return { status: 200, body: { sim: st.sim } };
     }
-    if (req.path === '/insights/sims/' + SID + '/eval') { st.sim.evals[req.body.index] = EID; st.evalBody = req.body; return { status: 200, body: { scenario: { id: EID, status: 'seed', title: st.sim.title, situation: st.sim.situation, message: 'm', fields: [], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }, sim: st.sim } }; }
+    if (req.path === '/insights/sims/' + SID + '/eval') { st.sim.evals[req.body.index] = EID; st.evalBody = req.body; return { status: 200, body: { scenario: { id: EID, status: 'seed', title: st.sim.title, situation: st.sim.situation, message: 'm', fields: [{ id: 'g1', label: 'Good answer', text: '' }, { id: 'a1', label: 'Actual answer', text: 'Real advice here.' }], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }, sim: st.sim } }; }
     if (req.method === 'GET' && req.path === '/insights/sims/' + SID) return { status: 200, body: { sim: st.sim } };
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: st.sim && st.sim.evals[1] ? [{ id: EID, status: 'seed', title: st.sim.title, situation: '', message: 'm', fields: [], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }] : [] } };
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup' }[req.path]; return { status: 200, body: { [k]: [] } }; }
@@ -107,7 +107,7 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('Options -> 3 cards -> tap makes the sim with the opener in the composer -> Send spins then answers -> Eval becomes Saved and opens the scenario', async () => {
+  test('Options -> 3 cards -> tap makes the sim with the opener in the composer -> Send spins then answers -> Correct opens the eval at the Your answer box', async () => {
     const st = { sim: null }; let release; st.sendHold = new Promise((r) => { release = r; });
     const o = await open({ convs: seedX(), box: boxFor(st) });
     await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:sims"]');
@@ -125,13 +125,13 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     release();
     await o.page.waitForSelector('.aiw .im.a', { timeout: 6000 });
     assert.match(await o.page.locator('.aiw .im.a').innerText(), /Real advice here/);
+    // One tap: Correct saves the eval and opens it with the Your answer box ready (was Eval -> Saved -> tap again).
+    assert.equal(await o.page.locator('[data-a="simeval:1"]').innerText(), 'Correct');
+    assert.notEqual(await o.page.$eval('[data-a="simeval:1"]', (el) => getComputedStyle(el).borderTopWidth), '0px', 'Correct reads as a button');
     await o.page.click('[data-a="simeval:1"]');
-    await o.page.waitForSelector('[data-a="simev:' + EID + '"]');
-    assert.equal(await o.page.locator('[data-a="simev:' + EID + '"]').innerText(), 'Saved');
-    assert.deepEqual(st.evalBody, { index: 1 });
-    await o.page.click('[data-a="simev:' + EID + '"]');
-    await o.page.waitForSelector('.evp h2');
+    await o.page.waitForSelector('.evp textarea[aria-label="Good answer"]');
     assert.equal((await o.page.locator('.evp h2').innerText()).toLowerCase(), 'eval');
+    assert.deepEqual(st.evalBody, { index: 1 });
     await o.context.close();
   });
 });

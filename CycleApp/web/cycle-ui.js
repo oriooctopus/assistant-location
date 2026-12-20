@@ -6986,7 +6986,7 @@ SCREEN.simdetail = function () {
     if (m.role === 'user') return '<div class="im u"><div class="tx">' + esc(m.text) + '</div></div>';
     var id = s.evals[i], busy = SIM.evBusy[i];
     return '<div class="aiw"><div class="im a">' + insBody(m.text, -100 - i, 0, null, false) + '</div>' +
-      '<span class="mdl simev" data-a="' + (id ? 'simev:' + id : 'simeval:' + i) + '" role="button">' + (busy ? '<i class="spin"></i>' : '') + (id ? 'Saved' : 'Eval') + '</span></div>';
+      '<span class="mdl simev" data-a="' + (id ? 'simev:' + id : 'simeval:' + i) + '" role="button">' + (busy ? '<i class="spin"></i>' : '') + 'Correct</span></div>';
   }).join('');
   if (s.pending) body += '<div class="im a ld"><i class="spin"></i></div>';
   if (s.error && !s.pending) body += '<div class="im err" data-a="simretry" role="button"><span>' + esc(s.error) + '</span><span class="txtbtn">Retry</span></div>';
@@ -7026,8 +7026,10 @@ ACT.simeval = function (i) {
   SIM.evBusy[i] = 1; render();
   return simCall('POST', '/' + s.id + '/eval', { index: +i }).then(function (r) {
     delete SIM.evBusy[i]; SIM.cur = r.sim;
-    var l = St.ins.x('evals'); if (l) return St.ins.setX('evals', l.filter(function (x) { return x.id !== r.scenario.id; }).concat([r.scenario])); // so Saved opens it at once
-  }).then(render, function (e) { delete SIM.evBusy[i]; render(); throw e; });
+    var l = St.ins.x('evals'); if (l) St.ins.setX('evals', l.filter(function (x) { return x.id !== r.scenario.id; }).concat([r.scenario])); // so the eval screen has it at once
+    // One tap from an answer he dislikes to the eval's "Your answer" box: a separate Eval -> Saved -> open step hid that box (2026-12-20).
+    ACT.simev(r.scenario.id);
+  }, function (e) { delete SIM.evBusy[i]; render(); throw e; });
 };
 ACT.simev = function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); };
 ACT.simdel = function () {
