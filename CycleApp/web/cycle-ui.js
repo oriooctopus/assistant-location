@@ -2378,7 +2378,7 @@ function fightRow(mk) {
 // they are sent; the answer streams in under a spinner that lasts until the first token. A question with no answer yet (failed,
 // offline, reload mid-wait) keeps a Retry, and the unsent draft lives in S.priv.drafts like every other field. Every tap (pin, model,
 // version, edit, regenerate) changes the screen first; a box call that fails leaves the change and a visible Retry. ----
-var INS_CHIPS = ['Check the WhatsApp', 'What are we fighting about most?', 'What worked last time?', 'Check in', 'Prep for our weekly talk'];
+var INS_CHIPS = ['Check the WhatsApp'];
 var INS_MODELS = [['fable', 'Fable'], ['opus', 'Opus'], ['quick', 'Quick'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
 var insBusy = {}; // conversation ids waiting on an answer
 var insTextsBusy = {}; // conversation ids whose mid-answer "Read texts" call is in flight (ui.insTexts: the idle toggle, sent with the next question)
@@ -2794,7 +2794,7 @@ function insPaint(id) {
 }
 SCREEN.insights = function () {
   if (!ui.insId) ui.insId = St.ins.newId();
-  var ready = insBoot(); if (ready) insX(['gems', 'followup', 'views', 'techniques']);
+  var ready = insBoot(); if (ready) insX(['gems', 'followup', 'techniques']);
   var conv = ready ? St.ins.local(ui.insId) : null, msgs = conv ? conv.messages : [], busy = !!insBusy[ui.insId], st = insStream[ui.insId];
   // Re-read the server copy once per opening of a saved chat: another device or an answer that arrived after a timeout.
   // A chat the box lists but this phone never cached (made elsewhere, or reached from the "Research ready" push) is fetched on open; without
@@ -2810,7 +2810,7 @@ SCREEN.insights = function () {
   var body = msgs.length || busy ? '<div class="ins">' + followCard() + msgs.map(function (m, i) { return insMsgHtml(m, i, msgs, busy, st && st.regen); }).join('') + (busy ? insStreamHtml(st) : waiting ? '<div class="stw"><div class="im a ld st thk"><div class="thh"><i class="spin"></i><span class="thel">Thinking</span></div></div></div>' : '') +
     ((stuck || insFail[ui.insId]) && !waiting ? '<div class="im err" data-a="insretry"><span>Not answered</span><span class="txtbtn">Retry</span></div>' : '') + insQHtml(ui.insId) + '</div>'
     : '<div class="ins empty">' + followCard() + (pick ? '<div class="gems gsel"><div class="gt on">' + ic(pick.icon) + '<b>' + esc(pick.name) + '</b><span class="gx" data-a="insgemx" role="button" aria-label="Clear gem">' + ic('i-x') + '</span></div></div>'
-      : '<div class="gems">' + xs('gems').map(function (g) { return gemTile(g, false); }).join('') + xs('views').map(viewTile).join('') + '</div>') + insLinks() + '<div class="chips">' + INS_CHIPS.map(function (t, i) { return '<span class="chip ic2" data-a="inschip:' + i + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
+      : '') + insLinks() + '<div class="chips">' + INS_CHIPS.map(function (t, i) { return '<span class="chip ic2" data-a="inschip:' + i + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
   insImgSync();
   var has = insCanSend(), mdl = insModel(conv), gem = ready ? gemById(conv ? conv.gem : ui.insGem) : null;
   // Native shows voice mode AND Send side by side (Send last): typing does not re-render, so the Send state is toggled live by the input listener.
@@ -2992,7 +2992,8 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks() { return '<div class="insmenu"><span data-a="insto:views">Views</span><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>'; }
+function insLinks() { return '<div class="insmenu"><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
+  (ui.insLinksOpen ? '<div class="insmenu"><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>' : ''); }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
   var t = xs('techniques').filter(function (x) { return x.id === f.id; })[0];
@@ -4825,6 +4826,7 @@ function syncDraft() {
 
 function render() {
   if (!ui.ready) return;
+  if (ui.route !== 'myrules' && ui.route !== 'reflect') MR.seen = null; // leaving Rules/Reflect: the next opening reads the box again, never the copy from the last visit
   if (ui.route !== 'evals' && ui.route !== 'evaldetail') evSeen = null; // the next entry to an evals screen reads the box again
   if (pendIgnore && ui.route !== 'todo' && ui.route !== 'home') commitIgnore(true); // left the screens that swipe: never lose it
   syncDraft();
@@ -5457,7 +5459,7 @@ var ACT = {
   },
   insexpand: function () { ui.insExp = true; render(); var t = document.querySelector('.insxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } },
   inscollapse: function () { ui.insExp = false; render(); insScroll(); }, // the chat comes back at its newest message, never the top
-  inschip: function (i) { var t = INS_CHIPS[+i]; return insAsk(t, +i === 3, false); },
+  inschip: function (i) { var t = INS_CHIPS[+i]; return insAsk(t, false, false); },
   // A plain question was saved by the box before the answer failed, so its Retry re-asks it (retry:true).
   insretry: function () { var f = insFail[ui.insId]; if (f) return insGo(ui.insId, Object.assign({}, f.p, f.regen || f.p.edit_index != null ? {} : { retry: true }), f.regen); var m = insLast(); return m ? insAsk(m.text, m.upset, true) : null; },
   // ---- generative-UI blocks (cycle-blocks.js). Every write updates the card first, then the box; a failure is shown on the card. ----
@@ -5707,6 +5709,7 @@ var ACT = {
   },
   insth: function (k) { ui.insTh = ui.insTh || {}; ui.insTh[k] = !ui.insTh[k]; if (k[0] === 'L' && insStream[ui.insId]) insPaint(ui.insId); else render(); },
   insthk: function () { var r = insStream[ui.insId]; if (r) { r.open = !r.open; insPaint(ui.insId); } },
+  inslinks: function () { ui.insLinksOpen = !ui.insLinksOpen; render(); },
   insmenu: function () { ui.insMenu = !ui.insMenu; render(); },
   insmodel: function (k) {
     ui.insMenu = false; var id = ui.insId, c = St.ins.local(id);

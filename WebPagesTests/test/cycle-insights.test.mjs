@@ -148,7 +148,7 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     const gate = new Promise((r) => { release = r; });
     const o = await open({ box: async (req) => { if (req.method === 'POST' && req.path === '/insights') { await gate; return answer('Mostly **money**.\n- Aug 17: bill\n- Oct 25: party'); } } });
     await o.page.click('[data-a="tab:insights"]');
-    assert.equal((await o.page.$$('[data-a^="inschip:"]')).length, 5);
+    assert.equal((await o.page.$$('[data-a^="inschip:"]')).length, 1);
     await o.page.fill('[data-d="ins_msg"]', 'what are our fights mostly about?');
     await o.page.click('[data-a="inssend"]');
     await o.page.waitForSelector('.im.u');
@@ -181,18 +181,16 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('upset chip sends upset:true; a failed answer keeps the question with Retry, and Retry sends retry:true', async () => {
+  test('a failed answer keeps the question with Retry, and Retry sends retry:true', async () => {
     let n = 0;
-    const o = await open({ box: async (req) => { if (req.method === 'POST') return n++ ? answer('Leave the room.', 'upset') : { status: 502, body: { error: 'x' } }; } });
+    const o = await open({ box: async (req) => { if (req.method === 'POST') return n++ ? answer('Leave the room.') : { status: 502, body: { error: 'x' } }; } });
     await o.page.click('[data-a="tab:insights"]');
-    await o.page.click('[data-a="inschip:3"]');
+    await o.page.click('[data-a="inschip:0"]');
     await o.page.waitForSelector('.im.err');
-    assert.equal(await o.page.textContent('.im.u'), 'Check in');
-    assert.equal(posts(o)[0].body.upset, true);
+    assert.equal(await o.page.textContent('.im.u'), 'Check the WhatsApp');
     await o.page.click('[data-a="insretry"]');
-    await o.page.waitForSelector('.im.a.up');
+    await o.page.waitForSelector('.im.a');
     assert.equal(posts(o)[1].body.retry, true);
-    assert.equal(posts(o)[1].body.upset, true);
     assert.equal((await o.page.$$('.im.u')).length, 1);
     await o.context.close();
   });

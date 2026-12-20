@@ -95,12 +95,19 @@ describe('insights batch A (webkit)', { skip: !haveWebkit }, () => {
   };
   const writes = (o, m) => o.boxCalls.filter((c) => c.method === m);
 
-  test('empty state: gem tiles above the chips; a tile starts a chat in that gem (gem in the POST, name in the header)', async () => {
+  test('landing: Therapy, Evals, Rules, More and one WhatsApp pill; Therapy opens the dashboard; a gem from the Gems screen starts a chat in that gem', async () => {
     const o = await open({ convs: seedX(), box: boxFor((req) => (req.path === '/insights' ? answer('ok') : undefined)) });
     await o.page.click('[data-a="tab:insights"]');
-    await o.page.waitForSelector('.gems .gt');
-    assert.equal((await o.page.$$('.gems .gt')).length, 3);
-    assert.ok(await o.page.evaluate(() => document.querySelector('.gems').compareDocumentPosition(document.querySelector('.chips')) & Node.DOCUMENT_POSITION_FOLLOWING), 'tiles come before chips');
+    await o.page.waitForSelector('.insmenu [data-a="insto:therapy"]');
+    assert.equal((await o.page.$$('.ins.empty .gt')).length, 0, 'no tiles');
+    assert.deepEqual(await o.page.$$eval('.insmenu [data-a^="insto:"]', (els) => els.map((e) => e.textContent)), ['Therapy', 'Evals', 'Rules']);
+    await o.page.click('[data-a="inslinks"]');
+    assert.deepEqual(await o.page.$$eval('.insmenu [data-a^="insto:"]', (els) => els.map((e) => e.textContent)), ['Therapy', 'Evals', 'Rules', 'Reflect', 'Learned', 'Techniques']);
+    await o.page.click('[data-a="inslinks"]');
+    assert.deepEqual(await o.page.$$eval('.chips .chip', (els) => els.map((e) => e.textContent)), ['Check the WhatsApp']);
+    await o.page.click('[data-a="insto:therapy"]');
+    await o.page.waitForFunction(() => !document.querySelector('.ins.empty'));
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:gems"]');
     await o.page.click('[data-a="insgem:g2"]');
     assert.match(await o.page.textContent('.gems.gsel .gt.on'), /Get my mind off it/);
     await o.page.fill('[data-d="ins_msg"]', 'help');
@@ -111,9 +118,9 @@ describe('insights batch A (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('empty chat: tapping a gem swaps the grid for the picked gem (gsel), focuses the composer, and the x restores the grid', async () => {
+  test('empty chat: tapping a gem opens a chat with the picked gem (gsel), focuses the composer, and the x clears it', async () => {
     const o = await open({ convs: seedX(), box: boxFor((req) => (req.path === '/insights' ? answer('ok') : undefined)) });
-    await o.page.click('[data-a="tab:insights"]');
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:gems"]');
     await o.page.waitForSelector('.gems .gt');
     assert.equal((await o.page.$$('.gems .gt')).length, 3);
     await o.page.click('[data-a="insgem:g2"]');
@@ -123,7 +130,7 @@ describe('insights batch A (webkit)', { skip: !haveWebkit }, () => {
     assert.match(await o.page.textContent('.gems.gsel .gt.on'), /Get my mind off it/);
     assert.ok(await o.page.evaluate(() => document.activeElement === document.querySelector('.insbar textarea')), 'composer focused');
     await o.page.click('[data-a="insgemx"]');
-    await o.page.waitForFunction(() => document.querySelectorAll('.gems .gt').length === 3 && !document.querySelector('.gems.gsel'));
+    await o.page.waitForFunction(() => !document.querySelector('.gems.gsel'));
     await o.context.close();
   });
 
@@ -167,7 +174,7 @@ describe('insights batch A (webkit)', { skip: !haveWebkit }, () => {
   test('learned: Rita read-only, rules per scope, edit and delete show first, changelog revert, lessons', async () => {
     const o = await open({ convs: seedX(), box: boxFor((req) => ({ status: 200, body: { rules: RULES } })) });
     await o.page.click('[data-a="tab:insights"]');
-    await o.page.click('[data-a="insto:learned"]');
+    await o.page.click('[data-a="inslinks"]'); await o.page.click('[data-a="insto:learned"]');
     await o.page.waitForSelector('.rt');
     assert.equal(await o.page.$('[data-a^="rita"] ~ .rita'), null);
     await o.page.click('[data-a="ritatog"]');
@@ -193,7 +200,7 @@ describe('insights batch A (webkit)', { skip: !haveWebkit }, () => {
     let release; const gate = new Promise((r) => { release = r; });
     const o = await open({ convs: seedX(), box: boxFor(async (req) => { if (req.path === '/insights/techniques/t1/trial') { await gate; return { status: 200, body: { technique: { ...TECHS[0], status: 'doesnt' } } }; } }) });
     await o.page.click('[data-a="tab:insights"]');
-    await o.page.click('[data-a="insto:techs"]');
+    await o.page.click('[data-a="inslinks"]'); await o.page.click('[data-a="insto:techs"]');
     await o.page.waitForSelector('[data-a^="techopen:"]');
     assert.equal((await o.page.$$('[data-a^="techopen:"]')).length, 2);
     // Each filter set is one scrolling line, never wrapped chips (five wrapped lines read as cramped).

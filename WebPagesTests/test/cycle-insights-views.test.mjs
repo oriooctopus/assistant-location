@@ -87,10 +87,10 @@ describe('insights views + composer (webkit)', { skip: !haveWebkit }, () => {
     return mut ? mut(req) : undefined;
   };
 
-  test('views: tiles on the empty state and the list open a page that paints the dataset numbers; the next opening shows the CHANGED value', async () => {
+  test('views: the list opens a page that paints the dataset numbers; the next opening shows the CHANGED value', async () => {
     const state = { views: [mkView()], ds: dsOf(7) };
     const o = await open({ convs: seedX(state.views, null), box: boxFor(state) });
-    await o.page.click('[data-a="tab:insights"]');
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:views"]');
     await o.page.waitForSelector('.gems .gt[data-view="v1"]');
     assert.equal(await o.page.textContent('.gems .gt[data-view="v1"] b'), 'Fight categories');
     await o.page.click('[data-a="viewopen:v1"]');
@@ -101,7 +101,6 @@ describe('insights views + composer (webkit)', { skip: !haveWebkit }, () => {
     // dataset changes on the box; reopening the view re-reads it
     state.ds = dsOf(9, [['Money', 5], ['Chores', 3], ['Time', 1]]);
     await o.page.click('[data-a="back"]');
-    await o.page.click('[data-a="insto:views"]');
     await o.page.click('[data-a="viewopen:v1"]');
     await o.page.waitForFunction(() => document.querySelector('.vblk .bkstats b').textContent === '9');
     assert.equal((await o.page.$$('.vblk svg .bkbar')).length, 3);
@@ -281,11 +280,11 @@ describe('insights views + composer (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('suggestion chips: the text never touches the pill border, however many lines it wraps to', async () => {
+  test('suggestion chip: the text never touches the pill border, however many lines it wraps to', async () => {
     const o = await open({ convs: seedX([], null), box: boxFor({ views: [], ds: dsOf(1) }) });
     await o.page.click('[data-a="tab:insights"]'); await o.page.waitForSelector('.chip.ic2');
     const gaps = await o.page.evaluate(() => [...document.querySelectorAll('.chip.ic2')].map((c) => { const r = document.createRange(); r.selectNodeContents(c); const t = r.getBoundingClientRect(), b = c.getBoundingClientRect(); return Math.min(t.top - b.top, b.bottom - t.bottom); }));
-    assert.equal(gaps.length, 4); assert.ok(gaps.every((g) => g >= 8), 'vertical padding >= 8px: ' + gaps.join(','));
+    assert.equal(gaps.length, 1); assert.ok(gaps.every((g) => g >= 8), 'vertical padding >= 8px: ' + gaps.join(','));
     await o.context.close();
   });
 

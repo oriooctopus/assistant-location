@@ -86,7 +86,7 @@ describe('my rules + reflect (webkit)', { skip: !haveWebkit }, () => {
     if (m) { st.calls.push(['PATCH', req.body]); st.reflect.thoughts.find((x) => x.id === m[1]).rebuttal = req.body.rebuttal; return { status: 200, body: { thought: {} } }; }
     if (req.method === 'GET') return { status: 200, body: [] };
   };
-  const go = async (o, name) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click(`[data-a="insto:${name}"]`); };
+  const go = async (o, name) => { await o.page.click('[data-a="tab:insights"]'); if (name === 'reflect') await o.page.click('[data-a="inslinks"]'); await o.page.click(`[data-a="insto:${name}"]`); };
   const reflect = (tense) => ({ tense, stretch: null, last_stretch_thoughts: ['t1'], pending: 0, thoughts: [
     th('t1', "I don't find her attractive", 'tense', '2026-11-20T21:00:00Z'), th('t0', 'I could do better', 'tense', '2026-10-01T21:00:00Z'),
     th('c1', "She's really attractive", 'calm', '2026-11-10T12:00:00Z', 'yes, usually') ] });
@@ -109,6 +109,19 @@ describe('my rules + reflect (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.locator('.mrrule').count(), 2, 'row gone on the tap');
     await o.page.waitForTimeout(300);
     assert.equal(st.calls.at(-1)[0], 'DELETE'); assert.equal(st.rules.length, 2);
+    await o.context.close();
+  });
+
+  test('rules: leaving the page and coming back re-reads the box, so rules added meanwhile show (not the copy from the first visit)', async () => {
+    const st = { calls: [], rules: [rule(R1, 'one', 'r1'), rule(R2, 'two', 'r2')] };
+    const o = await open({ convs: seedX(), box: boxFor(st) });
+    await go(o, 'myrules'); await o.page.waitForSelector('.mrrule');
+    assert.equal(await o.page.locator('.mrrule').count(), 2);
+    await o.page.click('.hd [data-a="back"]');
+    await o.page.waitForSelector('[data-a="insto:myrules"]');
+    for (let i = 0; i < 12; i++) st.rules.push(rule('30000000-0000-4000-8000-0000000000' + String(10 + i), 'w' + i, 'm' + i));
+    await o.page.click('[data-a="insto:myrules"]');
+    await o.page.waitForFunction(() => document.querySelectorAll('.mrrule').length === 14);
     await o.context.close();
   });
 
