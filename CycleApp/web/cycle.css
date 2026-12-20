@@ -1617,7 +1617,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 
 .evp .mdl.evimp{display:inline-flex;align-items:center;gap:6px;margin-right:6px;font-size:13px;font-weight:600}
 .evp .evimp .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(10,10,10,.25);border-top-color:#0a0a0a;animation:micspin .8s linear infinite}
-.evp .evideal{padding:10px;border:1px solid #ff2e88;border-radius:14px;background:rgba(255,46,136,.06)}
+.evp .evideal .evrend{max-width:none}
 .evp .evideal textarea.inp{min-height:140px}
 
 /* Example / Why chips after a point in an advisor answer; the tapped one opens its block under the paragraph or bullet. */
