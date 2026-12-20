@@ -579,6 +579,7 @@ test('Start failure (server 400) stays in Recent as a persistent Failed row with
   await page.fill('#session-prompt', 'this will fail');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed', { timeout: 5000 });
   const row = await page.locator('.gl-row-failed').textContent();
   assert.match(row, /this will fail/);
@@ -628,6 +629,7 @@ test('a genuine 4xx rejection keeps the request (with its attachment) as a Faile
   await page.fill('#session-prompt', 'revert me please');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed', { timeout: 5000 });
   assert.equal(await page.locator('#session-confirmation').isHidden(), true, 'the optimistic confirmation must be hidden after a real rejection');
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].failed, START_QUEUE), 'unknown project', 'the request stays on disk');
@@ -772,6 +774,7 @@ test('the recent-sessions list groups Needs input, Completed, Terminal, then Wor
   // full-suite run otherwise renders 31s for the 30s row.
   await context.addInitScript((t) => { Date.now = () => t; }, now);
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-recent-group');
   const groups = await page.$$eval('.gl-recent-group', (els) => els.map((g) => ({
     label: g.querySelector('.gl-recent-group-label').textContent,
@@ -803,6 +806,7 @@ test('recent-sessions group headers show a count and fold; the fold persists, an
     { id: 'ddd44444', name: 'New done', project: 'p', state: 'done', kind: 'background', startedAt: now - 7200000, activityAt: now - 3600000 },
   ]);
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-recent-group');
   const group = (label) => page.locator('.gl-recent-group', { has: page.locator('.gl-recent-group-label', { hasText: new RegExp(`^${label}$`) }) });
   const head = group('Completed').locator('.gl-recent-group-head');
@@ -815,6 +819,7 @@ test('recent-sessions group headers show a count and fold; the fold persists, an
   assert.equal(await group('Needs input').locator('.gl-card').isVisible(), true);
 
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-recent-group');
   assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
 
@@ -843,6 +848,7 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   const groups = () => page.$$eval('.gl-recent-group', (els) => els.map((g) => [
     g.querySelector('.gl-recent-group-label').textContent,
     Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
@@ -856,8 +862,10 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   assert.deepEqual(await groups(), [['Pinned', ['Old done']], ['Working', ['Fix the bug']]]);
 
   sessions = sessions.slice(0, 1); // the box's recent list no longer carries it
+  const recentLoaded = page.waitForResponse((r) => r.url().includes('/sessions/recent'));
   await page.reload();
-  await page.waitForResponse((r) => r.url().includes('/sessions/recent'));
+  await recentLoaded;
+  await page.click('#gl-tab-list');
   assert.deepEqual(await groups(), [['Pinned', ['Old done']], ['Working', ['Fix the bug']]]);
 
   await page.click('.gl-row-label:text("Old done")');
@@ -880,6 +888,7 @@ test('a session whose bell is on (started with the bell) shows under Pinned; unp
   await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   const groups = () => page.$$eval('.gl-recent-group', (els) => els.map((g) => [
     g.querySelector('.gl-recent-group-label').textContent,
     Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
@@ -895,8 +904,10 @@ test('a session whose bell is on (started with the bell) shows under Pinned; unp
   await page.click('.gl-row-label:text("Belled")');
   await page.click('#detail-pin');
   await page.click('#gl-back-btn');
+  const recentLoaded = page.waitForResponse((r) => r.url().includes('/sessions/recent'));
   await page.reload();
-  await page.waitForResponse((r) => r.url().includes('/sessions/recent'));
+  await recentLoaded;
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-recent-group');
   assert.deepEqual(await groups(), [['Working', ['Belled', 'Fix the bug']]].map(([l, r]) => [l, r.sort()]).length ? await groups() : null);
   assert.ok(!(await groups()).some(([label]) => label === 'Pinned'), 'a hand unpin is not undone by the bell');
@@ -918,6 +929,7 @@ test('a pin is dropped once the box no longer lists its session as live', async 
   await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   const labels = () => page.$$eval('.gl-recent-group-label', (els) => els.map((e) => e.textContent));
   await page.waitForSelector('.gl-recent-group');
   await page.click('.gl-row-label:text("Old done")');
@@ -1820,6 +1832,7 @@ test('tap-stop auto-send: a failed transcription leaves a Failed row holding the
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'empty_transcript' } } }));
   await page.click('#session-record-btn'); // stop
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /typed words/);
   assert.match(await page.locator('.gl-row-failed').textContent(), /Didn't catch anything/);
@@ -1838,6 +1851,7 @@ test('tap-stop auto-send: an "acked" voiceStop (pollVoice already handled the cl
   await page.click('#session-record-btn'); // stop
   await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
   await page.waitForTimeout(300);
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('.gl-row-failed').count(), 0, 'no Failed row for a clip that was already handled');
   assert.equal(await page.locator('#gl-error').evaluate((el) => el.classList.contains('gl-hidden')), true);
   await context.close();
@@ -2155,6 +2169,7 @@ async function openDetailPage(opts = {}) {
   const h = await routeDetail(context, sess, opts);
   if (opts.beforeNav) await opts.beforeNav(context);
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
@@ -2332,7 +2347,9 @@ test('Back in the detail view returns to the list WITHOUT calling goBack; on the
   const { context, page } = await openDetailPage();
   assert.equal(await page.locator('#gl-back-btn').isVisible(), true);
   await page.click('#gl-back-btn');
-  assert.equal(await page.locator('#gl-launcher').isVisible(), true);
+  await page.click('#gl-tab-list');
+  assert.equal(await page.locator('#gl-recent').isVisible(), true, 'Back lands on the Sessions list');
+  assert.equal(await page.locator('#gl-launcher').isVisible(), false);
   assert.equal(await page.locator('#gl-detail').isVisible(), false);
   assert.equal(await page.locator('#gl-back-btn').isVisible(), false);
   assert.equal(await page.evaluate(() => window.__glCallLog.filter((c) => c.method === 'goBack').length), 0);
@@ -2404,6 +2421,7 @@ test('a persisted unsent draft is restored when the detail view opens', async ()
   await routeRecent(context, [sess]);
   await routeDetail(context, sess);
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   assert.equal(await page.inputValue('#detail-reply'), 'half typed');
@@ -2449,6 +2467,7 @@ test('reply box grows with its text up to 40% of the screen, shrinks back, and a
   assert.equal(await h(), 44, 'back to one line');
   await page.fill('#detail-reply', 'a\nb\nc\nd');
   await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   assert.ok(await h() >= 4 * 20 + 20, 'restored draft shows all its lines');
@@ -2491,6 +2510,7 @@ test('polling: 4s while working, stops after leaving detail and while the page i
   await page.clock.install();
   await page.goto(SESSION_URL);
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   await waitFor(() => h.transcriptCalls === 2, 'the prefetch, then the tap\'s own fetch');
@@ -2519,6 +2539,7 @@ test('polling: 15s cadence when not working', async () => {
   await page.clock.install();
   await page.goto(SESSION_URL);
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   await waitFor(() => h.transcriptCalls === 2, 'the prefetch, then the tap\'s own fetch');
@@ -2563,6 +2584,7 @@ test('a transcript prefetched when the list loads paints at once on tap, then th
   let release;
   h.transcriptGate = new Promise((r) => { release = r; }); // the box is slow from here on
   h.messages = [...h.messages, { uuid: 'm3', role: 'user', text: 'newer message', tools: [], at: 'x' }];
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg', { timeout: 1000 });
   assert.equal(await page.locator('.gl-bubble').first().textContent(), 'please fix it');
@@ -2585,6 +2607,7 @@ test('a cold launch paints a saved transcript on tap before /recent or the trans
   await context.route(`${API_BASE}/sessions/recent*`, () => {}); // never answers
   await context.route(`${API_BASE}/sessions/${sess.sessionId}/transcript*`, () => {}); // never answers
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg', { timeout: 1000 });
   assert.equal(await page.locator('.gl-bubble').textContent(), 'saved copy');
@@ -2693,6 +2716,7 @@ test('queued Starts are all sent at once: a box slow to answer the first does no
     await page.click('#session-start-btn');
     await page.waitForFunction((a) => JSON.parse(localStorage.getItem(a.k) || '[]').length === a.n, { k: START_QUEUE, n: ++queuedCount });
   }
+  await page.click('#gl-tab-list');
   await page.waitForSelector('text=Waiting for connection');
   const before = calls.length;
   offline = false;
@@ -2710,6 +2734,7 @@ test('a queued Start that goes through on retry drops its Sending row at once, w
   await page.fill('#session-prompt', 'sent while backgrounded');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('text=Waiting for connection');
   holdRecent = true;
   offline = false;
@@ -2725,6 +2750,7 @@ test('Start rejected by the server (HTTP 400) is NOT retried by itself: the requ
   await page.fill('#session-prompt', 'will be refused');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't start/);
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).length, START_QUEUE), 1, 'kept, not dropped');
@@ -2909,6 +2935,7 @@ test('LAUNCH: pressing voice send puts a Transcribing row in Recent before any n
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
   await page.click('#session-record-btn'); // stop = send
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   const row = await page.locator('#session-recent-list .gl-row').first().textContent();
   assert.match(row, /typed words/);
@@ -2951,8 +2978,10 @@ test('LAUNCH: a launch whose recording native never heard of (app died mid-send)
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /typed words/);
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't transcribe/);
@@ -2980,6 +3009,7 @@ test('LAUNCH: a queued recording stays playable in its row, becomes a Start, and
   await page.evaluate(() => { window.__audioSrc = null; window.Audio = function (src) { window.__audioSrc = src; this.addEventListener = () => {}; this.play = () => Promise.resolve(); }; });
   await page.click('#session-record-btn'); // stop = send
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list button:has-text("Play")');
   await page.waitForFunction(() => /^blob:/.test(window.__audioSrc || ''));
   assert.deepEqual(await callsTo(page, 'voiceAudio'), [{ id: 'v1' }]);
@@ -3004,6 +3034,7 @@ test('LAUNCH: a definitive transcription failure keeps the clip in a red Failed 
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'failed', id: 'v2', error: 'transcription failed (HTTP 400)' } } }));
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   const row = await page.locator('.gl-row-failed').textContent();
   assert.match(row, /typed words/);
@@ -3020,6 +3051,7 @@ test('LAUNCH: a definitive transcription failure keeps the clip in a red Failed 
   // It fails again: the row goes red again, then the user gives up.
   await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [], failed: [{ id: 'v2', error: 'HTTP 400', launchId: '' }], pending: [], waiting: 0 } } }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.click('.gl-row-failed button:has-text("Discard")');
   await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 0);
@@ -3038,6 +3070,7 @@ test('LAUNCH: a transient /sessions/start answer (503) keeps the request queued 
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
   await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('gl-error-text').textContent));
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('.gl-row-failed').count(), 0, 'a 503 is not a definitive failure');
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).length, START_QUEUE), 1);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -3182,6 +3215,7 @@ test('reply draft: text typed while the first reply is in flight survives its 20
   assert.equal(await page.inputValue('#detail-reply'), 'second');
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), REPLY_DRAFT('sess-uuid-1')), 'second');
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
@@ -3569,6 +3603,7 @@ test('OFFLINE queued Start whose upload is rejected (415): kept as a Failed row 
   await page.click('#session-start-btn');
   online = true;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.click('#gl-tab-list');
   await page.waitForFunction(() => /Couldn't start/.test((document.querySelector('.gl-row-failed') || { textContent: '' }).textContent));
   assert.match(await page.locator('.gl-row-failed').textContent(), /keep my words/);
   assert.equal(startCalls, 0);
@@ -3777,6 +3812,7 @@ test('"Other skill…" on the skill question lists only the skills not offered a
 
 test('"Other skill…" on an asked Recent row starts it under the picked skill', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
+  await page.click('#gl-tab-list');
   await page.locator('#session-recent-list .gl-ask-chips select').selectOption('project-03');
   await waitFor(() => bodies.length === 1, 'the start');
   assert.deepEqual([bodies[0].project, bodies[0].prompt], ['project-03', 'make it remember']);
@@ -3815,12 +3851,14 @@ async function askedRowPage({ holdStart = false, portuguese = false } = {}) {
     OK_JSON(route, 200, { ok: true });
   });
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-ask-chips');
   return { context, page, bodies, dismissed };
 }
 
 test('an unanswered skill question in Recent sits under Needs input with its chips, and a chip starts it under that skill and retires the row', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
+  await page.click('#gl-tab-list');
   assert.match(await page.locator('#session-recent-list .gl-recent-group-label').first().textContent(), /Needs input/);
   assert.equal(await page.locator('#session-recent-list .gl-recent-glyph').first().textContent(), '✻');
   assert.deepEqual(await page.locator('#session-recent-list .gl-ask-chips button').allTextContents(), ['/project-01', '/project-02', 'No skill', 'Put back']);
@@ -3834,11 +3872,13 @@ test('an unanswered skill question in Recent sits under Needs input with its chi
 
 test('an asked Recent row whose answer is queued stays hidden across a reload while offline, and the queued Start carries answers', async () => {
   const { context, page } = await askedRowPage({ holdStart: true });
+  await page.click('#gl-tab-list');
   await page.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
   await page.waitForSelector('#session-recent-list .gl-row');
   const queue = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-starts-v1')));
   assert.equal(queue[0].body.answers, 'askk1');
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-recent-group');
   assert.deepEqual(await page.locator('#session-recent-list .gl-ask-chips button').allTextContents(), ['Clarify', 'Cancel'], 'the answered question is not repainted; only the queued Start\'s own chips remain');
   await context.close();
@@ -3846,6 +3886,7 @@ test('an asked Recent row whose answer is queued stays hidden across a reload wh
 
 test('"Put back" on an asked Recent row returns its text to the composer, starts nothing, and retires the row', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
+  await page.click('#gl-tab-list');
   await page.locator('#session-recent-list .gl-ask-chips button', { hasText: 'Put back' }).click();
   assert.equal(await page.inputValue('#session-prompt'), 'make it remember');
   await waitFor(() => dismissed.includes('askk1'), 'the asked row retired');
@@ -3930,6 +3971,7 @@ test("clarify: discarding a failed voice launch drops the clarifications queued 
   await page.fill('#session-clarify-text', 'orphan note');
   await page.click('#session-clarify-send');
   assert.equal(JSON.parse(await page.evaluate((k) => localStorage.getItem(k), CLARIFY_QUEUE)).length, 1);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.click('.gl-row-failed button:has-text("Discard")');
   await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 0);
@@ -4071,6 +4113,7 @@ test('clarify: a REJECTED Start keeps its clarifications queued; Edit gives them
   await page.fill('#session-clarify-text', 'extra detail');
   await page.click('#session-clarify-send');
   release();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't start/);
   assert.equal(await page.inputValue('#session-prompt'), '', 'the failed request is a row, not composer text');
@@ -4397,6 +4440,7 @@ test('reply dictation, empty transcript: typed text and screenshots come back to
 test('reply recording left running when the detail is closed: stopping it from the launcher mic inserts the transcript in the prompt, sends nothing', async () => {
   const { context, page, h } = await recordingReplyPage();
   await page.click('#gl-back-btn');
+  await page.click('#gl-tab-new');
   await page.waitForSelector('#gl-launcher', { state: 'visible' }); // the launcher mic does not show the reply's recording state, but its tap stops it
   await page.click('#session-record-btn');
   await page.waitForFunction(() => document.getElementById('session-prompt').value === 'a fake voice transcript');
@@ -4419,6 +4463,7 @@ test('reply dictation, failed transcription while the detail is closed: the text
   await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v7', error: 'asr down', launchId }], pending: [], waiting: 0 } });
   await pollNow(page);
   await page.waitForFunction(() => /Couldn't transcribe/.test(document.getElementById('gl-error-text').textContent));
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed'); // the clip stays behind a launcher row
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   await page.click('#session-recent-list .gl-row:not(.gl-row-failed)');
@@ -4511,6 +4556,7 @@ test('Recent shows a Start the box has not answered, from the tap, and swaps it 
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
   await page.waitForFunction(() => /refactor the launcher/.test(document.getElementById('session-recent-list').textContent));
+  await page.click('#gl-tab-list');
   const row = recentRows(page).first();
   assert.match(await row.textContent(), /Sending…/);
   assert.match(await page.locator('#session-recent-list .gl-recent-group-label').first().textContent(), /Sending/);
@@ -4530,6 +4576,7 @@ test('Recent shows an unanswered Start as waiting for connection after a network
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
+  await page.click('#gl-tab-list');
   assert.match(await recentRows(page).first().textContent(), /offline thought/);
   await context.close();
 });
@@ -4549,6 +4596,7 @@ test('a failed submission row from the box restores its prompt into the composer
   const page = await newSessionPage(context);
   await page.waitForFunction(() => /Not started: boom/.test(document.getElementById('session-recent-list').textContent));
   await page.fill('#session-prompt', 'typed since');
+  await page.click('#gl-tab-list');
   await recentRows(page).first().click();
   assert.equal(await page.inputValue('#session-prompt'), 'lost words that must not vanish\n\ntyped since');
   await waitFor(() => dismissed.length === 1, 'the dismiss call');
@@ -4774,10 +4822,13 @@ test('OLD NATIVE: queued voice send -> transcript (no launchId, no pending list)
   await page.click('#session-record-btn'); // start recording
   await page.waitForSelector('#session-record-btn.recording');
   await page.click('#session-record-btn'); // stop = send
+  await page.click('#gl-tab-list');
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
   // A reload while waiting must not turn the (voiceId-matched) launch into "native never saw it".
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('.gl-row-failed').count(), 0, 'no false Failed row on old native');
   assert.equal(await page.locator('#session-recent-list button:has-text("Play")').count(), 0, 'Play would call the missing voiceAudio');
   await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [{ id: 'v1', text: 'spoken' }], failed: [], waiting: 0 } } }));
@@ -4800,8 +4851,10 @@ test('OLD NATIVE: a launch with no voice id after reload is not declared "native
   await page.click('#session-record-btn');
   await page.waitForSelector('#session-record-btn.recording');
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.waitForTimeout(500);
   assert.equal(await page.locator('.gl-row-failed').count(), 0);
@@ -4845,6 +4898,7 @@ test('clarify from a Sending row: goes to THAT Start, not the one on the card, w
   const bodies = await routeClarify(context, (route) => OK_JSON(route, 200, { delivered: 'live' }));
   await pressStart(page, 'older prompt');
   await pressStart(page, 'newer prompt');
+  await page.click('#gl-tab-list');
   await sendingRow(page, 'newer prompt').waitFor();
   const queue = JSON.parse(await page.evaluate(() => localStorage.getItem('gl-session-pending-starts-v1')));
   const older = queue.find((e) => e.body.prompt === 'older prompt');
@@ -4855,7 +4909,7 @@ test('clarify from a Sending row: goes to THAT Start, not the one on the card, w
   assert.equal(await page.evaluate(() => document.activeElement.id), 'session-clarify-text');
   await page.fill('#session-clarify-text', 'for the older one');
   await page.click('#session-clarify-send');
-
+  await page.click('#gl-tab-list');
   await sendingRow(page, 'older prompt').locator('.gl-recent-summary', { hasText: '1 clarification waiting' }).waitFor();
   assert.equal(await sendingRow(page, 'newer prompt').locator('.gl-recent-summary', { hasText: 'clarification' }).count(), 0);
   const held = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), CLARIFY_QUEUE));
@@ -4876,12 +4930,15 @@ test('clarify from a Sending row: a transcribing voice send has the chip, and di
   const { context, page } = await slidePage([]);
   await page.evaluate(() => window.__glMock.configure({ delays: { voiceStop: 3000 } }));
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   const row = sendingRow(page, 'typed words');
   await row.waitFor();
   await page.evaluate(() => document.getElementById('session-confirmation').classList.add('gl-hidden'));
   await row.locator('button', { hasText: 'Clarify' }).click();
   await page.waitForSelector('#session-clarify:not(.gl-hidden)');
+  await page.click('#gl-tab-list');
   await row.locator('button', { hasText: 'Discard' }).click();
+  await page.click('#gl-tab-new');
   await page.waitForSelector('#session-confirmation.gl-hidden', { state: 'attached' });
   await context.close();
 });
@@ -4891,6 +4948,7 @@ test('clarify from a Sending row: a Failed row has no Clarify chip', async () =>
   await page.fill('#session-prompt', 'refused prompt');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'refused prompt' });
   await row.waitFor();
   assert.deepEqual(await row.locator('button').allTextContents(), ['Retry', 'Edit', 'Discard']);
@@ -5076,6 +5134,7 @@ test('clarify mic: a Start retried while its clarification is transcribing: the 
   await recordClarify(page);
   await page.click('#session-clarify-record-btn');
   release();
+  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'build the thing' });
   await row.waitFor();
   await row.locator('button', { hasText: 'Retry' }).click();
@@ -5167,10 +5226,12 @@ test('clarify mic: a Start retried WHILE the mic is recording: the clarification
   await pressStart(page, 'build the thing');
   await recordClarify(page);
   release();
+  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'build the thing' });
   await row.waitFor();
   await row.locator('button', { hasText: 'Retry' }).click();
   await waitFor(() => calls.length === 2, 'the retried start');
+  await page.click('#gl-tab-new');
   await page.click('#session-clarify-record-btn');
   await waitFor(() => bodies.length === 1, 'the clarification');
   assert.equal(bodies[0].startKey, calls[1].idempotencyKey);
@@ -5499,7 +5560,9 @@ test('Cancel on the Starting card drops a queued Start: card and Sending row gon
   await page.locator('#session-prompt').blur();
   await page.click('#session-start-btn');
   await page.waitForSelector('#gl-error:not(.gl-hidden)'); // the box is unreachable, so the Start waits in the queue
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row:has-text("never mind this one") button:has-text("Cancel")');
+  await page.click('#gl-tab-new');
   await page.click('#session-confirmation-cancel');
   assert.equal(await page.locator('#session-confirmation').isHidden(), true);
   assert.equal(await page.locator('.gl-row:has-text("never mind this one")').count(), 0);
@@ -5523,6 +5586,7 @@ test('the Sending row Cancel chip drops that queued Start too', async () => {
   await page.fill('#session-prompt', 'row cancel');
   await page.locator('#session-prompt').blur();
   await page.click('#session-start-btn');
+  await page.click('#gl-tab-list');
   await page.click('.gl-row:has-text("row cancel") button:has-text("Cancel")');
   assert.equal(await page.locator('.gl-row:has-text("row cancel")').count(), 0);
   assert.equal(await page.locator('#session-confirmation').isHidden(), true);
@@ -5651,6 +5715,7 @@ test('PT: the skill-question follow-up Start carries portuguese:true, from the t
   await ctx1.close();
   // the box's asked row (what a reloaded page sees) carries it
   const { context, page: p2, bodies: b2 } = await askedRowPage({ portuguese: true });
+  await p2.click('#gl-tab-list');
   await p2.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
   await waitFor(() => b2.length === 1, 'the start');
   assert.equal(b2[0].portuguese, true);
@@ -5684,6 +5749,7 @@ test('HELD: a ready transcript with no launch and no dictation this page life is
   const starts = [];
   const { context, page } = await heldPage(starts);
   assert.equal(await page.inputValue('#session-prompt'), '');
+  await page.click('#gl-tab-list');
   assert.equal(await heldRows(page).count(), 1);
   assert.match(await page.locator('#session-recent-list').textContent(), /Not sent/);
   assert.deepEqual((await heldRows(page).locator('button').allTextContents()).map((s) => s.trim()), ['Send', 'Edit', 'Discard']);
@@ -5691,6 +5757,7 @@ test('HELD: a ready transcript with no launch and no dictation this page life is
   await page.reload();
   await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-recent-list').textContent));
   await page.waitForTimeout(300);
+  await page.click('#gl-tab-list');
   assert.equal(await heldRows(page).count(), 1);
   assert.equal(await page.inputValue('#session-prompt'), '');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -5700,6 +5767,7 @@ test('HELD: a ready transcript with no launch and no dictation this page life is
 
 test('HELD: Edit puts the text in the prompt, removes the row and acks the clip', async () => {
   const { context, page } = await heldPage();
+  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Edit")').click();
   assert.equal(await page.inputValue('#session-prompt'), HELD_TEXT);
   assert.equal(await heldRows(page).count(), 0);
@@ -5710,6 +5778,7 @@ test('HELD: Edit puts the text in the prompt, removes the row and acks the clip'
 test('HELD: Send starts a session with the text and autoSkill, acking only after the start succeeds', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts);
+  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Send")').click();
   await waitFor(() => starts.length === 1, 'the start request');
   assert.equal(starts[0].prompt, HELD_TEXT);
@@ -5723,6 +5792,7 @@ test('HELD: Send starts a session with the text and autoSkill, acking only after
 test('HELD: a Send whose start gets a 5xx keeps the recording (no ack) while the start waits to retry', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts, (route) => route.fulfill({ status: 500, body: 'boom' }));
+  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Send")').click();
   await waitFor(() => starts.length >= 1, 'the start request');
   await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('gl-error').textContent));
@@ -5733,6 +5803,7 @@ test('HELD: a Send whose start gets a 5xx keeps the recording (no ack) while the
 test('HELD: Discard acks the clip, removes the row and leaves the prompt alone', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts);
+  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Discard")').click();
   await page.waitForFunction(() => !/Era uma opção/.test(document.getElementById('session-recent-list').textContent));
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'old1' }]);
@@ -5763,6 +5834,7 @@ test('HELD: a held note older than 30 min sends itself on load; a younger one st
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'stale' }]);
   await page.waitForTimeout(300);
   assert.equal(starts.length, 1, 'the 5-min-old note must not send');
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('#session-recent-list .gl-row', { hasText: 'fresh held note' }).count(), 1);
   await context.close();
 });
@@ -5867,7 +5939,7 @@ for (const [fn, label] of [['startVoiceMode', 'voice'], ['focusTextMode', 'text'
     await page.waitForSelector('#detail-scroll .gl-msg');
     await page.evaluate((name) => window[name](), fn);
     assert.equal(await page.evaluate(() => document.body.classList.contains('detail-mode')), false);
-    assert.equal(await page.locator('#gl-header-title').textContent(), 'New Session');
+    assert.equal(await page.locator('#gl-header-title .gl-tabs button').allTextContents().then((t) => t.join('|')), 'New|Sessions');
     assert.equal(await page.locator('#session-prompt').isVisible(), true);
     if (fn === 'focusTextMode') assert.equal(await page.evaluate(() => document.activeElement.id), 'session-prompt');
     else assert.equal(await bridgeCalls(page, 'voiceStart'), 1);
@@ -5876,13 +5948,13 @@ for (const [fn, label] of [['startVoiceMode', 'voice'], ['focusTextMode', 'text'
 }
 
 test('the New session voice shortcut, fired on a launcher scrolled down, scrolls it back to the top', async () => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 500 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 300 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
   await routeRecent(context, Array.from({ length: 30 }, (_, i) => SESS({ sessionId: 'many-' + i, name: 'Session ' + i })));
   const page = await newSessionPage(context);
-  await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 300);
-  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 150);
+  await page.evaluate(() => window.scrollTo(0, 150));
   assert.ok(await page.evaluate(() => window.scrollY) > 0);
   // Voice, not text: focusTextMode's prompt focus scrolls the page up on its own, so it can't catch a missing reset.
   await page.evaluate(() => window.startVoiceMode());
@@ -5911,6 +5983,7 @@ test('Search: typing filters Recent at once, an older session the box finds join
   });
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' }));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   const names = () => page.locator('#session-recent-list .gl-row-label').allTextContents();
   await page.waitForSelector('#session-recent-list .gl-row');
 
@@ -5958,6 +6031,7 @@ test('Search: a transcript match shows its snippet; Related spins, then lists th
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [recent[0], recent[1], recent[2], SESS({ sessionId: 's9', name: 'Weekly planning' })] }) });
   });
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'Qwen');
   // The keyword answer arrives first; Related is still pending and shows a spinner on its label.
@@ -5984,6 +6058,7 @@ test('Search: a failed Related fetch shows the search error; nothing anywhere re
   await context.route(`${API_BASE}/sessions/recent*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: new URL(route.request().url()).searchParams.get('q') ? [] : [SESS({ sessionId: 's1', name: 'Alpha' })], live: ['s1'] }) }));
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' }));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'zzz');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
@@ -6002,6 +6077,7 @@ test('Search offline: the loaded rows still filter and the failed box search sho
   });
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.abort('internetdisconnected'));
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'beta');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
@@ -6022,6 +6098,7 @@ test('a Start the box answers 502 does not block the Start behind it, and its ro
   assert.ok(calls.some((c) => c.prompt === 'second fine'), 'the second Start must be sent even though the first got a 502');
   const left = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-starts-v1')).map((e) => e.body.prompt));
   assert.deepEqual(left, ['first poisoned']);
+  await page.click('#gl-tab-list');
   assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /Waiting for connection/);
   await context.close();
 });
@@ -6062,6 +6139,7 @@ test('HOL: a deferred Start recovers on the next cycle: sent, dequeued, row gone
   await TRIGGERS.timer(page);
   await page.waitForFunction((k) => localStorage.getItem(k) === null, SEED_Q);
   assert.equal(calls.length, 2);
+  await page.click('#gl-tab-list');
   assert.doesNotMatch(await listText(page), /with voice|Server error/);
   await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'vx' }]);
@@ -6082,6 +6160,7 @@ test('HOL: first gets 429 (deferred), second gets a 400 (non-transient): second 
     (route, n, body) => (body.prompt === 'first 429' ? OK_JSON(route, 429, { error: 'slow down' }) : OK_JSON(route, 400, { error: 'bad project' })));
   await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent) && /Couldn't start/.test(document.getElementById('session-recent-list').textContent));
   assert.equal(calls.length, 2);
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('.gl-row-failed').count(), 1);
   const failed = await page.locator('.gl-row-failed').textContent();
   assert.match(failed, /second 400/);
@@ -6124,6 +6203,7 @@ test('OFFLINE Reply then reload then reopen: the queued reply is a sending bubbl
   await waitFor(() => h.replies.length >= 1, 'the first (aborted) reply attempt');
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   assert.ok((await bubbleTexts(page)).includes('queued while offline'), 'the queued reply is shown as a bubble');
@@ -6148,6 +6228,7 @@ test('OFFLINE Reply then Back then reopen (no reload): the queued reply is still
   await page.click('#detail-send');
   await waitFor(() => h.replies.length >= 1, 'the first (aborted) reply attempt');
   await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
@@ -6164,6 +6245,7 @@ test('Reply the box refuses (500) then reload then reopen: no bubble, but the te
   assert.equal(await page.locator('#gl-error-text').textContent(), "Couldn't send");
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   assert.equal(await page.inputValue('#detail-reply'), 'refused text');
@@ -6184,6 +6266,7 @@ async function searchPage(serverRows) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live: liveOf(sessions) }) });
   });
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   return { context, page };
 }
@@ -6191,6 +6274,7 @@ const rowLabels = (page) => page.locator('#session-recent-list .gl-row-label').a
 
 test('Search: a row the box returns for "cafe" (accented in the name) is shown, not hidden by the local filter', async () => {
   const { context, page } = await searchPage([SESS({ sessionId: 's9', name: 'Café résumé planning' })]);
+  await page.click('#gl-tab-list');
   await page.fill('#session-recent-search', 'cafe');
   await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
   assert.deepEqual(await rowLabels(page), ['Café résumé planning']);
@@ -6199,6 +6283,7 @@ test('Search: a row the box returns for "cafe" (accented in the name) is shown, 
 
 test('Search: a multi-word query matches in any order, and a box row is shown even when the words need folding', async () => {
   const { context, page } = await searchPage([SESS({ sessionId: 's9', name: 'Café résumé planning' })]);
+  await page.click('#gl-tab-list');
   await page.fill('#session-recent-search', 'planning café');
   await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
   assert.deepEqual(await rowLabels(page), ['Café résumé planning']);
@@ -6217,6 +6302,7 @@ test('Search: local rows use the same fold and all-words rule while the box has 
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Café résumé planning' }), SESS({ sessionId: 's2', name: 'Other thing' })], live: ['s1', 's2'] }) });
   });
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'planning cafe');
   await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
@@ -6236,6 +6322,7 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' })], live: ['s1'] }) });
   });
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.fill('#session-recent-search', 'zzz');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
@@ -6262,6 +6349,7 @@ test('Errors in plain words: a Start that fails offline or with a 500 shows shor
   let mode = 'offline';
   const { context, page } = await seededStartPage([seedEntry('plain words')], (route) => (mode === 'offline' ? route.abort('connectionrefused') : OK_JSON(route, 500, { error: 'internal ENOENT /x' })));
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
+  await page.click('#gl-tab-list');
   const offlineRow = await page.locator('#session-recent-list .gl-row').first().textContent();
   assert.doesNotMatch(offlineRow, /plain words-key|·\s*\w{8}\b/, 'no id suffix: ' + offlineRow);
   assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
@@ -6393,6 +6481,7 @@ for (const [name, stop] of [
     const { context, page } = await slidePage(bodies);
     await mockVoice(page, { voiceStop: stop });
     await stopViaInsert(page);
+    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the clip must stay');
@@ -6407,6 +6496,7 @@ test('tap-stop auto-send, blank text: nothing is posted, the clip is NOT acked, 
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { text: '   ', id: 'v1' } });
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(bodies.length, 0);
@@ -6419,6 +6509,7 @@ test('Insert-path Failed row: Retry sends voiceRetry and the retried transcript 
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
   await stopViaInsert(page);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   assert.equal((await callsTo(page, 'voiceRetry')).length, 1);
@@ -6435,6 +6526,7 @@ test('Insert-path Failed row Discard acks the clip and removes the row', async (
   const { context, page } = await slidePage([]);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' } });
   await stopViaInsert(page);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForSelector('.gl-row-failed', { state: 'detached' });
@@ -6453,6 +6545,7 @@ for (const [name, item] of [
     const page = await newSessionPage(context);
     await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v3', launchId: 'nomatch', ...item }], pending: [], waiting: 0 } });
     await pollNow(page);
+    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6469,6 +6562,7 @@ test('pollVoice, loose dictation ready with blank text: not inserted or held, th
   const page = await newSessionPage(context);
   await mockVoice(page, { voicePending: { ready: [{ id: 'v3', launchId: 'nomatch', text: '  ' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(await page.inputValue('#session-prompt'), '');
@@ -6483,6 +6577,7 @@ test('launcher mic, voiceStop rejects: the failed launch asks native for its cli
   await page.evaluate(() => window.__glMock.configure({ errors: { voiceStop: 'upload failed' } }));
   const before = (await callsTo(page, 'voicePending')).length;
   await page.click('#session-record-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.waitForFunction((n) => window.__glCallLog.filter((c) => c.method === 'voicePending').length > n, before);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6501,7 +6596,7 @@ async function failedReplyDictation(stop) {
   await r.page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine');
   await r.page.waitForTimeout(300);
   await r.page.click('#gl-back-btn');
-  await r.page.waitForSelector('#gl-launcher', { state: 'visible' });
+  await r.page.waitForSelector('#gl-recent', { state: 'visible' });
   return r;
 }
 
@@ -6512,6 +6607,7 @@ for (const [name, stop] of [
 ]) {
   test(`reply mic, ${name}: the clip is NOT acked and the launcher has a Failed row with Play/Retry/Discard`, async () => {
     const { context, page } = await failedReplyDictation(stop);
+    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6521,6 +6617,7 @@ for (const [name, stop] of [
 
 test('reply mic Failed row: Retry appends the new transcript to the persisted reply draft (survives a reload, not sent), then acks', async () => {
   const { context, page, h } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await snapOnAck(page);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -6533,6 +6630,7 @@ test('reply mic Failed row: Retry appends the new transcript to the persisted re
   assert.equal(h.replies.length, 0, 'never auto-sent');
   await page.reload();
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), REPLY_DRAFT('sess-uuid-1')), 'mine late words');
+  await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine late words');
   await context.close();
@@ -6540,6 +6638,7 @@ test('reply mic Failed row: Retry appends the new transcript to the persisted re
 
 test('reply mic Failed row: Discard acks the clip and removes the row', async () => {
   const { context, page } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForSelector('.gl-row-failed', { state: 'detached' });
@@ -6554,6 +6653,7 @@ test('clarify mic, empty transcript: the clip is NOT acked and a Failed row keep
   await recordClarify(page);
   await page.click('#session-clarify-record-btn');
   await page.waitForFunction(() => document.getElementById('session-clarify-text').value === 'typed');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6588,10 +6688,12 @@ test('Insert-path Failed row, Retry: the held note carries the retry-arrival tim
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
   await stopViaInsert(page);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); Object.values(o).forEach((l) => { l.at -= 31 * 60 * 1000; }); localStorage.setItem(k, JSON.stringify(o)); }, VOICE_LAUNCHES);
   await page.reload();
   await mockVoice(page, { voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   const launchId = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k)))[0], VOICE_LAUNCHES);
@@ -6629,6 +6731,7 @@ test('pollVoice ready[] with blank text for a clarify launch: nothing is acked',
   const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
   await mockVoice(page, { voicePending: { ready: [{ id: 'cv2', launchId, text: '  ' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(bodies.length, 0);
@@ -6646,6 +6749,7 @@ async function hiddenPinsPage(context, seed) {
     { id: 'ccc33333', sessionId: 'ccc33333', name: 'Hidden one', project: 'p', state: 'done', kind: 'background', startedAt: now - 86400000 },
   ]);
   const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-recent-group');
   return page;
 }
@@ -6678,5 +6782,219 @@ test('migration: with no hidden key, old pins in the bell list stay pinned and t
   const keys = (k) => page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key))), k);
   assert.deepEqual(await keys('gl-session-pins-v1'), ['bbb22222']);
   assert.deepEqual(await keys('gl-session-hidden-v1'), ['ccc33333']);
+  await context.close();
+});
+
+// --- New / Sessions tabs: one segmented control, in every view, that never closes the other tab ---
+
+const LONG_CHAT = Array.from({ length: 40 }, (_, i) => ({ uuid: 'lm' + i, role: i % 2 ? 'assistant' : 'user', text: 'message number ' + i + ' '.repeat(1) + 'with some words to fill the line', tools: [], at: '2026-10-04T10:' + String(i).padStart(2, '0') + ':00Z' }));
+
+async function tabsPage({ sessions = [SESS()], messages = LONG_CHAT, startHandler = OK_START, viewport = { width: 390, height: 500 } } = {}) {
+  const context = await browser.newContext({ viewport });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context, sessions);
+  const h = await routeDetail(context, sessions[0], { messages });
+  const starts = [];
+  await context.route(`${API_BASE}/sessions/start`, (route) => { starts.push(JSON.parse(route.request().postData())); return startHandler(route); });
+  const page = await newSessionPage(context);
+  return { context, page, h, starts };
+}
+const tabState = (page) => page.evaluate(() => ({
+  on: [...document.querySelectorAll('#gl-tabs button.on')].map((b) => b.textContent),
+  detailMode: document.body.classList.contains('detail-mode'),
+  form: !!document.getElementById('session-prompt').offsetParent,
+  list: !!document.getElementById('session-recent-search').offsetParent,
+  chat: !!document.getElementById('detail-scroll').offsetParent,
+}));
+
+test('tabs: New is the default and shows the form only; Sessions shows the list only; both labels are the whole control', async () => {
+  const { context, page } = await tabsPage();
+  assert.deepEqual(await page.locator('#gl-tabs button').allTextContents(), ['New', 'Sessions']);
+  assert.deepEqual(await tabState(page), { on: ['New'], detailMode: false, form: true, list: false, chat: false });
+  assert.equal(await page.locator('#gl-header-title #gl-tabs').count(), 1, 'the control sits in the header title slot');
+  await page.click('#gl-tab-list');
+  assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: false, form: false, list: true, chat: false });
+  await page.click('#gl-tab-new');
+  assert.deepEqual(await tabState(page), { on: ['New'], detailMode: false, form: true, list: false, chat: false });
+  await context.close();
+});
+
+test('tabs: the control follows into the chat (topmost row, clear of the status bar) and stays tappable at 44px', async () => {
+  const { context, page } = await tabsPage();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.equal(await page.locator('#gl-detail-tabs #gl-tabs').count(), 1);
+  assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: true, form: false, list: false, chat: true });
+  const box = await page.locator('#gl-tab-new').boundingBox();
+  const hit = await page.evaluate(() => { const b = document.getElementById('gl-tab-new'); const r = b.getBoundingClientRect(); const x = r.left + 4, y = r.top - 3; return document.elementFromPoint(x, y) === b; });
+  assert.ok(box.height + 8 >= 44 && hit, 'hit area is at least 44px tall');
+  const padTop = await page.$eval('#gl-detail-tabs', (e) => parseFloat(getComputedStyle(e).paddingTop));
+  assert.ok(padTop >= 8, 'the tab row carries the top clearance');
+  await context.close();
+});
+
+test('tabs: chat open -> New -> Start a session -> still on New with the confirmation -> Sessions is the SAME chat at the SAME scroll', async () => {
+  const { context, page, starts } = await tabsPage();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await page.evaluate(() => { document.getElementById('detail-scroll').scrollTop = 120; });
+  await page.evaluate(() => { window.__chat = document.getElementById('detail-name').textContent; });
+  const before = await page.evaluate(() => document.getElementById('detail-scroll').scrollTop);
+  assert.equal(before, 120);
+  await page.click('#gl-tab-new');
+  assert.deepEqual(await tabState(page), { on: ['New'], detailMode: false, form: true, list: false, chat: false });
+  await page.fill('#session-prompt', 'a brand new thing');
+  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+  await page.click('#session-start-btn');
+  await waitFor(() => starts.length === 1, 'the start');
+  await page.waitForFunction(() => /^Started ·/.test(document.getElementById('session-confirmation-title').textContent));
+  assert.equal(await page.locator('#session-confirmation').isVisible(), true, 'the confirmation is on New');
+  assert.deepEqual((await tabState(page)).on, ['New']);
+  assert.equal((await tabState(page)).chat, false);
+  await page.click('#gl-tab-list');
+  assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: true, form: false, list: false, chat: true });
+  assert.equal(await page.locator('#detail-name').textContent(), 'Fix the bug');
+  assert.equal(await page.evaluate(() => document.getElementById('detail-scroll').scrollTop), 120, 'transcript scroll restored');
+  await context.close();
+});
+
+test('tabs: a reply draft and a half-written prompt survive a round trip between the tabs', async () => {
+  const { context, page } = await tabsPage();
+  await page.fill('#session-prompt', 'half a prompt');
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await page.fill('#detail-reply', 'half a reply');
+  await page.click('#gl-tab-new');
+  assert.equal(await page.inputValue('#session-prompt'), 'half a prompt');
+  await page.click('#gl-tab-list');
+  assert.equal(await page.inputValue('#detail-reply'), 'half a reply');
+  await context.close();
+});
+
+test('tabs: the Sessions list scroll survives a round trip to New', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => SESS({ sessionId: 'many-' + i, id: 'many' + i, name: 'Session ' + i }));
+  const { context, page } = await tabsPage({ sessions: many, viewport: { width: 390, height: 300 } });
+  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 400);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  assert.equal(await page.evaluate(() => window.scrollY), 400);
+  await page.evaluate(() => document.getElementById('gl-tab-new').click());
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  await page.evaluate(() => window.scrollTo(0, 5));
+  await page.evaluate(() => document.getElementById('gl-tab-list').click());
+  assert.equal(await page.evaluate(() => window.scrollY), 400, 'list scroll restored');
+  await page.evaluate(() => document.getElementById('gl-tab-new').click());
+  assert.equal(await page.evaluate(() => window.scrollY), 5, 'New keeps its own scroll');
+  await context.close();
+});
+
+for (const fn of ['startVoiceMode', 'focusTextMode']) {
+  test(`tabs: ${fn} with a chat open switches to New and the chat is still open on return`, async () => {
+    const { context, page } = await tabsPage();
+    await page.click('#gl-tab-list');
+    await page.click('#session-recent-list .gl-row');
+    await page.waitForSelector('#detail-scroll .gl-msg');
+    await page.evaluate(() => { document.getElementById('detail-scroll').scrollTop = 90; });
+    await page.evaluate((name) => window[name](), fn);
+    assert.deepEqual(await tabState(page), { on: ['New'], detailMode: false, form: true, list: false, chat: false });
+    await page.click('#gl-tab-list');
+    assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: true, form: false, list: false, chat: true });
+    assert.equal(await page.locator('#detail-name').textContent(), 'Fix the bug');
+    assert.equal(await page.evaluate(() => document.getElementById('detail-scroll').scrollTop), 90);
+    await context.close();
+  });
+}
+
+test('tabs: switching works with the network offline, applied on the tap frame', async () => {
+  const { context, page } = await tabsPage();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await context.setOffline(true);
+  const seen = await page.evaluate(() => {
+    const out = [];
+    document.getElementById('gl-tab-new').click();
+    out.push(!!document.getElementById('session-prompt').offsetParent);
+    document.getElementById('gl-tab-list').click();
+    out.push(!!document.getElementById('detail-scroll').offsetParent);
+    return out;
+  });
+  assert.deepEqual(seen, [true, true], 'both switches took effect synchronously inside the click');
+  await context.close();
+});
+
+test('tabs: a live reply recording puts a red dot on Sessions while New shows, and a tab switch does not stop it', async () => {
+  const { context, page } = await tabsPage();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await page.click('#detail-record-btn');
+  await page.waitForFunction(() => document.getElementById('detail-record-btn').classList.contains('recording'));
+  assert.equal(await page.locator('#gl-tab-list.rec').count(), 0, 'no dot on the tab you are on');
+  await page.click('#gl-tab-new');
+  assert.equal(await page.locator('#gl-tab-list.rec').count(), 1, 'dot on Sessions while recording there');
+  assert.equal(await page.locator('#gl-tab-new.rec').count(), 0);
+  assert.equal(await bridgeCalls(page, 'voiceStop'), 0, 'the switch did not stop the recording');
+  assert.equal(await bridgeCalls(page, 'voiceCancel'), 0);
+  await page.click('#gl-tab-list');
+  assert.equal(await page.locator('#gl-tab-list.rec').count(), 0);
+  assert.equal(await page.evaluate(() => document.getElementById('detail-record-btn').classList.contains('recording')), true);
+  await context.close();
+});
+
+test('tabs: with the Sessions list scrolled down the tab control is still on screen and a tap on New shows the form', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => SESS({ sessionId: 'many-' + i, id: 'many' + i, name: 'Session ' + i }));
+  const { context, page } = await tabsPage({ sessions: many, viewport: { width: 390, height: 500 } });
+  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => document.documentElement.scrollHeight > window.innerHeight + 600);
+  await page.evaluate(() => window.scrollTo(0, 600));
+  assert.equal(await page.evaluate(() => window.scrollY), 600);
+  const top = await page.$eval('#gl-tab-new', (e) => e.getBoundingClientRect().top);
+  assert.ok(top >= 0 && top < 100, 'the control is inside the viewport at the top, was ' + top);
+  await page.click('#gl-tab-new');
+  assert.equal((await tabState(page)).form, true);
+  await context.close();
+});
+
+test('tabs: tapping the already-selected Sessions tab with a chat open shows the list', async () => {
+  const { context, page } = await tabsPage();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.equal((await tabState(page)).chat, true);
+  await page.click('#gl-tab-list');
+  assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: false, form: false, list: true, chat: false });
+  await context.close();
+});
+
+test('tabs: the control top edge is at the same y in New, Sessions and the chat; New has >= 19px under it; the rec dot clears the label by >= 6px', async () => {
+  const { context, page } = await tabsPage({ viewport: { width: 390, height: 844 } });
+  const topY = () => page.$eval('#gl-tabs', (e) => e.getBoundingClientRect().top);
+  const y1 = await topY();
+  const gap = await page.evaluate(() => document.getElementById('session-project-pill').getBoundingClientRect().top - document.getElementById('gl-tabs').getBoundingClientRect().bottom);
+  assert.ok(gap >= 19, 'gap under the control on New was ' + gap);
+  await page.click('#gl-tab-list');
+  const y2 = await topY();
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  const y3 = await topY();
+  assert.deepEqual([y2, y3], [y1, y1], 'control top y per view');
+  await page.click('#detail-record-btn');
+  await page.waitForFunction(() => document.getElementById('detail-record-btn').classList.contains('recording'));
+  await page.click('#gl-tab-new');
+  const clear = await page.evaluate(() => {
+    const b = document.getElementById('gl-tab-list');
+    const r = document.createRange(); r.selectNodeContents(b);
+    const label = r.getBoundingClientRect();
+    const dot = getComputedStyle(b, '::after');
+    const br = b.getBoundingClientRect();
+    const dotLeft = br.right - parseFloat(dot.right) - parseFloat(dot.width);
+    return dotLeft - label.right;
+  });
+  assert.ok(clear >= 6, 'dot to label gap was ' + clear);
   await context.close();
 });

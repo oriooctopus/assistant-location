@@ -513,6 +513,12 @@
   #gl-detail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   /* Detail has no top bar: Back and Refresh move into this row (placeTopButtons), which also clears the status bar. */
   body.detail-mode .gl-header { display: none; }
+  /* Outside the chat the tab control stays on screen while New and the Sessions list scroll; below the tray (10) and menu (12) backdrops. */
+  body:not(.detail-mode) .gl-header {
+    position: sticky; top: 0; z-index: 4;
+    background: var(--gl-bg);
+    padding-bottom: calc(20px + env(safe-area-inset-top, 0px));
+  }
   .gl-header-title { margin-right: 0; }
   #gl-back-btn, #gl-refresh-btn { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
   #gl-back-btn { margin-left: -10px; }
@@ -525,7 +531,13 @@
   /* Narrow box so the chevron ink sits on the 16px gutter and close to the avatar; ::before keeps the tap area wide. */
   .gl-detail-title-row #gl-back-btn { position: relative; width: 28px; margin-left: -11px; margin-right: -8px; }
   .gl-detail-title-row #gl-back-btn::before { content: ''; position: absolute; top: -6px; bottom: -6px; left: -16px; right: -2px; }
-  .gl-detail-head { padding: max(14px, calc(env(safe-area-inset-top, 0px) + 4px)) 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
+  /* The tab row is the topmost row in the chat, so it carries the status-bar clearance the title row used to. */
+  #gl-detail-tabs { flex: 0 0 auto; padding: max(14px, env(safe-area-inset-top, 0px)) 16px 0 16px; }
+  .gl-tabs { width: 220px; max-width: 100%; margin: 0 auto; }
+  .gl-tabs button { position: relative; }
+  .gl-tabs button::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+  .gl-tabs button.rec::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #e0605e; }
+  .gl-detail-head { padding: 6px 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
   .gl-detail-title-row { display: flex; align-items: center; gap: 8px; }
   .gl-detail-name { margin-top: 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   #detail-pin { flex: 0 0 auto; width: 36px; height: 36px; margin: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
@@ -821,7 +833,7 @@
 <body>
 <div class="gl-header">
   <button id="gl-back-btn" class="gl-back-btn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-  <span class="gl-header-title" id="gl-header-title">New Session</span>
+  <span class="gl-header-title" id="gl-header-title"><div class="ics-tabs gl-tabs" id="gl-tabs" role="tablist"><button id="gl-tab-new" type="button" role="tab" aria-selected="true">New</button><button id="gl-tab-list" type="button" role="tab" aria-selected="false">Sessions</button></div></span>
   <button id="gl-refresh-btn" class="gl-back-btn" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
 </div>
 
@@ -938,7 +950,9 @@
     </div>
   </div>
 
-  <div class="gl-section-label">Recent sessions</div>
+</div>
+
+<div class="gl-body gl-hidden" id="gl-recent">
   <div class="tray-search-wrap" id="session-recent-search-wrap">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     <input id="session-recent-search" type="search" placeholder="Search sessions" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
@@ -951,6 +965,7 @@
 </div>
 
 <div id="gl-detail" class="gl-hidden">
+  <div id="gl-detail-tabs"></div>
   <div class="gl-detail-head">
     <div class="gl-detail-title-row">
       <button id="detail-avatar" type="button" aria-label="Session menu"></button>
@@ -1168,6 +1183,7 @@
   var recentEmptyEl = document.getElementById('session-recent-empty');
   var errorEl = document.getElementById('gl-error');
   var errorTextEl = document.getElementById('gl-error-text');
+  var tabsEl = document.getElementById('gl-tabs');
   var backBtn = document.getElementById('gl-back-btn');
   var refreshBtn = document.getElementById('gl-refresh-btn');
   // The detail view has no top bar: Back and Refresh sit in its title row, and return to the header on the list.
@@ -1176,10 +1192,12 @@
       var row = document.querySelector('.gl-detail-title-row');
       row.insertBefore(backBtn, row.firstChild);
       document.getElementById('detail-icons').appendChild(refreshBtn);
+      document.getElementById('gl-detail-tabs').appendChild(tabsEl);
     } else {
       var hdr = document.querySelector('.gl-header');
       hdr.insertBefore(backBtn, hdr.firstChild);
       hdr.appendChild(refreshBtn);
+      document.getElementById('gl-header-title').appendChild(tabsEl);
     }
   }
   var errorDismissBtn = document.getElementById('gl-error-dismiss');
@@ -1881,6 +1899,7 @@
     detailRecordBtn.setAttribute('aria-pressed', String(isRecording && toReply));
     setVoiceStatus(statusText, voiceTarget);
     if (detail) updateComposer();
+    if (shownView) applyView();
   }
 
   // The clarify box keeps a draft per Start, like the reply box: written before any clip is acked, restored when the card shows that Start.
@@ -2773,7 +2792,7 @@
   // Oliver looking at the old session), and a launcher scrolled down to the recent list goes back up.
   // The launcher scrolls the document itself (html/body height: auto), hence window, not an element.
   function showNewSessionTop() {
-    if (detail || caughtUp) closeDetail();
+    setTab('new');
     window.scrollTo(0, 0);
   }
 
@@ -2819,7 +2838,7 @@
   // when the page turns visible and when the shared photos arrive; any touch on the page ends it.
   var promptFocusWantedUntil = 0;
   function refocusPromptIfWanted() {
-    if (Date.now() > promptFocusWantedUntil || detail || document.activeElement === promptEl) return;
+    if (Date.now() > promptFocusWantedUntil || shownView === 'detail' || document.activeElement === promptEl) return;
     promptEl.focus();
   }
   window.focusTextMode = function () {
@@ -4366,6 +4385,7 @@
   /** A Sending row's Clarify chip: points the card's clarification box at that row's Start. */
   function clarifyAction(startKey, name) {
     return { label: 'Clarify', run: function () {
+      setTab('new'); // the clarification box lives on the card, on New
       if (clarifyStartKey !== startKey || confirmationEl.classList.contains('gl-hidden')) setConfirmation('Starting', name, false, startKey);
       confirmationEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       clarifyTextEl.focus();
@@ -4896,7 +4916,7 @@
   var REPLY_DRAFT_PREFIX = 'gl-session-reply-draft-v1:';
   var detailEl = document.getElementById('gl-detail');
   var launcherEl = document.getElementById('gl-launcher');
-  var headerTitleEl = document.getElementById('gl-header-title');
+  var recentWrapEl = document.getElementById('gl-recent');
   var detailNameEl = document.getElementById('detail-name');
   var detailStateEl = document.getElementById('detail-state');
   var detailProjectEl = document.getElementById('detail-project');
@@ -5357,11 +5377,8 @@
       fetchSeq: 0, timer: null, pendingWorking: 0,
       attachments: [], sending: false  // screenshots picked for the reply being composed
     };
-    document.body.classList.add('detail-mode');
-    placeTopButtons();
-    launcherEl.classList.add('gl-hidden');
-    detailEl.classList.remove('gl-hidden');
-    headerTitleEl.textContent = 'Session';
+    tab = 'list';
+    applyView();
     detailScrollEl.innerHTML = '';
     var draft = '';
     try { draft = localStorage.getItem(replyDraftKey()) || ''; } catch (e) { draft = ''; }
@@ -5652,6 +5669,8 @@
     leaveDetail();
     detail = null;
     caughtUp = true;
+    tab = 'list';
+    applyView();
     clearError('transcript');
     clearError('reply');
     detailEl.classList.add('caught-up');
@@ -6109,7 +6128,7 @@
   // Native calls this when a notify push is tapped: open that session's chat from the live list.
   window.openSessionChat = function (arg) {
     var sessionId = arg.sessionId;
-    if (detail && detail.sessionId === sessionId) return;
+    if (detail && detail.sessionId === sessionId) { setTab('list'); return; }
     return authedFetch('/sessions/recent').then(function (res) {
       if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
       return res.json();
@@ -6121,6 +6140,44 @@
     }).catch(function (err) { showFail("Couldn't open the session", err); });
   };
 
+  // Two in-page tabs: New (the launcher form) and Sessions (the list, plus the open chat or the caught-up view).
+  // applyView derives which of new | list | detail is showing and owns the class toggles, top buttons and scroll
+  // save/restore; a tab switch is local state only (nothing is closed, stopped or reloaded).
+  var tab = 'new';
+  var shownView = null;
+  var viewScroll = { 'new': 0, list: 0 };
+  var savedDetail = null; // {d, top, stick}: the open chat's transcript scroll while another view shows
+  var tabNewBtn = document.getElementById('gl-tab-new');
+  var tabListBtn = document.getElementById('gl-tab-list');
+  function setTab(name) { tab = name; applyView(); }
+  tabNewBtn.addEventListener('click', function () { if (tab === 'new') window.scrollTo(0, 0); else setTab('new'); });
+  tabListBtn.addEventListener('click', function () { if (shownView === 'detail') closeDetail(); else setTab('list'); });
+  function applyView() {
+    var v = tab === 'new' ? 'new' : (detail || caughtUp) ? 'detail' : 'list';
+    if (v !== shownView) {
+      if (shownView === 'detail') savedDetail = detail ? { d: detail, top: detailScrollEl.scrollTop, stick: atBottom() } : null;
+      else if (shownView) viewScroll[shownView] = window.scrollY;
+      document.body.classList.toggle('detail-mode', v === 'detail');
+      placeTopButtons();
+      launcherEl.classList.toggle('gl-hidden', v !== 'new');
+      recentWrapEl.classList.toggle('gl-hidden', v !== 'list');
+      detailEl.classList.toggle('gl-hidden', v !== 'detail');
+      shownView = v;
+      if (v !== 'detail') window.scrollTo(0, viewScroll[v]);
+      else if (savedDetail && savedDetail.d === detail) {
+        if (savedDetail.stick) scrollToBottom(); else detailScrollEl.scrollTop = savedDetail.top;
+      }
+    }
+    tabNewBtn.classList.toggle('on', tab === 'new');
+    tabListBtn.classList.toggle('on', tab === 'list');
+    tabNewBtn.setAttribute('aria-selected', String(tab === 'new'));
+    tabListBtn.setAttribute('aria-selected', String(tab === 'list'));
+    // A live recording on the tab that is not showing gets a red dot on that tab.
+    var recTab = recording ? (voiceTarget === 'reply' || voiceTarget === 'field' ? 'list' : 'new') : null;
+    tabNewBtn.classList.toggle('rec', recTab === 'new' && tab !== 'new');
+    tabListBtn.classList.toggle('rec', recTab === 'list' && tab !== 'list');
+  }
+
   function closeDetail() {
     leaveDetail();
     detail = null;
@@ -6130,11 +6187,7 @@
     hideSentBar();
     clearError('transcript');
     clearError('reply');
-    document.body.classList.remove('detail-mode');
-    placeTopButtons();
-    detailEl.classList.add('gl-hidden');
-    launcherEl.classList.remove('gl-hidden');
-    headerTitleEl.textContent = 'New Session';
+    applyView();
     loadRecent();
     loadInboxStrip();
   }
@@ -6308,7 +6361,7 @@
     } catch (e) { /* ignore */ }
   });
 
-  refreshBtn.addEventListener('click', function () { if (detail) fetchTranscript(); else loadRecent(); });
+  refreshBtn.addEventListener('click', function () { if (shownView === 'detail' && detail) fetchTranscript(); else loadRecent(); });
   // Sessions is a tab root (no navigation stack to pop), so Back only exists
   // in the detail view; CSS hides it on the list via body.detail-mode.
   backBtn.addEventListener('click', function () {
@@ -6353,6 +6406,7 @@
     fitViewport();
   }
 
+  applyView();
   migrateLegacyAutoSends();
   loadProjects();
   loadRecent();

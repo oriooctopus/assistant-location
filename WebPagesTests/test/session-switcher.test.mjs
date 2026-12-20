@@ -83,6 +83,7 @@ async function setup(sessions, opts = {}) {
 }
 
 async function openRow(page, name) {
+  await page.click('#gl-tab-list');
   await page.locator('#session-recent-list .gl-row', { hasText: name }).click();
   await page.waitForSelector('#detail-scroll .gl-msg');
 }
@@ -405,6 +406,7 @@ test('a failed job shows Retry, which dismisses it and generates again with the 
 test('the ready bar also shows on the launcher list', async () => {
   const job = { id: 'job-r', project: 'launcher', prompt: 'rocket', status: 'ready', candidates: cands(), createdAt: NOW };
   const { context, page } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  await page.click('#gl-tab-list');
   assert.equal(await page.locator('#icon-bar-launcher').isVisible(), true);
   assert.match(await page.locator('#icon-bar-launcher').textContent(), /Icons ready \u00b7 launcher/);
   await context.close();

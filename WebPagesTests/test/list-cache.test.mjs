@@ -77,8 +77,8 @@ const PAGES = {
         live: [],
       }));
     },
-    painted: (page) => page.locator('#session-recent-list:visible .gl-row-label').allTextContents(),
-    saved: (page) => page.locator('#session-recent-saved').isVisible(),
+    painted: async (page) => { await page.click('#gl-tab-list'); return page.locator('#session-recent-list:visible .gl-row-label').allTextContents(); },
+    saved: async (page) => { await page.click('#gl-tab-list'); return page.locator('#session-recent-saved').isVisible(); },
     cacheKey: 'gl-session-recent-cache-v1',
     refresh: (page) => page.click('#gl-refresh-btn'),
   },
