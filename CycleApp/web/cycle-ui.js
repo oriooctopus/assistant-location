@@ -3306,6 +3306,11 @@ function evCtxAdd(kind, file, label) {
   evCtx(s).push(c);
   return evCtxRun(s.id, c.id);
 }
+function evFeelOn() { return ui.evFeel != null ? ui.evFeel : localStorage.getItem('cycle.evfeel') === '1'; }
+function evFeelTog(id) {
+  var s = evById(id); if (!s) return;
+  s.feel = !s.feel; s.feelBy = 'him'; evMark(s, 'feel'); render(); return evFlush(id);
+}
 function evStatus(id, status) {
   var s = evById(id); if (!s || s.status === status) return;
   s.status = status; evMark(s, 'status'); render(); return evFlush(id);
@@ -3519,14 +3524,18 @@ function evRow(s) {
 }
 SCREEN.evals = function () {
   var ready = insBoot(); if (ready) { evLoad(); evDeriveLoad(); }
-  var loaded = ready && St.ins.x('evals'), all = loaded ? evList().slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) : [];
+  var loaded = ready && St.ins.x('evals'), full = loaded ? evList().slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) : [];
+  // Feeling better filter (sticks in localStorage). Inside it the unanswered ones (nothing written, nothing rated) come first in each group.
+  var nFeel = full.filter(function (x) { return x.feel; }).length, onFeel = evFeelOn(), answered = function (x) { return evWritten(x) || Object.keys(x.ratings || {}).length ? 1 : 0; };
+  var all = onFeel ? full.filter(function (x) { return x.feel; }).sort(function (a, b) { return answered(a) - answered(b); }) : full;
+  var filt = loaded ? '<div class="insmenu evchips evfilt" role="tablist"><span class="' + (onFeel ? '' : 'on') + '" data-a="evfeel:0" role="tab" aria-selected="' + !onFeel + '">All</span><span class="' + (onFeel ? 'on' : '') + '" data-a="evfeel:1" role="tab" aria-selected="' + onFeel + '">Feeling better (' + nFeel + ')</span></div>' : '';
   var grp = function (st) { return all.filter(function (x) { return x.status === st; }); };
   var sec = function (st, name, open) {
     var l = grp(st); if (!l.length) return '';
     return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? '<div class="list">' + l.map(evRow).join('') + '</div>' : '');
   };
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() + (loaded ? (evPoll(), evDerivePanel()) : '') +
-    (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
+    filt + (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));
 };
 // My rules + Reflect. Local copies paint at once; edits update the screen first and PATCH after (autosave on typing, flush on blur).
 var MR = { rules: null, ref: null, tab: null, seen: null, t: {} };
@@ -3616,7 +3625,7 @@ SCREEN.evaldetail = function () {
   var ctxBtns = '<div class="insmenu evchips"><span data-a="evcadd:texts">+ Texts</span><span data-a="evcadd:ee">+ ee group</span><span data-a="evcfights">+ Fight' + (fl === 'load' ? spin : '') + '</span><span data-a="evcadd:turns">+ Earlier turns</span></div>' +
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
-    '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg + (loaded ? evTldrBlock(s) : '') +
+    '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + '<div class="insmenu evchips evfeelrow"><span class="' + (s.feel ? 'on' : '') + '" data-a="evfeeltog:' + s.id + '" role="button" aria-pressed="' + !!s.feel + '">Feeling better' + (s.feel ? ' ✓' : '') + '</span></div>' + seg + (loaded ? evTldrBlock(s) : '') +
     (imported ? ta('message', 'Message', s.message) : '') +
     (loaded ? (evPoll(), evAnswer(s, mineHtml)) : mineHtml) + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (imported ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
@@ -5524,6 +5533,8 @@ var ACT = {
   mrtab: function (k) { MR.tab = k; render(); },
   mrnew: function () { var id = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); })), n = new Date().toISOString(); (MR.rules = MR.rules || []).push({ id: id, when: '', remind: '', updated_at: n, history: [{ at: n, change: 'created' }] }); MR.fresh = id; render(); var el = document.querySelector('[data-d="mr:' + id + ':when"]'); if (el) el.focus(); },
   mrdel: function (id) { MR.rules = MR.rules.filter(function (r) { return r.id !== id; }); render(); guard(function () { return St.ins.call('DELETE', '/insights/my-rules/' + id); })(); },
+  evfeel: function (v) { ui.evFeel = v === '1'; localStorage.setItem('cycle.evfeel', v); render(); },
+  evfeeltog: function (id) { return evFeelTog(id); },
   evdroptog: function () { ui.evDrop = !ui.evDrop; render(); },
   evstatus: function (a) { var p = a.split('|'); return evStatus(p[0], p[1]); },
   evfadd: function (label) {

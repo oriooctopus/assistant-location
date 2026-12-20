@@ -385,7 +385,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await openEvals(o); await o.page.click('.evrow .grow');
     await o.page.waitForSelector('.evcand');
     await o.page.evaluate(() => {
-      const root = document.querySelector('.evcb'), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n, r;
+      const root = document.querySelector('.evcb'); root.scrollIntoView({ block: 'center' }); const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n, r;
       while ((n = w.nextNode())) { const k = n.textContent.indexOf('Give her'); if (k >= 0) { r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 2); break; } }
       const b = r.getBoundingClientRect(), x = b.left + 2, y = b.top + b.height / 2, t = document.createTouch(window, root, 1, x, y, x, y), ev = new TouchEvent('touchstart', { bubbles: true, cancelable: true });
       Object.defineProperty(ev, 'touches', { value: document.createTouchList(t) }); root.dispatchEvent(ev);
@@ -535,6 +535,39 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await openEvals(o);
     const small = await o.page.evaluate(() => [...document.querySelectorAll('.evrow')].map((r) => r.querySelector('.evrc') && r.querySelector('.evrc').textContent));
     assert.deepEqual(small, ['Written', 'Written · 1 good · 1 bad']);
+    await o.context.close();
+  });
+
+  test('Feeling better: the filter lists only feel scenarios with the count (unanswered first), sticks across a reload of the screen, and the detail toggle flips membership and saves feelBy him', async () => {
+    const mk = (id, title, o) => sc(id, 'picked', title, 'm', { at: '2026-11-23T15:00:00Z', ...o });
+    const fld = { id: 'fa', label: 'Good answer', text: 'Written.' };
+    const state = { list: [mk(A, 'Answered feel', { feel: true, feelBy: 'auto', fields: [fld] }), mk(B, 'Open feel', { feel: true, feelBy: 'auto' }), mk(C, 'Logistics', { feel: false, feelBy: 'auto' }), mk(D, 'Other', { feel: false, feelBy: 'auto' })] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    const rows = () => o.page.evaluate(() => [...document.querySelectorAll('.evrow .grow')].map((e) => e.firstChild.textContent));
+    assert.deepEqual(await o.page.locator('.evfilt span').allTextContents(), ['All', 'Feeling better (2)']);
+    assert.equal((await rows()).length, 4);
+    await o.page.click('[data-a="evfeel:1"]');
+    assert.deepEqual(await rows(), ['Open feel', 'Answered feel'], 'only feel scenarios, unanswered first');
+    assert.equal(await o.page.evaluate(() => localStorage.getItem('cycle.evfeel')), '1');
+    await o.page.click('[data-a="evopen:' + A + '"]'); await o.page.waitForSelector('.evfeelrow');
+    await o.page.click('[data-a="back"]'); await o.page.waitForSelector('.evfilt');
+    assert.equal(await o.page.locator('.evfilt .on').textContent(), 'Feeling better (2)', 'the choice sticks');
+    await o.page.click('[data-a="evopen:' + A + '"]');
+    await o.page.click('[data-a="evfeeltog:' + A + '"]'); // off: shown at once
+    assert.equal(await o.page.locator('.evfeelrow .on').count(), 0);
+    await o.page.waitForFunction((id) => !document.querySelector('.im.err'), A);
+    await o.page.waitForTimeout(900);
+    assert.equal(state.list[0].feel, false); assert.ok(o.boxCalls.some((c) => c.method === 'PATCH' && c.body && c.body.feel === false), 'the toggle PATCHes feel');
+    await o.page.click('[data-a="back"]'); await o.page.waitForSelector('.evfilt');
+    assert.deepEqual(await rows(), ['Open feel'], 'toggled out of the filter');
+    assert.equal(await o.page.locator('.evfilt span').nth(1).textContent(), 'Feeling better (1)');
+    await o.page.click('[data-a="evfeel:0"]');
+    await o.page.click('[data-a="evopen:' + C + '"]'); await o.page.click('[data-a="evfeeltog:' + C + '"]');
+    await o.page.waitForTimeout(900);
+    await o.page.click('[data-a="back"]'); await o.page.waitForSelector('.evfilt');
+    assert.equal(await o.page.locator('.evfilt span').nth(1).textContent(), 'Feeling better (2)', 'toggled in');
+    assert.equal(state.list.find((x) => x.id === C).feel, true);
     await o.context.close();
   });
 });
