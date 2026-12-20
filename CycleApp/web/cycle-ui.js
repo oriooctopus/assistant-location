@@ -3181,7 +3181,7 @@ function histRow(h) { return '<div class="row hist"><span class="grow">' + insDa
 // ---- Therapy brief: Oliver's agenda for each Therapy session (box: server/therapy.mjs, Oliver-only like all of Insights). One screen at every
 // width: B (phone, newest brief only) below 760px, G (a centred column of one collapsible block per date) above it, the difference is CSS.
 // Every edit changes the cached brief first (thApply mirrors applyOp on the box), renders, then PATCHes through insTry (Retry on failure). ----
-var TH_SECS = [['raise', 'To raise'], ['since', 'Since last session'], ['last', 'Last session']];
+var TH_SECS = [['raise', 'To raise'], ['vent', 'Vents'], ['since', 'Since last session'], ['last', 'Last session']];
 var thPending = 0; // PATCHes in flight: a response only replaces the cache once none are pending, or it would undo a newer optimistic edit
 function thLive(b, s) { return b.items.filter(function (i) { return i.section === s && !i.deleted; }); }
 function thTime(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }); }
