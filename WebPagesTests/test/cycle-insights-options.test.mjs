@@ -103,6 +103,21 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('a bullet that mentions another chip\'s label inside a longer sentence still opens that chip', async () => {
+    const T3 = 'Stay warm. <options label="Why not be cold">It hurts you both.\n- There are ways to get closure and trust yourself without it\n- It makes you feel bad</options> <options label="Get closure">Close it out.\n- Set a check-in\n- Write how you feel</options>';
+    const o = await open({ convs: conv([{ role: 'assistant', text: T3, mode: 'normal', model: 'opus', at: 'x' }]) });
+    await openChat(o);
+    await o.context.setOffline(true);
+    await o.page.tap('.im.a .xchip >> text=Why not be cold');
+    // Only the first bullet names another chip; "It makes you feel bad" stays plain text.
+    assert.deepEqual(await o.page.$$eval('.im.a .xpn.options .xlink', (e) => e.map((x) => x.textContent)), ['There are ways to get closure and trust yourself without it \u2192']);
+    await o.page.tap('.im.a .xpn.options .xlink');
+    const open3 = await o.page.$$eval('.im.a .xpn.options', (e) => e.map((x) => x.textContent));
+    assert.equal(open3.length, 2);
+    assert.match(open3[1], /Write how you feel/);
+    await o.context.close();
+  });
+
   test('options chip streaming: cut at every character, the tag, its attribute and the bullets never show before the chip is complete', async () => {
     const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
     await o.page.click('[data-a="tab:insights"]');

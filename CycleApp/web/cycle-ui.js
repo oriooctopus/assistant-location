@@ -2768,9 +2768,21 @@ function insChips(html, panels, mi, key) {
   });
 }
 // A bullet in an options panel that names another options chip of the same answer ("Make her feel better") opens that chip.
+// An options bullet that names another options chip in the same answer becomes a link that opens it. The label may sit
+// inside a longer sentence ("There are ways to get closure and trust yourself without it" opens "Get closure"), matched
+// on word boundaries so "calm" never opens "Calm down"; an exact match wins, else the longest label found.
 function insOptLinks(html, optAt, self, mi) {
+  var labels = Object.keys(optAt).sort(function (a, b) { return b.length - a.length; });
+  var found = function (t) {
+    if (optAt[t] != null) return optAt[t];
+    for (var i = 0; i < labels.length; i++) {
+      var at = t.indexOf(labels[i]), end = at + labels[i].length;
+      if (at >= 0 && !/\w/.test(t.charAt(at - 1)) && !/\w/.test(t.charAt(end))) return optAt[labels[i]];
+    }
+    return null;
+  };
   return html.replace(/<li>([^<]+)<\/li>/g, function (m, t) {
-    var j = optAt[t.trim().toLowerCase()];
+    var j = found(t.trim().toLowerCase());
     return j == null || j === self ? m : '<li><span class="xlink" role="button" data-a="xpgo:' + mi + ':' + j + '">' + t + ' \u2192</span></li>';
   });
 }
