@@ -2636,12 +2636,17 @@ function insXpSplit(text) {
   text = text.replace(/\s*<(example|why|remember)>([\s\S]*?)<\/\1>/g, function (m, kind, body) { panels.push({ kind: kind, body: body.trim() }); return '\u27e6' + (panels.length - 1) + '\u27e7'; }); // no space: the chip's margin is the gap
   return { text: text, panels: panels };
 }
+// The Remember chip's panel: all his Me nudges, the one the model picked first and marked, the rest below in their own order.
+function insRememberList(picked) {
+  var rest = ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(function (b) { return b && b !== picked; });
+  return '<ul class="remlist"><li class="pick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
+}
 function insXpJoin(html, panels, mi) {
   for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
     var p = panels[k], tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
     var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : 'Example';
     var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
-    var panel = on ? '<div class="xpn ' + p.kind + '">' + C.mdToHtml(p.body) + '</div>' : '';
+    var panel = on ? '<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : C.mdToHtml(p.body)) + '</div>' : '';
     var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
     html = html.slice(0, at) + chip + rest.slice(0, cut) + panel + rest.slice(cut);
   }

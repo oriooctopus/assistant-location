@@ -1625,6 +1625,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 :is(.im.a,.evcand) .xchip.on .ic{transform:rotate(90deg)}
 :is(.im.a,.evcand) .xpn{margin:6px 0 8px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6}
 :is(.im.a,.evcand) .xpn.why{border-left-color:#3a3a3a}
+:is(.im.a,.evcand) .xpn .remlist{margin:0;padding-left:18px}:is(.im.a,.evcand) .xpn .remlist li{margin:0 0 4px}:is(.im.a,.evcand) .xpn .remlist li.pick{font-weight:700;color:var(--pk)}
 :is(.im.a,.evcand) .xpn p{margin:0 0 6px}:is(.im.a,.evcand) .xpn p:last-child{margin:0}
 
 .evp .evgen{display:flex;align-items:center;gap:10px;margin:6px 0}
