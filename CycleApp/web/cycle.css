@@ -1768,7 +1768,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .chiph .chipk.on{border-color:var(--pk);color:var(--pk)}
 .chiph b{display:block;font-weight:600;font-size:15px;line-height:21px;color:#fff;overflow-wrap:anywhere}
 .chiph small{display:block;color:#8a8a8a;font-size:13px;margin-top:4px}
-.chipb{margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6;overflow-wrap:anywhere}
-.chipb .txtbtn{display:block;margin:6px 0 0;padding:0;min-height:0;line-height:20px;font-size:14px}
+.chipb{margin:0 0 12px;padding:12px 10px 0;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6;overflow-wrap:anywhere}
+.chipb .txtbtn{display:flex;align-items:center;margin:0;padding:0;line-height:20px;font-size:14px}
+.chipb ul,.chipb ol{margin:0 0 6px;padding-left:20px}
 .chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}.chipb .remlist li.rpick{font-weight:700;color:var(--pk)}
 .chipb p{margin:0 0 6px}
