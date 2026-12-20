@@ -1079,8 +1079,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .im{max-width:88%;padding:12px 14px;border-radius:16px;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
 .im.u{align-self:flex-end;background:var(--pk);color:#0a0a0a;font-weight:600}
 .im.a{align-self:flex-start;background:#161616;border:1px solid #262626;color:#fff}
-/* Own message text is selectable (body is user-select:none app-wide). Answers stay unselectable: their long-press is the 500ms flag hold, which a native selection gesture would cancel on iOS; Copy is in the ... row. */
+/* Own message text is selectable (body is user-select:none app-wide). On touch, answers stay unselectable: their long-press is the 500ms flag hold, which a native selection gesture would cancel on iOS; Copy is in the ... row. */
 .im.u:not([data-a]){-webkit-user-select:text;user-select:text}
+/* Desktop mouse: answers are drag-selectable too (no touch there, so no clash with the flag hold); chips and buttons inside stay unselectable. */
+@media (hover:hover) and (pointer:fine){.im.a{-webkit-user-select:text;user-select:text;cursor:text}.im.a [data-a],.im.a button,.aiw .more{-webkit-user-select:none;user-select:none;cursor:pointer}}
 .im.a.up{border-color:var(--pk)}
 .im.a b{font-weight:700;-webkit-text-stroke:.6px currentColor}.im.a p{margin:0 0 8px}.im.a p:last-child,.im.a ul:last-child,.im.a ol:last-child{margin-bottom:0}
 .im.a ul,.im.a ol{margin:0 0 8px;padding-left:20px}

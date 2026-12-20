@@ -87,7 +87,7 @@ describe('insights select (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('[data-a="inssend"]');
     await o.page.waitForSelector('.im.a');
     assert.equal(await o.page.$eval('.im.u', (e) => getComputedStyle(e).webkitUserSelect), 'text');
-    assert.equal(await o.page.$eval('.im.a', (e) => getComputedStyle(e).webkitUserSelect), 'none', 'a native selection gesture would race the 500ms flag hold on iOS');
+    assert.equal(await o.page.$eval('.im.a', (e) => getComputedStyle(e).webkitUserSelect), (await o.page.evaluate(() => matchMedia('(hover:hover) and (pointer:fine)').matches)) ? 'text' : 'none', 'touch (no hover): a native selection gesture would race the 500ms flag hold on iOS');
     const bb = await o.page.locator('.im.u').boundingBox();
     await o.page.mouse.move(bb.x + 3, bb.y + bb.height / 2); await o.page.mouse.down();
     await o.page.mouse.move(bb.x + bb.width - 3, bb.y + bb.height / 2, { steps: 5 }); await o.page.mouse.up();
@@ -118,5 +118,44 @@ describe('insights select (webkit)', { skip: !haveWebkit }, () => {
     const stored = await o.page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('cycle:ins.')); return JSON.stringify(JSON.parse(localStorage.getItem(k))); });
     assert.match(stored, /"flags":\[\{"id":"[^"]+","quote":"Give her some space first\.","reason":"too pushy"/, 'flag persisted on the stored message');
     await o.context.close();
+  });
+});
+
+// Desktop (mouse): a real drag across an assistant bubble selects its text. Chromium, fine pointer.
+describe('answer select with a mouse (chromium)', () => {
+  test('drag across .im.a selects text; the More chip stays unselectable', async () => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    await context.clock.setFixedTime(new Date(NOW));
+    await context.addInitScript(({ sd }) => {
+      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
+      if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k])); }
+    }, { sd: seed(OLIVER) });
+    await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
+    await context.route('https://x.test/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(new URL(r.request().url()).pathname.endsWith('couples') ? [COUPLE] : new URL(r.request().url()).pathname.endsWith('members') ? MEMBERS : []) }));
+    const text = 'Copy this answer sentence please.';
+    const sse = [{ t: 'start', mode: 'normal', model: 'opus' }, { t: 'd', text }, { t: 'done', conversation_id: 'x', answer: text, mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 }];
+    await context.route('https://box.test/**', async (route) => {
+      const req = route.request();
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/insights') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.tabbar');
+    await page.click('[data-a="tab:insights"]');
+    await page.fill('[data-d="ins_msg"]', 'my own question words');
+    await page.click('[data-a="inssend"]');
+    await page.waitForSelector('.im.a');
+    assert.equal(await page.$eval('.im.a', (e) => getComputedStyle(e).userSelect), 'text');
+    assert.equal(await page.$eval('.aiw .more', (e) => getComputedStyle(e).userSelect), 'none', 'chip stays unselectable');
+    const bb = await page.locator('.im.a').boundingBox();
+    await page.mouse.move(bb.x + 3, bb.y + bb.height / 2); await page.mouse.down();
+    await page.mouse.move(bb.x + bb.width - 3, bb.y + bb.height / 2, { steps: 8 }); await page.mouse.up();
+    const sel = await page.evaluate(() => String(getSelection()));
+    assert.ok(sel.trim().length > 5, 'mouse drag selected: ' + JSON.stringify(sel));
+    if (process.env.SHOT) await page.locator('.im.a').screenshot({ path: process.env.SHOT });
+    await browser.close();
   });
 });
