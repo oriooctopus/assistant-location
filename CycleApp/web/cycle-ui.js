@@ -6744,6 +6744,12 @@ function tipEnd() { var shown = !!tipEl;  tipHide(); if (shown) tipHold = perfor
 document.addEventListener('pointerup', tipEnd, true);
 document.addEventListener('pointercancel', tipEnd, true); // a scroll takes the touch: no label, no tap
 document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('[data-tip]')) e.preventDefault(); });
+// Desktop Chrome opens a date/time picker only from its own calendar icon, which the transparent overlay input hides,
+// so a mouse click on a When chip did nothing. Touch browsers open the picker on tap already.
+app.addEventListener('click', function (e) {
+  var inp = e.target.closest('label.pick input, .dcb input');
+  if (inp && matchMedia('(pointer: fine)').matches && inp.showPicker) inp.showPicker();
+});
 app.addEventListener('click', function (e) {
   if (performance.now() < tipHold && e.target.closest('[data-tip]')) { e.stopImmediatePropagation(); e.preventDefault(); tipHold = 0; }
 }, true);
