@@ -2533,10 +2533,25 @@
   }
   flushVoiceTiming();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) flushVoiceTiming(); });
+  // A share or lock-screen text launch calls this while the app is still coming to the foreground, when
+  // WebKit can drop the focus (no keyboard). The request stays wanted for a few seconds and is re-applied
+  // when the page turns visible and when the shared photos arrive; any touch on the page ends it.
+  var promptFocusWantedUntil = 0;
+  function refocusPromptIfWanted() {
+    if (Date.now() > promptFocusWantedUntil || detail || document.activeElement === promptEl) return;
+    promptEl.focus();
+  }
   window.focusTextMode = function () {
     showNewSessionTop();
+    promptFocusWantedUntil = Date.now() + 4000;
     promptEl.focus();
+    setTimeout(function () {
+      logVoiceTiming('text launch: prompt focused=' + (document.activeElement === promptEl) + ' visible=' + document.visibilityState);
+    }, 1500);
   };
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refocusPromptIfWanted(); });
+  window.addEventListener('focus', refocusPromptIfWanted);
+  document.addEventListener('pointerdown', function () { promptFocusWantedUntil = 0; }, true);
 
   // --- attachments (screenshots) ------------------------------------------
   // Each pick uploads immediately. A Start tapped while an upload is still in
@@ -2969,6 +2984,7 @@
     }
     updateStartEnabled();
     saveDraft();
+    refocusPromptIfWanted();
   };
 
   /** Re-adds attachments picked offline in an earlier launch, from their IndexedDB blobs. */

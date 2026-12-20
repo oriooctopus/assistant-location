@@ -1420,6 +1420,30 @@ test('window.addAttachmentFiles (native share handoff) adds a thumbnail and uplo
   await context.close();
 });
 
+// A share opens overland://session/text?handoff=...: focusTextMode runs while the app is still
+// foregrounding (WebKit can drop that focus), then the photos arrive. The prompt must end up focused.
+test('a share text launch whose first focus was dropped refocuses the prompt when the photos arrive, unless the user touched the page', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  await routeUpload(context, []);
+  const page = await newSessionPage(context);
+  const b64 = fakeImage('shared.png').buffer.toString('base64');
+  await page.evaluate(() => { window.focusTextMode(); document.activeElement.blur(); });
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'session-prompt');
+  await page.evaluate((d) => window.addAttachmentFiles([{ type: 'image/png', data: d }]), b64);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'session-prompt');
+
+  // A touch ends the wanted focus: a later photo does not steal it back.
+  await page.evaluate(() => { window.focusTextMode(); document.activeElement.blur(); });
+  await page.mouse.click(5, 5);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.evaluate((d) => window.addAttachmentFiles([{ type: 'image/png', data: d }]), fakeImage('second.png').buffer.toString('base64'));
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'session-prompt');
+  await context.close();
+});
+
 test('window.addAttachmentFiles respects the 5-image cap with the visible "skipped" message', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
