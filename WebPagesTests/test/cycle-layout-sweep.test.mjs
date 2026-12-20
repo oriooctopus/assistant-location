@@ -450,6 +450,13 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
       });
     });
   }
+  test('desktop #app width: Chat keeps the 430px column, only Evals goes wide', { timeout: 30000 }, async () => {
+    const width = async (seed, steps) => {
+      const { context, page, errors } = await open(1440, seed);
+      try { for (const a of steps) await act(page, a); await page.waitForTimeout(100); assert.deepEqual(errors, []); return await page.$eval('#app', (e) => Math.round(e.getBoundingClientRect().width)); } finally { await context.close(); }
+    };
+    assert.deepEqual([await width('chat', ['tab:insights']), await width('chat', ['tab:insights', 'insopen:c1']), await width('evals', ['evopen:' + EV, 'wait'])], [430, 430, 1100]);
+  });
   test('shop-redeem-art: 112px art tile on every row, no overflow at 375px, sheet and its buttons fit 375x667', { timeout: 20000 }, async () => {
     const { context, page, errors } = await open(375, 'couple');
     try {

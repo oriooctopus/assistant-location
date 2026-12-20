@@ -332,9 +332,9 @@ label.pick{min-height:44px;display:inline-flex;align-items:center}
   #app{width:430px;margin:0 auto;border-left:1px solid #1c1c1c;border-right:1px solid #1c1c1c}
   .au .code{font-size:min(56px,calc(370px / (var(--n, 8) * .9)))}
 }
-/* Evals and Chat use the wide desktop window; the tab bar is inside #app so it widens with it. */
+/* Evals use the wide desktop window; the tab bar is inside #app so it widens with it. */
 @media (min-width:1000px) and (hover:hover) and (pointer:fine){
-  #app:has(.evp),#app:has(.insp){width:min(1100px,100%)}
+  #app:has(.evp){width:min(1100px,100%)}
 }
 
 /* Section labels: first content under the header sits the same distance below it on every screen (sweep BAND_GAP). */
@@ -1581,10 +1581,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   .thb .hd > div{padding-top:48px}
   /* The generic band is a rotated rectangle wider than the header and clipped by #app, so here it ran the full 860px #app while the card below is the 776px column (edges 42px off both sides) and the wedge cut REGENERATE at its right end. Wide, draw the band as an unrotated box exactly the header's width (= the card's edges) and cut the same 5 degree slant with clip-path; the box ends 10px above the card's top (bottom -24px; the header's gap to the card is 34px) so the rounded corner has a clean gap and nothing overlaps, so REGENERATE sits at the header's top to stay above the right edge's lowest point. */
   .phone.thb .scr:has(>.band)>main>.hd:first-child::before,
-  .phone.insp .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-24px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
-  /* Chat and Evals are slim-band screens in the wide column: same unrotated header-width box, but the taller-than-slim offsets so the back link sits inside, and a slant that fits the height. */
-  .phone.insp .hd{padding-inline:17px}
-  .phone.insp .scr:has(>.band)>main>.hd:first-child::before{top:-36px;bottom:-14px;--thd:22px}
+  .phone.evp .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-24px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
+  /* Evals is a slim-band screen in the wide column: same unrotated header-width box, but the taller-than-slim offsets so the back link sits inside, and a slant that fits the height. */
+  .phone.evp .hd{padding-inline:17px}
+  .phone.evp .scr:has(>.band)>main>.hd:first-child::before{top:-36px;bottom:-14px;--thd:22px}
   /* 17px = the card's 1px border + its 16px padding, so title and REGENERATE sit on the same edges as the card content. */
   .thb .hd{padding-inline:17px}
   /* Same column as the card (main max 820 inside the 860px #app, plus main's 22px padding) instead of the whole #app. */
