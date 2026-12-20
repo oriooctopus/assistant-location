@@ -1746,3 +1746,6 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .simrow small{color:#888;font-size:12px}
 .evp .mdl.dis{opacity:.4;pointer-events:none}
 .evp .simev{display:inline-flex;align-items:center;gap:6px;margin:4px 0 6px}
+.evp .insbar{flex-wrap:nowrap}
+.evp .simt{font-size:26px;line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.evp .simev{margin:2px 0 6px 4px}

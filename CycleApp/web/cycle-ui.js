@@ -6991,7 +6991,7 @@ SCREEN.simdetail = function () {
   if (s.pending) body += '<div class="im a ld"><i class="spin"></i></div>';
   if (s.error && !s.pending) body += '<div class="im err" data-a="simretry" role="button"><span>' + esc(s.error) + '</span><span class="txtbtn">Retry</span></div>';
   var can = !s.pending && SIM.msg.trim() && !(s.error && s.messages.length && s.messages[s.messages.length - 1].role === 'user');
-  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>' + esc(s.title) + '</h2></div></header>' +
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2 class="simt">' + esc(s.title) + '</h2></div></header>' +
     '<div class="insmenu"><span class="' + (SIM.openSit ? 'on' : '') + '" data-a="simsit">Situation</span></div>' +
     (SIM.openSit ? '<textarea class="inp" data-d="sim:situation" aria-label="Situation">' + esc(s.situation) + '</textarea>' : '') +
     '<div class="ins">' + body + '</div>' +
