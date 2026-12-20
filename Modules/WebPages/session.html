@@ -516,7 +516,16 @@
   /* Open in Claude: an icon in the title row, same box as the bell and pin. */
   #detail-open-claude { flex: 0 0 auto; width: 36px; height: 36px; color: var(--gl-text-dim); -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; }
   #detail-open-claude svg { width: 18px; height: 18px; }
-  #detail-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px; }
+  #detail-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px 64px 16px; } /* bottom: the transcript's end rests clear of #detail-jump (10 + 44 + 10) */
+  /* Jump to my last message: floats over the bottom-right of the transcript, shown only while that message is off-screen. */
+  #detail-jump-anchor { flex: 0 0 auto; height: 0; position: relative; }
+  #detail-jump {
+    position: absolute; right: 16px; bottom: 10px; width: 44px; height: 44px; border-radius: 22px; padding: 0;
+    border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-bg); color: var(--gl-accent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center;
+  }
+  #detail-jump svg { width: 20px; height: 20px; display: block; }
+  #detail-jump.up svg { transform: rotate(180deg); }
   .gl-trunc-note { text-align: center; font-size: 12px; color: var(--gl-text-dim); padding: 4px 0 12px 0; }
   .gl-msg { margin-bottom: 14px; }
   .gl-msg-user { display: flex; flex-direction: column; align-items: flex-end; }
@@ -934,6 +943,11 @@
     <div class="gl-detail-name" id="detail-name"></div>
   </div>
   <div id="detail-scroll"></div>
+  <div id="detail-jump-anchor">
+    <button id="detail-jump" class="gl-hidden" type="button" aria-label="My last message">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+  </div>
   <div id="detail-composer">
     <div id="sw-sent" class="gl-hidden"><span id="sw-sent-text"></span><button id="sw-sent-back" type="button">View</button></div>
     <div id="icon-bar-detail" class="gl-ib gl-hidden"></div>
@@ -4944,6 +4958,27 @@
   }
   function scrollToBottom() { detailScrollEl.scrollTop = detailScrollEl.scrollHeight; }
 
+  // The caret that jumps to my last message: hidden while any of that message is on screen, otherwise pointing at it.
+  var detailJumpEl = document.getElementById('detail-jump');
+  function lastUserMsgOffset() {
+    var mine = detailScrollEl.querySelectorAll('.gl-msg-user');
+    if (!mine.length) return null;
+    var r = mine[mine.length - 1].getBoundingClientRect(), sr = detailScrollEl.getBoundingClientRect();
+    return { top: r.top - sr.top, above: r.bottom <= sr.top, below: r.top >= sr.bottom };
+  }
+  function updateDetailJump() {
+    var o = lastUserMsgOffset();
+    detailJumpEl.classList.toggle('gl-hidden', !o || !(o.above || o.below));
+    detailJumpEl.classList.toggle('up', !!o && o.above);
+  }
+  detailScrollEl.addEventListener('scroll', updateDetailJump, { passive: true });
+  new ResizeObserver(updateDetailJump).observe(detailScrollEl);   // keyboard or a growing reply box can push the message off-screen without a scroll
+  detailJumpEl.addEventListener('click', function () {
+    var o = lastUserMsgOffset();
+    if (o) detailScrollEl.scrollTop += o.top - 12;
+    updateDetailJump();
+  });
+
   // Re-render keeping the reader's place unless they were already at the bottom.
   function renderDetail(forceBottom) {
     var wasAtBottom = forceBottom || atBottom();
@@ -4951,6 +4986,7 @@
     renderDetailHeader();
     renderDetailMessages();
     if (wasAtBottom) scrollToBottom(); else detailScrollEl.scrollTop = prevTop;
+    updateDetailJump();
   }
 
   function schedulePoll() {
@@ -5077,6 +5113,7 @@
     var cached = transcriptCache[detail.sessionId];
     if (cached) applyTranscript(detail, cached, 0, false);
     else detailScrollEl.innerHTML = '<div class="gl-sw-loading"><span class="gl-related-spin"></span></div>';
+    updateDetailJump();
     fetchTranscript();
   }
 

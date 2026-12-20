@@ -2174,6 +2174,33 @@ test('tapping a recent row opens the detail view and fetches the transcript with
   await context.close();
 });
 
+test('the jump caret shows only while my last message is off-screen, points toward it, and a tap brings it into view', async () => {
+  const filler = (id) => ({ uuid: id, role: 'assistant', text: Array(60).fill('line of reply').join('\n'), tools: [], at: '2026-10-04T10:01:00Z' });
+  const { context, page } = await openDetailPage({ messages: [
+    filler('a1'), { uuid: 'u1', role: 'user', text: 'older ask', tools: [], at: '2026-10-04T10:02:00Z' }, filler('a2'),
+    { uuid: 'u2', role: 'user', text: 'my last ask', tools: [], at: '2026-10-04T10:03:00Z' }, filler('a3'),
+  ] });
+  const jump = page.locator('#detail-jump');
+  const lastVisible = () => page.evaluate(() => {
+    const mine = document.querySelectorAll('#detail-scroll .gl-msg-user');
+    const r = mine[mine.length - 1].getBoundingClientRect(), sr = document.getElementById('detail-scroll').getBoundingClientRect();
+    return mine[mine.length - 1].textContent === 'my last ask' && r.top >= sr.top && r.bottom <= sr.bottom;
+  });
+  // Opens at the bottom, below my last message: caret points up.
+  await jump.waitFor({ state: 'visible' });
+  assert.equal(await jump.evaluate((el) => el.classList.contains('up')), true);
+  await jump.click();
+  assert.equal(await lastVisible(), true);
+  assert.equal(await jump.isVisible(), false, 'hidden once the message is on screen');
+  // Scrolled above it: caret points down and still goes to the same message.
+  await page.evaluate(() => { document.getElementById('detail-scroll').scrollTop = 0; });
+  await jump.waitFor({ state: 'visible' });
+  assert.equal(await jump.evaluate((el) => el.classList.contains('up')), false);
+  await jump.click();
+  assert.equal(await lastVisible(), true);
+  await context.close();
+});
+
 test('assistant text is escaped, fenced blocks and inline code are formatted, tools render as muted lines, truncation note shows', async () => {
   const { context, page } = await openDetailPage({ truncated: true });
   assert.equal(await page.locator('.gl-tool-line').textContent(), 'Bash · git status');
