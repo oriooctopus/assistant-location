@@ -3289,18 +3289,32 @@ function logRow(c) {
 // Chips: every <why>/<example>/<remember>/<options> panel from his saved answers, newest first; a row opens its panel in place.
 var CHIP_F = [['all', 'All'], ['why', 'Why'], ['example', 'Example'], ['remember', 'Remember'], ['options', 'Options']];
 function chipName(c) { return c.kind === 'why' ? 'Why' : c.kind === 'remember' ? 'Remember' : c.kind === 'options' ? c.label : 'Example'; }
-function chipRow(c, k) {
-  var on = ui.chipOpen === String(k);
-  return '<div class="chipr' + (on ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + k + '" role="button" aria-expanded="' + on + '"><span class="chipk">' + esc(chipName(c)) + '</span><b>' + esc(c.point) + '</b><small>' + esc(c.title) + ' &middot; ' + insDay(c.at) + '</small></div>' +
-    (on ? '<div class="chipb">' + (c.kind === 'remember' ? insRememberList(c.body) : C.mdToHtml(c.body)) + '<span class="txtbtn" data-a="insopen:' + c.conv + '">Open chat</span></div>' : '') + '</div>';
+// Chips of one sentence (same chat, answer and point) share a row, one tag each; each tag opens its own body. The id (chat:answer:order) survives a refetch that adds chips elsewhere.
+function chipGroups(all, f) {
+  var ord = {}, groups = [], by = {};
+  all.forEach(function (c) {
+    var ak = c.conv + ':' + c.mi, id = ak + ':' + (ord[ak] = (ord[ak] === undefined ? 0 : ord[ak] + 1));
+    if (f !== 'all' && c.kind !== f) return;
+    var gk = ak + '|' + c.point;
+    if (!by[gk]) groups.push(by[gk] = { c: c, tags: [] });
+    by[gk].tags.push({ c: c, id: id });
+  });
+  return groups;
+}
+function chipRow(g) {
+  var open = g.tags.filter(function (t) { return ui.chipOpen === t.id; })[0];
+  return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph"' + (g.tags.length === 1 ? ' data-a="chipopen:' + g.tags[0].id + '" role="button" aria-expanded="' + !!open + '"' : '') + '><div class="chipt">' + g.tags.map(function (t) {
+    var on = ui.chipOpen === t.id;
+    return '<span class="chipk' + (on ? ' on' : '') + '" data-a="chipopen:' + t.id + '" role="button" aria-expanded="' + on + '">' + esc(chipName(t.c)) + '</span>';
+  }).join('') + '</div><b>' + esc(g.c.point) + '</b><small>' + esc(g.c.title) + ' &middot; ' + insDay(g.c.at) + '</small></div>' +
+    (open ? '<div class="chipb">' + (open.c.kind === 'remember' ? insRememberList(open.c.body) : C.mdToHtml(open.c.body)) + '<span class="txtbtn" data-a="insopen:' + open.c.conv + '">Open chat</span></div>' : '') + '</div>';
 }
 SCREEN.chips = function () {
   var ready = insBoot(); if (ready) insX(['chips']);
-  var all = ready && St.ins.x('chips'), f = ui.chipF || 'all';
-  var rows = (all || []).map(function (c, i) { return [c, i]; }).filter(function (r) { return f === 'all' || r[0].kind === f; });
+  var all = ready && St.ins.x('chips'), f = ui.chipF || 'all', rows = chipGroups(all || [], f);
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Chips</h2></div></header>' + insRedoHtml() +
-    '<div class="insmenu chipf">' + CHIP_F.map(function (x) { return '<span class="' + (f === x[0] ? 'on' : '') + '" data-a="chipf:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
-    (!all ? '<div class="im a ld"><i class="spin"></i></div>' : rows.length ? '<div class="list">' + rows.map(function (r) { return chipRow(r[0], r[1]); }).join('') + '</div>' : '<p class="empty">None</p>'));
+    '<div class="insmenu techf chipf">' + CHIP_F.map(function (x) { return '<span class="' + (f === x[0] ? 'on' : '') + '" data-a="chipf:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+    (!all ? '<div class="im a ld"><i class="spin"></i></div>' : rows.length ? '<div class="list">' + rows.map(chipRow).join('') + '</div>' : '<p class="empty">None</p>'));
 };
 SCREEN.learned = function () {
   var ready = insBoot(); if (ready) insX(['rules', 'changelog', 'lessons', 'text', 'gems']);

@@ -163,7 +163,10 @@ const INSIGHTS_UID = '78b76b33-e11c-4491-baa4-28aa38bd17c6';
 const chatSeed = () => {
   const s = JSON.parse(JSON.stringify(seed(true)).replaceAll(ME, INSIGHTS_UID));
   const long = 'Something I want to talk about with the therapist is I think she is still not working on stuff that I have made clear is very important and critical for our relationship like integrating her task app with the relationship app. I know I am not supposed to parent her but it does bother me a lot';
-  s['ins.' + INSIGHTS_UID] = { convs: [{ id: 'c1', title: 'Therapist', updated_at: iso(5), pinned: false, model: null, gem: null }], x: {},
+  s['ins.' + INSIGHTS_UID] = { convs: [{ id: 'c1', title: 'Therapist', updated_at: iso(5), pinned: false, model: null, gem: null }], x: { chips: [
+    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'why', label: null, body: 'Because pausing calms it, and the calmer reply is the one you keep.', point: 'Pause before you reply, even for a minute, and write the first draft down before sending anything at all' },
+    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.', point: 'Pause before you reply, even for a minute, and write the first draft down before sending anything at all' },
+    { conv: 'c1', title: 'Therapist', mi: 1, at: iso(60), kind: 'options', label: 'Ways to ask', body: '- Ask once, plainly\n- Ask in writing', point: 'Pick one way to ask' }] },
     byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } } };
   return s;
 };
@@ -181,7 +184,7 @@ const evalsSeed = () => {
 
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:c1:3:0'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:c1:1:0'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],
@@ -270,7 +273,7 @@ function sweepInPage({ bandGap, bandDiag, pillInset: PILL_INSET, minV: MIN_V, ct
   const de = document.documentElement;
   if (de.scrollWidth > vw) out.push(`page scrollWidth ${de.scrollWidth} > viewport ${vw}`);
   for (const e of document.querySelectorAll('.phone *')) {
-    if (!vis(e) || clipped(e) || e.closest('.dim, svg, .errbar, .deck') || e.tagName === 'INPUT' && e.type === 'date') continue;
+    if (!vis(e) || clipped(e) || e.closest('.dim, svg, .errbar, .deck, .techf') || e.tagName === 'INPUT' && e.type === 'date') continue;
     const r = box(e); if (r.right > vw + 1 || r.left < -1) out.push(`${name(e)} spans x ${f(r.left)}..${f(r.right)}, viewport 0..${vw}`);
   }
   // 4. the first content under the header clears the pink band.

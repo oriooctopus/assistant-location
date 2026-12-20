@@ -70,7 +70,7 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   const conv = () => ({ convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: {}, x: {} });
   const CHIPS = [
     { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'Because **pausing** calms it.', point: 'Pause before replying' },
-    { conv: 'c1', title: 'Money talk', mi: 1, at: '2026-11-23T09:00:00Z', kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.', point: 'Hold on to this' },
+    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.', point: 'Pause before replying' },
     { conv: 'c2', title: 'Trip', mi: 1, at: '2026-11-20T09:00:00Z', kind: 'options', label: 'Ways to ask', body: '- one\n- two', point: 'Pick one' },
   ];
   const openChips = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr'); };
@@ -80,8 +80,8 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('[data-a="tab:insights"]');
     assert.equal(await o.page.textContent('[data-a="insto:chips"]'), 'Chips');
     await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr');
-    const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('.chipk').textContent, e.querySelector('b').textContent, e.querySelector('small').textContent]));
-    assert.deepEqual(rows, [['Why', 'Pause before replying', 'Money talk \u00b7 Tue 24 Nov'], ['Remember', 'Hold on to this', 'Money talk \u00b7 Mon 23 Nov'], ['Ways to ask', 'Pick one', 'Trip \u00b7 Fri 20 Nov']]);
+    const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [[...e.querySelectorAll('.chipk')].map((k) => k.textContent), e.querySelector('b').textContent, e.querySelector('small').textContent]));
+    assert.deepEqual(rows, [[['Why', 'Remember'], 'Pause before replying', 'Money talk \u00b7 Tue 24 Nov'], [['Ways to ask'], 'Pick one', 'Trip \u00b7 Fri 20 Nov']], 'same-point chips share one row');
     assert.equal(await o.page.$('.chipb'), null, 'bodies start collapsed');
     await o.context.close();
   });
@@ -92,12 +92,15 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('[data-a="chipf:remember"]');
     assert.equal((await o.page.$$('.chipr')).length, 1);
     assert.equal(await o.page.textContent('.chipf .on'), 'Remember');
+    assert.equal((await o.page.$$('.chipr .chipk')).length, 1);
     await o.page.click('.chiph');
     assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => e.textContent)), ['You are safe here.', 'You can wait.']);
     assert.equal(await o.page.textContent('.chipb .txtbtn'), 'Open chat');
     await o.page.click('.chiph'); assert.equal(await o.page.$('.chipb'), null);
-    await o.page.click('[data-a="chipf:all"]'); await o.page.click('.chiph');
+    await o.page.click('[data-a="chipf:all"]'); await o.page.click('.chipk >> text=Why');
     assert.match(await o.page.innerHTML('.chipb'), /<b>pausing<\/b>/);
+    await o.page.click('.chipk >> text=Remember'); assert.equal((await o.page.$$('.chipb')).length, 1, 'each tag opens its own body, one at a time');
+    assert.equal(await o.page.$eval('.chipf', (e) => getComputedStyle(e).flexWrap), 'nowrap');
     await o.context.close();
   });
 
