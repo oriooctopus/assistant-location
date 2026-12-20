@@ -99,6 +99,8 @@ describe('hot gallery (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('.hotg');
     assert.equal(await o.page.$eval('.hd h2', (e) => e.textContent), 'Hot');
     await o.page.waitForFunction(() => document.querySelectorAll('.hotg img.hotp').length === 3 && [...document.querySelectorAll('.hotg img.hotp')].every((i) => i.complete && i.naturalWidth > 0));
+    const gap = await o.page.evaluate(() => document.querySelector('.hotg img.hotp').getBoundingClientRect().top - document.querySelector('.hd').getBoundingClientRect().bottom);
+    assert.ok(gap >= 0 && gap <= 40, 'first photo sits right under the header, gap=' + gap);
     assert.deepEqual(o.boxCalls.filter((c) => c.path.startsWith('/insights/hot')).map((c) => c.path), ['/insights/hot', '/insights/hot/1.jpg', '/insights/hot/2.jpg', '/insights/hot/3.jpg']);
     await o.page.click('.hotg img.hotp >> nth=1');
     await o.page.waitForSelector('.inslb img');
