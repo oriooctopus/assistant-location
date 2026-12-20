@@ -3233,7 +3233,7 @@ function evLoad() {
     });
   })();
 }
-// His own written answer (a full answer or criteria) is the ONE field labelled Good answer; the box is on every scenario and counts as done like a rated candidate.
+// His criteria for a good reply is the ONE field labelled Good answer; the box is on every scenario and counts as done like a rated candidate.
 function evWritten(s) { return (s.fields || []).some(function (f) { return f.label === 'Good answer' && f.text.trim(); }); }
 var EV_ANSWER = ['Good answer', 'Actual answer', 'Bad answer'];
 var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
@@ -3371,6 +3371,26 @@ function evTldr(id) {
     }, function (e) { ui.evTl[id] = 'failed'; render(); throw e; }); // stays set: no retry loop until the screen is reopened
   });
 }
+// The source chat up to the scenario's message, drawn by the Insights chat renderer (insMsgHtml); fetched once per open of the scenario. A chat-less scenario shows its stored Earlier turns the same way.
+function evConvLoad(s) {
+  ui.evConv = ui.evConv || {};
+  if (ui.evConv[s.id] || navigator.onLine === false) return;
+  ui.evConv[s.id] = { st: 'load' };
+  guard(function () {
+    return St.ins.call('GET', '/insights/evals/' + s.id + '/conversation').then(function (r) { ui.evConv[s.id] = { st: 'ok', messages: r.messages, index: r.index }; render(); }, function (e) { delete ui.evConv[s.id]; throw e; });
+  })();
+}
+function evConvHtml(s) {
+  if (!s.origin && !evCtx(s).some(function (c) { return c.kind === 'turns'; })) return '';
+  evConvLoad(s);
+  var c = (ui.evConv || {})[s.id], h = '<h3 class="insgh">Conversation' + (c && c.st === 'ok' && c.messages && c.messages.some(function (m) { return m.pick; }) ? '<small class="evpk"> with your pick</small>' : '') + '</h3>';
+  if (!c || c.st !== 'ok') return h + '<div class="evconv" data-k="' + s.id + ':load"><div class="im a ld"><i class="spin"></i></div></div>';
+  if (!c.messages) return '';
+  var ms = c.messages;
+  return h + '<div class="evconv ins" data-k="' + s.id + ':ok">' + ms.map(function (m, i) {
+    return '<div class="evcm' + (i === c.index ? ' evat' : '') + (m.pick ? ' evpkd' : '') + '">' + insMsgHtml(m, i, ms, false, false) + '</div>';
+  }).join('') + '</div>';
+}
 function evTldrBlock(s) {
   if (s.tldr_stale && !(s._d || []).some(function (k) { return k === 'tldr'; })) setTimeout(function () { evTldr(s.id); }, 0);
   return '<p class="evl">TL;DR</p>' + (s.tldr_stale && !s.tldr && (ui.evTl || {})[s.id] === 1 ? '<div class="im a ld"><i class="spin"></i></div>' : '<textarea class="inp evtldr" data-d="ev:' + s.id + ':tldr" rows="3" maxlength="2000" aria-label="TL;DR">' + esc(s.tldr || '') + '</textarea>');
@@ -3406,7 +3426,7 @@ function evCards(s) {
   }).join('') + '</div>';
   return h;
 }
-// The one answer block: Write answer | Pick from 4. The tab he picks sticks per scenario; both still count as done and the hidden tab keeps its data.
+// The one answer block: Answer criteria | Pick from 4. The tab he picks sticks per scenario; both still count as done and the hidden tab keeps its data.
 function evMode(s) {
   var m = (ui.evMode || {})[s.id] || localStorage.getItem('cycle.evmode.' + s.id);
   if (m === 'w' || m === 'p') return m;
@@ -3416,7 +3436,7 @@ function evMode(s) {
 }
 function evAnswer(s, goodHtml) {
   var m = evMode(s), rt = s.ratings || {}, nG = Object.keys(rt).filter(function (k) { return rt[k] === 'good'; }).length, nB = Object.keys(rt).filter(function (k) { return rt[k] === 'bad'; }).length;
-  var pk = evCards(s), wl = 'Write answer' + (evWritten(s) ? ' ✓' : ''), pl = 'Pick from 4' + (nG ? ' · ' + nG + ' good' : nB ? ' · ' + nB + ' bad' : '');
+  var pk = evCards(s), wl = 'Answer criteria' + (evWritten(s) ? ' ✓' : ''), pl = 'Pick from 4' + (nG ? ' · ' + nG + ' good' : nB ? ' · ' + nB + ' bad' : '');
   return '<div class="seg evmode" role="tablist">' + [['w', wl], ['p', pl]].map(function (x) { return '<span class="' + (m === x[0] ? 'on' : '') + '" data-a="evmode:' + s.id + '|' + x[0] + '" role="tab" aria-selected="' + (m === x[0]) + '">' + x[1] + '</span>'; }).join('') + '</div>' +
     '<div class="evmw" data-mode="' + m + '">' + (m === 'w' ? goodHtml : pk) + '</div>';
 }
@@ -3517,7 +3537,7 @@ function evDerivePanel() {
   var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more rated or written</small>' : '') + '</div>';
   if (run && run.status === 'failed') h += '<p class="evfail">' + esc(run.error) + '</p>';
   if (run && run.status === 'done') {
-    h += (run.agreement == null ? '' : '<p class="evl">Agreed on ' + Math.round(run.agreement * 100) + '% of ' + run.rated_candidates + ' rated answers' + (run.top_rate == null ? '' : '; its top choice was one of your Goods ' + Math.round(run.top_rate * 100) + '%') + '</p>') + (run.written_rate == null ? '' : '<p class="evl">Its top choice met your written answer ' + Math.round(run.written_rate * 100) + '% of ' + run.written_n + '</p>') +
+    h += (run.agreement == null ? '' : '<p class="evl">Agreed on ' + Math.round(run.agreement * 100) + '% of ' + run.rated_candidates + ' rated answers' + (run.top_rate == null ? '' : '; its top choice was one of your Goods ' + Math.round(run.top_rate * 100) + '%') + '</p>') + (run.criteria_rate == null ? '' : '<p class="evl">Its top choice met your criteria ' + Math.round(run.criteria_rate * 100) + '% of ' + run.criteria_n + '</p>') +
       '<p class="evl">' + (run.alongside ? 'Saved as ' + esc(run.rulebook_file) + '; your edited note was left as it is' : 'Saved as ' + esc(run.rulebook_file)) + '</p>' +
       run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b>' + m.wrong_labels.map(function (w) { return '<p>You: ' + w.human + ', grader: ' + w.grader + (w.why ? ' (' + esc(w.why) + ')' : '') + '</p>'; }).join('') + (m.top_ok === false ? '<p>Its top choice was not one of your Goods</p>' : '') + (m.written_ok === false ? '<p>Its top choice missed your written answer</p>' : '') + '<p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
       (d.note ? '<span class="txtbtn" data-a="evnotetog">' + (ui.evNote ? 'Hide rulebook' : 'Show rulebook') + '</span>' + (ui.evNote ? '<div class="evnote">' + C.mdToHtml(d.note) + '</div>' : '') : '');
@@ -3527,7 +3547,7 @@ function evDerivePanel() {
 function evRow(s) {
   var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status, rv = Object.keys(s.ratings || {}).map(function (k) { return s.ratings[k]; }), ng = rv.filter(function (x) { return x === 'good'; }).length, nb = rv.length - ng;
   var btn = function (to, label) { return '<span class="evt" data-a="evstatus:' + s.id + '|' + to + '" role="button">' + label + '</span>'; };
-  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length || evWritten(s) ? '<small class="evrc">' + [evWritten(s) ? 'Written' : '', rv.length ? ng + ' good · ' + nb + ' bad' : ''].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
+  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length || evWritten(s) ? '<small class="evrc">' + [evWritten(s) ? 'Criteria' : '', rv.length ? ng + ' good · ' + nb + ' bad' : ''].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
     (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
 }
 SCREEN.evals = function () {
@@ -3616,14 +3636,14 @@ SCREEN.evaldetail = function () {
         '<div class="evrend im a" data-fl="' + s.id + '|' + f.id + '" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div>' + flgList(s, f.id) + '</div>';
     }
     return '<div class="evf" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
-      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
+      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000"' + (f.label === 'Good answer' ? ' placeholder="What a good reply does"' : '') + ' aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
   };
   // One Your answer section with the one Good answer box: after Message on an imported chat scenario (the one thing left to write), near the top otherwise.
   var mine = s.fields.filter(function (f) { return f.label === 'Good answer'; }), mineHtml = mine.map(fieldHtml).join('');
   var fields = s.fields.filter(function (f) { return f.label !== 'Good answer'; }).map(fieldHtml).join(''), imported = !!s.origin;
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
-  var ctx = evCtx(s).map(function (c) {
+  var ctx = evCtx(s).filter(function (c) { return c.kind !== 'turns'; }).map(function (c) {
     var win = c.kind === 'texts' || c.kind === 'ee', busy = (ui.evBusy || {})[c.id];
     return '<div class="evf evc" data-c="' + c.id + '"><div class="evfh"><span class="evcl">' + esc(c.label) + '</span>' + (c.late ? '<span class="evlate">logged after your message</span>' : '') + '<span class="txtbtn" data-a="evcdel:' + c.id + '">Delete</span></div>' +
       (win ? '<div class="evw"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.from') + '" value="' + evLocal(c.from) + '" aria-label="From"><input type="datetime-local" class="inp" data-d="' + dk('c.' + c.id + '.to') + '" value="' + evLocal(c.to) + '" aria-label="To"><span class="txtbtn" data-a="evcpull:' + c.id + '">Pull</span></div>' : '') +
@@ -3634,7 +3654,7 @@ SCREEN.evaldetail = function () {
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + '<div class="insmenu evchips evfeelrow"><span class="' + (s.feel ? 'on' : '') + '" data-a="evfeeltog:' + s.id + '" role="button" aria-pressed="' + !!s.feel + '">Feeling better' + (s.feel ? ' ✓' : '') + '</span></div>' + seg + (loaded ? evTldrBlock(s) : '') +
-    (imported ? ta('message', 'Message', s.message) : '') +
+    (loaded ? evConvHtml(s) : '') + (imported ? ta('message', 'Message', s.message) : '') +
     (loaded ? (evPoll(), evAnswer(s, mineHtml)) : mineHtml) + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (imported ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
@@ -4823,7 +4843,10 @@ function render() {
   var rb = document.querySelector('.rdbody'), rbk = rb && rb.getAttribute('data-k'), rbt = rb ? rb.scrollTop : 0;
   // The open texts list scrolls inside .txl; the 15s repaint and every sync rebuild it, which threw the reader back to the first message.
   var tl = document.querySelector('.txl'), tlt = tl ? tl.scrollTop : 0;
+  var ecv = document.querySelector('.evconv'), ecvk = ecv && ecv.getAttribute('data-k'), ecvt = ecv ? ecv.scrollTop : 0;
   app.innerHTML = html;
+  // The Conversation panel opens on its last turn (the scenario's message); a repaint of the same loaded panel keeps wherever he scrolled to.
+  var necv = document.querySelector('.evconv'); if (necv) necv.scrollTop = necv.getAttribute('data-k') === ecvk ? ecvt : necv.scrollHeight;
   var ntl = tl && document.querySelector('.txl'); if (ntl && lastKey.split('|')[0] === name) ntl.scrollTop = tlt;
   // The day reading sheet scrolls inside .rdbody; a sync or the 15s repaint must not throw the reader back to the top.
   var nrb = rbk && document.querySelector('.rdbody'); if (nrb && nrb.getAttribute('data-k') === rbk) nrb.scrollTop = rbt;
@@ -5504,7 +5527,7 @@ var ACT = {
     evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [{ id: St.uuid(), label: 'Good answer', text: '' }], at: '', context: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
     return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
   },
-  evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
+  evopen: function (id) { ui.insXp = {}; ui.evEdit = null; if (ui.evConv) delete ui.evConv[id]; go('evaldetail', { evId: id, evDelAsk: false }); },
   evgen: function (id) { return evGen(id); },
   evmode: function (a) { var p = a.split('|'); (ui.evMode || (ui.evMode = {}))[p[0]] = p[1]; localStorage.setItem('cycle.evmode.' + p[0], p[1]); render(); },
   evtab: function (a) { var p = a.split('|'); (ui.evTab || (ui.evTab = {}))[p[0]] = +p[1]; render(); },

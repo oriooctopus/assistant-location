@@ -77,6 +77,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   const boxFor = (state) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
     if (req.path === '/insights/evals/derive') return { status: 200, body: state.derive || { picks: 3, needs: 22, run: null, note: '' } };
+    if (req.method === 'GET' && req.path.endsWith('/conversation')) { state.convCalls = (state.convCalls || 0) + 1; const g = state.list.find((x) => req.path.includes(x.id)); if (state.convHold) await state.convHold; return { status: 200, body: { messages: g.conv || null, index: g.conv ? g.conv.length - 1 : 0 } }; }
     if (req.path.endsWith('/tldr')) { if (state.tldrHold) await state.tldrHold; const g = state.list.find((x) => req.path.includes(x.id)); state.tldrCalls = (state.tldrCalls || 0) + 1; g.tldr = 'They argued about money. He felt unheard and wanted a plan.'; g.tldr_stale = false; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/gists')) { if (state.gistHold) await state.gistHold; const g = state.list.find((x) => req.path.includes(x.id)); g.cands.forEach((c, i) => { c.gist = 'Gist ' + 'ABCD'[i]; }); state.gistCalls = (state.gistCalls || 0) + 1; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/generate')) { const g = state.list.find((x) => req.path.includes(x.id)); g.gen = { status: 'running', done: 1, total: 4 }; state.genCalls = (state.genCalls || 0) + 1; setTimeout(() => { g.gen = { status: 'done', total: 4 }; g.cands = state.newCands; }, 300); return { status: 200, body: { scenario: g } }; }
@@ -233,7 +234,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(y.msg < y.ideal && y.ideal < y.at, JSON.stringify(y));
     assert.equal(await o.page.inputValue('[data-d$=":message"]'), 'what do I do');
     assert.equal(await o.page.locator('textarea[aria-label="Good answer"]').count(), 1, 'one Good answer box on an imported scenario');
-    assert.deepEqual(await o.page.locator('.evmode span').allTextContents(), ['Write answer', 'Pick from 4'], 'one answer block with the two tabs');
+    assert.deepEqual(await o.page.locator('.evmode span').allTextContents(), ['Answer criteria', 'Pick from 4'], 'one answer block with the two tabs');
     assert.equal(await o.page.locator('.evideal .evfh').count(), 0, 'no second label row');
     await o.context.close();
   });
@@ -349,14 +350,15 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('an Earlier turns entry shows the picked upstream answer with its label; "Earlier answer changed" shows only when the box marks the candidates stale', async () => {
+  test('the Earlier turns field is gone from the editor; "Earlier answer changed" shows only when the box marks the candidates stale', async () => {
     const turns = { id: 'ctx0000T', kind: 'turns', label: 'Earlier turns', from: '', to: '', text: 'Oliver: hi\n\nAssistant (your pick on "She is sad"): The picked reply text.' };
     const cands = [0, 1, 2, 3].map((n) => ({ id: 'cand000' + n, gist: 'Gist ' + n, text: 'Answer ' + n }));
     const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [turns], cands, gen: { status: 'done' }, stale: true }] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openEvals(o); await o.page.click('.evrow .grow');
-    await o.page.waitForSelector('.evc');
-    assert.match(await o.page.inputValue('.evc textarea'), /Assistant \(your pick on "She is sad"\): The picked reply text\./);
+    await o.page.waitForSelector('.evstale');
+    assert.equal(await o.page.locator('.evc').count(), 0, 'no Earlier turns field in the editor');
+    assert.equal(await o.page.locator('.evcl:has-text("Earlier turns")').count(), 0);
     assert.equal(await o.page.textContent('.evstale'), 'Earlier answer changed, regenerate');
     await o.context.close();
     const state2 = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands, gen: { status: 'done' }, stale: false }] };
@@ -364,6 +366,34 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await openEvals(o2); await o2.page.click('.evrow .grow');
     await o2.page.waitForSelector('.evcand');
     assert.equal(await o2.page.locator('.evstale').count(), 0);
+    await o2.context.close();
+  });
+
+  test('Conversation panel: spinner, then the chat bubbles cut at the scenario message, scrolled to the bottom, message marked, fetched once, focus kept; absent on a manual scenario', async () => {
+    const long = 'word '.repeat(60), conv = [];
+    for (let i = 0; i < 8; i++) { conv.push({ role: 'user', text: 'Oliver turn ' + i + ' ' + long }); conv.push({ role: 'assistant', text: 'Advisor turn ' + i + ' ' + long }); }
+    conv.push({ role: 'user', text: 'I had to take a beta blocker' }); conv[3].pick = true;
+    let release; const hold = new Promise((r) => { release = r; });
+    const state = { convHold: hold, list: [{ ...sc(A, 'seed', 'Linked', 'I had to take a beta blocker'), at: '2026-11-23T15:00:00Z', origin: { conv: 'x', index: 16 }, conv }, sc(B, 'seed', 'Manual', 'm')] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await o.page.setViewportSize({ width: 390, height: 844 });
+    await openEvals(o); await o.page.click('.evrow[data-ev="' + A + '"] .grow');
+    await o.page.waitForSelector('.evconv .spin');
+    await o.page.click('[data-d$=":title"]'); await o.page.keyboard.type('xy');
+    release();
+    await o.page.waitForSelector('.evconv .im.a');
+    assert.equal(await o.page.evaluate(() => document.activeElement.getAttribute('data-d')), 'ev:' + A + ':title', 'the fetch landing did not take focus');
+    assert.equal(await o.page.inputValue('[data-d$=":title"]'), 'Linkedxy');
+    const g = await o.page.evaluate(() => { const c = document.querySelector('.evconv'); return { n: c.querySelectorAll('.im.u').length, a: c.querySelectorAll('.im.a').length, gap: c.scrollHeight - c.clientHeight - c.scrollTop, scrollable: c.scrollHeight > c.clientHeight + 50, h: c.clientHeight, vh: innerHeight, at: [...c.querySelectorAll('.evcm')].map((e) => e.classList.contains('evat')), pick: c.querySelectorAll('.evpkd').length, last: c.querySelector('.evat').textContent }; });
+    assert.equal(g.n, 9); assert.equal(g.a, 8); assert.ok(g.scrollable); assert.ok(g.gap <= 2, 'scrolled to the bottom: ' + g.gap); assert.ok(g.h <= g.vh * 0.46, 'about 45vh');
+    assert.deepEqual([g.at.filter(Boolean).length, g.at.at(-1), g.pick], [1, true, 1]); assert.match(g.last, /beta blocker/);
+    await o.page.evaluate(() => { document.querySelector('.evconv').scrollTop = 0; }); await o.page.keyboard.type('z'); // a repaint keeps where he scrolled
+    assert.equal(await o.page.evaluate(() => document.querySelector('.evconv').scrollTop), 0);
+    assert.equal(state.convCalls, 1, 'fetched once per open');
+    await o.context.close();
+    const o2 = await open({ convs: seedX(undefined), box: boxFor({ list: [sc(B, 'seed', 'Manual', 'm')] }) });
+    await openEvals(o2); await o2.page.click('.evrow .grow'); await o2.page.waitForSelector('.evstatus, .seg');
+    assert.equal(await o2.page.locator('.evconv').count(), 0, 'no panel without a source chat');
     await o2.context.close();
   });
 
@@ -505,7 +535,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     const tab = () => o.page.evaluate(() => ({ on: document.querySelector('.evmode span.on').textContent, labels: [...document.querySelectorAll('.evmode span')].map((e) => e.textContent), mode: document.querySelector('.evmw').dataset.mode, good: !!document.querySelector('textarea[aria-label="Good answer"], .evideal .evrend'), pick: !!document.querySelector('.evcands') || !!document.querySelector('[data-a^="evgen:"]') }));
     const openEv = async (id) => { await o.page.click('[data-ev="' + id + '"] .grow'); await o.page.waitForSelector('.evmode'); };
     await openEv(A); let s = await tab();
-    assert.deepEqual([s.mode, s.labels], ['p', ['Write answer ✓', 'Pick from 4 · 2 good']], 'anything rated: Pick, both markers');
+    assert.deepEqual([s.mode, s.labels], ['p', ['Answer criteria ✓', 'Pick from 4 · 2 good']], 'anything rated: Pick, both markers');
     assert.ok(s.pick && !s.good);
     await o.page.click('[data-a="evmode:' + A + '|w"]'); s = await tab(); // changes the view on that frame
     assert.ok(s.good && !s.pick && s.mode === 'w');
@@ -517,24 +547,24 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('[data-a="back"]'); await openEv(A); s = await tab();
     assert.equal(s.mode, 'w', 'his choice sticks for this scenario');
     await o.page.click('[data-a="back"]'); await openEv(B); s = await tab();
-    assert.deepEqual([s.mode, s.labels], ['w', ['Write answer ✓', 'Pick from 4']], 'written, nothing rated: Write; no Pick marker');
+    assert.deepEqual([s.mode, s.labels], ['w', ['Answer criteria ✓', 'Pick from 4']], 'written, nothing rated: Write; no Pick marker');
     await o.page.click('[data-a="back"]'); await openEv(C); s = await tab();
-    assert.deepEqual([s.mode, s.labels], ['p', ['Write answer', 'Pick from 4']], 'candidates only: Pick, no markers');
+    assert.deepEqual([s.mode, s.labels], ['p', ['Answer criteria', 'Pick from 4']], 'candidates only: Pick, no markers');
     await o.page.click('[data-a="back"]'); await openEv(D); s = await tab();
-    assert.deepEqual([s.mode, s.labels], ['w', ['Write answer', 'Pick from 4']], 'nothing: Write');
+    assert.deepEqual([s.mode, s.labels], ['w', ['Answer criteria', 'Pick from 4']], 'nothing: Write');
     await o.page.click('[data-a="evmode:' + D + '|p"]');
     assert.equal(await o.page.locator('[data-a="evgen:' + D + '"]').count(), 1, 'Generate 4 lives on the Pick tab; no fold');
     assert.equal(await o.page.locator('[data-a^="evg4tog:"]').count(), 0);
     await o.context.close();
   });
 
-  test('written Good answer: the row says Written (with ratings when both)', async () => {
+  test('written Good answer: the row says Criteria (with ratings when both)', async () => {
     const fld = { id: 'fld0009', label: 'Good answer', text: 'Normalizes shutdown; one step for tonight.' };
     const state = { list: [sc(A, 'picked', 'Written one', 'm', { at: '2026-11-23T15:00:00Z', fields: [fld], tldr: 'x', tldr_stale: false }), sc(B, 'picked', 'Both', 'm2', { at: '2026-11-23T15:00:00Z', fields: [fld], cands: [{ id: 'c1', text: 'a', gist: 'g' }, { id: 'c2', text: 'b', gist: 'g' }], ratings: { c1: 'good', c2: 'bad' }, tldr: 'x', tldr_stale: false })] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
     await openEvals(o);
     const small = await o.page.evaluate(() => [...document.querySelectorAll('.evrow')].map((r) => r.querySelector('.evrc') && r.querySelector('.evrc').textContent));
-    assert.deepEqual(small, ['Written', 'Written · 1 good · 1 bad']);
+    assert.deepEqual(small, ['Criteria', 'Criteria · 1 good · 1 bad']);
     await o.context.close();
   });
 
