@@ -130,8 +130,9 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('[data-d$=":title"]');
     await o.page.fill('[data-d$=":title"]', 'Money fight');
     await o.page.fill('[data-d$=":message"]', 'I need the money back');
-    await o.page.click('[data-a="evfadd:Ideal reply"]');
-    assert.equal(await o.page.inputValue('.evfh .inp'), 'Ideal reply');
+    assert.equal(await o.page.locator('[data-a^="evfadd:"]:has-text("Ideal"), [data-a="evfadd:Good answer"]').count(), 0, 'no chip for the answer box');
+    assert.equal(await o.page.locator('textarea[aria-label="Good answer"]').count(), 1, 'a manual scenario has the one Good answer box');
+    await o.page.click('textarea[aria-label="Good answer"]');
     await o.page.keyboard.type('Ask what happened first');
     await o.page.waitForFunction(() => document.activeElement && document.activeElement.tagName === 'TEXTAREA' && /first$/.test(document.activeElement.value));
     await o.page.waitForTimeout(900);
@@ -139,7 +140,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(state.list.length, 1);
     const s = state.list[0];
     assert.equal(s.status, 'picked'); assert.equal(s.title, 'Money fight'); assert.equal(s.message, 'I need the money back');
-    assert.deepEqual(s.fields.map((f) => [f.label, f.text]), [['Ideal reply', 'Ask what happened first']]);
+    assert.deepEqual(s.fields.map((f) => [f.label, f.text]), [['Good answer', 'Ask what happened first']]);
     assert.equal(o.boxCalls.filter((c) => c.method === 'POST').length, 1, 'created once');
     await o.page.reload(); await o.page.waitForSelector('.tabbar');
     await openEvals(o);
@@ -213,8 +214,8 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('Import chats: spinner while the box imports, then the list re-reads and shows the new count; an imported scenario opens on Message then a prominent Ideal response', async () => {
-    const imp = { ...sc(C, 'seed', 'Chat A · first', 'what do I do'), at: '2026-11-22T10:00:00Z', origin: { conv: 'x', index: 0 }, fields: [{ id: 'f1', label: 'Ideal response', text: '' }, { id: 'f2', label: 'Actual answer', text: 'it said this' }], context: [] };
+  test('Import chats: spinner while the box imports, then the list re-reads and shows the new count; an imported scenario opens on Message then the one Good answer box', async () => {
+    const imp = { ...sc(C, 'seed', 'Chat A · first', 'what do I do'), at: '2026-11-22T10:00:00Z', origin: { conv: 'x', index: 0 }, fields: [{ id: 'f1', label: 'Good answer', text: '' }, { id: 'f2', label: 'Actual answer', text: 'it said this' }], context: [] };
     const state = { list: [sc(A, 'picked', 'Late again', 'she was late'), sc(B, 'seed', 'Seed one', 'first seed msg')], imported: [imp] };
     let release; state.impHold = new Promise((r) => { release = r; });
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
@@ -231,6 +232,9 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     const y = await o.page.evaluate(() => { const top = (s) => document.querySelector(s).getBoundingClientRect().top; return { msg: top('[data-d$=":message"]'), ideal: top('.evideal textarea'), at: top('[data-d$=":at"]') }; });
     assert.ok(y.msg < y.ideal && y.ideal < y.at, JSON.stringify(y));
     assert.equal(await o.page.inputValue('[data-d$=":message"]'), 'what do I do');
+    assert.equal(await o.page.locator('textarea[aria-label="Good answer"]').count(), 1, 'one Good answer box on an imported scenario');
+    assert.equal(await o.page.locator('.insgh:has-text("Your answer")').count(), 1, 'one Your answer heading');
+    assert.equal(await o.page.locator('.evideal .evfh').count(), 0, 'no second label row');
     await o.context.close();
   });
 
@@ -266,12 +270,12 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   });
   const MARK = 'Start with the feeling.\n<example>Say: I hear you.</example>\n<why>She needs to be heard first.</why>';
   test('answer fields render as in chat: chips expand, tapping the text opens the raw box, an edit + blur re-renders and saves', async () => {
-    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', fields: [{ id: 'f1', label: 'Good answer', text: MARK }, { id: 'f2', label: 'Ideal response', text: '' }, { id: 'f3', label: 'Custom', text: 'plain <example>x</example>' }] }] };
+    const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', fields: [{ id: 'f1', label: 'Good answer', text: MARK }, { id: 'f3', label: 'Custom', text: 'plain <example>x</example>' }] }] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openEvals(o); await o.page.click('.evrow .grow');
     await o.page.waitForSelector('.evrend');
     assert.equal(await o.page.locator('.evrend .xchip').count(), 2);
-    assert.equal(await o.page.locator('.evrend').count(), 1, 'empty Ideal response and the custom field stay textareas');
+    assert.equal(await o.page.locator('.evrend').count(), 1, 'the custom field stays a textarea');
     assert.equal(await o.page.locator('.xpn').count(), 0);
     await o.page.click('.evrend .xchip >> nth=0');
     assert.match(await o.page.textContent('.xpn.example'), /I hear you/);

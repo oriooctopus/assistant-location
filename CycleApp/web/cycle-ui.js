@@ -3190,7 +3190,7 @@ SCREEN.techedit = function () {
 // flush (and blur) sends them. A failed send puts the keys back in _d and shows Retry, so typed text is never lost; a scenario created here
 // carries _new until the box has accepted its POST (the client picks the id). The box's answer only updates history, never text. ----
 var EV_STATUS = [['seed', 'Seed'], ['picked', 'Picked'], ['dropped', 'Dropped']];
-var EV_CHIPS = ['Good answer', 'Bad answer', 'Ideal reply', 'Must include', 'Must avoid', 'Context', 'Notes'];
+var EV_CHIPS = ['Bad answer', 'Must include', 'Must avoid', 'Context', 'Notes'];
 var evSt = {}; // id -> { timer, chain, fn }
 function evList() { return xs('evals'); }
 function evById(id) { return evList().filter(function (x) { return x.id === id; })[0] || null; }
@@ -3225,9 +3225,9 @@ function evLoad() {
     });
   })();
 }
-var EV_WRITTEN = ['Good answer', 'Ideal response', 'Ideal reply']; // his own written good answer (a full answer or criteria): counts as done like a rated candidate
-function evWritten(s) { return (s.fields || []).some(function (f) { return EV_WRITTEN.indexOf(f.label) >= 0 && f.text.trim(); }); }
-var EV_IDEAL = 'Ideal response', EV_ANSWER = ['Good answer', 'Ideal response', 'Ideal reply', 'Actual answer', 'Bad answer'];
+// His own written answer (a full answer or criteria) is the ONE field labelled Good answer; the box is on every scenario and counts as done like a rated candidate.
+function evWritten(s) { return (s.fields || []).some(function (f) { return f.label === 'Good answer' && f.text.trim(); }); }
+var EV_ANSWER = ['Good answer', 'Actual answer', 'Bad answer'];
 var EV_CTX = { texts: 'Texts', ee: 'ee group', fight: 'Fight', turns: 'Earlier turns' };
 function evIso(v) { return v ? new Date(v).toISOString() : ''; }
 function evLocal(iso) { return iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; }
@@ -3575,18 +3575,22 @@ SCREEN.evaldetail = function () {
   var dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var ta = function (w, label, v) { return '<p class="evl">' + label + '</p><textarea class="inp" data-d="' + dk(w) + '" rows="2" maxlength="8000" aria-label="' + label + '">' + esc(v) + '</textarea>'; };
   var fieldHtml = function (f, fi) {
+    if (f.label === 'Good answer') { // no label row: the Your answer heading above is the only title
+      return '<div class="evf evideal" data-f="' + f.id + '">' + (f.text.trim() && ui.evEdit !== f.id ?
+        '<div class="evrend im a" data-fl="' + s.id + '|' + f.id + '" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div>' + flgList(s, f.id) :
+        '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="6" maxlength="8000" aria-label="Good answer">' + esc(f.text) + '</textarea>') + '</div>';
+    }
     // Answer fields show as they look in chat (Example/Why chips, bullets); tapping the text opens the raw box, blur returns.
     if (EV_ANSWER.indexOf(f.label) >= 0 && f.text.trim() && ui.evEdit !== f.id) {
-      return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evedit:' + f.id + '">Edit</span><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
+      return '<div class="evf" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evedit:' + f.id + '">Edit</span><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
         '<div class="evrend im a" data-fl="' + s.id + '|' + f.id + '" data-a="evedit:' + f.id + '">' + insBody(f.text, -20 - s.fields.indexOf(f), 0, null, false) + '</div>' + flgList(s, f.id) + '</div>';
     }
-    return '<div class="evf' + (f.label === EV_IDEAL ? ' evideal' : '') + '" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
-      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="' + (f.label === EV_IDEAL ? 6 : 2) + '" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
+    return '<div class="evf" data-f="' + f.id + '"><div class="evfh"><input class="inp" data-d="' + dk('f.' + f.id + '.label') + '" value="' + esc(f.label) + '" maxlength="80" placeholder="Label" aria-label="Label"><span class="txtbtn" data-a="evfdel:' + f.id + '">Delete</span></div>' +
+      '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
   };
-  // An imported chat scenario opens on the one thing left to write: Message, then the Ideal response box, then the rest.
-  var ideal = s.fields.filter(function (f) { return f.label === EV_IDEAL; }).map(fieldHtml).join(''), hasIdeal = !!ideal;
-  var mine = s.fields.filter(function (f) { return f.label === 'Good answer' || f.label === 'Ideal reply'; }), mineHtml = mine.length ? '<h3 class="insgh">Your answer</h3>' + mine.map(fieldHtml).join('') : ''; // pinned near the top, empty or not, so typing never moves the box
-  var fields = s.fields.filter(function (f) { return f.label !== EV_IDEAL && mine.indexOf(f) < 0; }).map(fieldHtml).join('');
+  // One Your answer section with the one Good answer box: after Message on an imported chat scenario (the one thing left to write), near the top otherwise.
+  var mine = s.fields.filter(function (f) { return f.label === 'Good answer'; }), mineHtml = mine.length ? '<h3 class="insgh">Your answer</h3>' + mine.map(fieldHtml).join('') : '';
+  var fields = s.fields.filter(function (f) { return f.label !== 'Good answer'; }).map(fieldHtml).join(''), imported = !!s.origin;
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
   var ctx = evCtx(s).map(function (c) {
@@ -3600,9 +3604,9 @@ SCREEN.evaldetail = function () {
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg + (loaded ? evTldrBlock(s) : '') +
-    (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') + mineHtml +
+    (imported ? ta('message', 'Message', s.message) : '') + mineHtml +
     (loaded ? (evPoll(), evCards(s)) : '') + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
-    ta('situation', 'Situation', s.situation) + (hasIdeal ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
+    ta('situation', 'Situation', s.situation) + (imported ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
     '<span class="txtbtn evdel" data-a="evdel">' + (ui.evDelAsk ? 'Confirm delete' : 'Delete') + '</span>');
@@ -5467,7 +5471,7 @@ var ACT = {
   insto: function (r) { ui.insXFor = {}; go(r); },
   evnew: function () {
     var t = new Date().toISOString(), id = St.uuid();
-    evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [], at: '', context: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
+    evList().push({ id: id, status: 'picked', title: '', situation: '', message: '', fields: [{ id: St.uuid(), label: 'Good answer', text: '' }], at: '', context: [], source: '', created_at: t, updated_at: t, history: [{ at: t, change: 'created' }], _new: true, _d: [] });
     return St.ins.setX('evals', evList()).then(function () { go('evaldetail', { evId: id, evDelAsk: false }); return evFlush(id); });
   },
   evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
