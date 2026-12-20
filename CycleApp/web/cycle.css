@@ -1720,3 +1720,9 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .hotph .spin{width:28px;height:28px;border-radius:50%;border:3px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .inslb .lbx{position:absolute;top:12px;right:12px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
 .inslb .lbx .ic{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:2.4}
+.sheetlayer .bs.ck{height:auto!important;min-height:0;gap:14px}
+.bs.ck .ckq{border:1px solid #333;border-radius:16px;background:#0a0a0a;padding:10px 14px}.bs.ck .ckq:focus-within{border-color:var(--pk)}
+.bs.ck .ckq textarea{width:100%;min-height:2lh;background:none;border:0;outline:0;color:#fff;font:500 16px/1.35 "Space Grotesk",sans-serif;resize:none}
+.bs.ck .ckw{display:flex;gap:12px;align-items:center}.bs.ck .ckw .inp{flex:1;min-width:0}.bs.ck .ckw .save{flex:none;margin:0;min-width:72px;display:grid;place-items:center}.bs.ck .ckw .save.busy{pointer-events:none}
+.bs.ck .ckw .save .spin{display:block;width:22px;height:22px;border-radius:50%;border:2.5px solid rgba(10,10,10,.25);border-top-color:#0a0a0a;animation:micspin .7s linear infinite}
+.bs.ck .ckerr{margin:0;color:#ff2e88;font-size:14px}

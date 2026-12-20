@@ -2441,6 +2441,41 @@ function insFightCard(m) {
   return '<div class="inslog up" role="button" aria-label="' + (done ? 'Fight logged' : 'Fight') + '" data-a="insfight:' + f.id + '"><i class="gl"><b class="up">' + ic(done ? 'tck' : 'i-fight') + '</b></i><div>' +
     '<span>' + (done ? 'Fight logged' : 'Fight') + '</span>' + (done ? '' : '<span class="nt">' + esc(f.text) + '</span>') + '</div>' + ic('chevr', 'chv') + '</div>';
 }
+// The chat suggests a later check-in (answer.checkinOffer, from a hidden <checkin> block): a chip that opens a sheet with the question, preset
+// times and a typed "when". Nothing exists until he picks a time; S.priv.chatCkOffers[offer id] then holds the custom check-in's id (the same
+// record insUpsetSync makes for a requested check-in), so the chip reads Check in · <time> and opens it.
+function ckId() { return crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
+function ckWhen(at) { return isToday(at) ? fmtTime(at).replace(' ', '') : fmtWhen(at); }
+function insCkCard(m) {
+  var o = m.checkinOffer; if (!o) return '';
+  var uid = S.priv.chatCkOffers[o.id], u = typeof uid === 'string' && upById(uid);
+  if (u) return '<div class="inslog up" role="button" aria-label="Check in" data-a="updetail:' + uid + '"><i class="gl"><b class="up">' + ic('i-ring') + '</b></i><div><span>Check in \u00b7 ' + ckWhen(C.ms(u.snooze ? u.snooze.until : u.firstAt)) + '</span></div>' + ic('chevr', 'chv') + '</div>';
+  return '<div class="inslog up" role="button" aria-label="Schedule check-in" data-a="insck:' + o.id + '"><i class="gl"><b class="up">' + ic('i-ring') + '</b></i><div><span>Schedule check-in</span><span class="nt">' + esc(o.q) + '</span></div>' + ic('chevr', 'chv') + '</div>';
+}
+// Preset times, past ones dropped: key -> [label, ms].
+function ckPresets() {
+  var n = now(), t = today(), l = [['h1', 'In 1 hour', n + 36e5], ['h3', 'In 3 hours', n + 3 * 36e5], ['t9', 'Tonight 9pm', C.zonedMs(t, 21, 0, tz())], ['m9', 'Tomorrow 9am', C.zonedMs(C.addDays(t, 1), 9, 0, tz())]];
+  return l.filter(function (x) { return x[2] > n; });
+}
+function ckSheet() {
+  var k = ui.sheet, busy = !!k.busy;
+  return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
+    '<div class="ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea></div>' +
+    '<div class="chips">' + ckPresets().map(function (x) { return '<span class="lk" role="button" data-a="ckpick:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+    '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: after dinner, friday 6pm" aria-label="When"><span class="save' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Set') + '</span></div>' +
+    (k.err ? '<p class="ckerr" role="alert">' + esc(k.err) + '</p>' : ''));
+}
+// Makes the custom check-in at atMs (a past time asks at the next reschedule, as due) and ties the chip to it.
+function ckSet(atMs) {
+  var k = ui.sheet, conv = St.ins.local(ui.insId), q = (val('ck_q') || '').trim();
+  if (!q) { k.err = 'Add a question'; return render(); }
+  var at = nowIso(), id = ckId(), firstAt = new Date(atMs).toISOString();
+  S.priv.upsets.push({ id: id, created_at: at, updated_at: at, step: 'dump', dump: q, short: (conv.title || 'Chat').slice(0, 60), q: q.slice(0, 140), firstAt: firstAt, her: '', need: '', done_at: at, quick: true, checks: [], from: 'chat', conv: conv.id,
+    routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: null, hours: 0, done: null }, sug: null, log: [{ at: at, kind: 'created' }, { at: at, kind: 'done' }] });
+  S.priv.chatCkOffers[k.offer] = id;
+  St.savePriv(); St.reschedule();
+  ui.sheet = null; ui.d = {}; render();
+}
 // Messages typed while an answer streams (or kept when he stopped it), per chat in the persisted x store so a server refresh of the chat cannot drop them.
 function insQ(id) { return (St.ins.x('queue') || {})[id] || { held: false, items: [] }; }
 function insQSet(id, q) { var all = Object.assign({}, St.ins.x('queue')); if (q.items.length) all[id] = q; else delete all[id]; return St.ins.setX('queue', all); }
@@ -2550,7 +2585,7 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     ibtn('insfb:' + i + ':+', 'i-up', 'Good', fbOn('+')) + ibtn('insfb:' + i + ':-', 'i-down', 'Bad', fbOn('-')) + fbDots(m, i) + '</div>';
   return (m.thought ? '<div class="thw">' + insThoughtHtml(m.thought, (ui.insTh || {})['T' + ui.insId + '.' + i], 'insth:T' + ui.insId + '.' + i, 'm' + ui.insId + '.' + i + '.') + '</div>' : '') + '<div class="aiw"><div class="im a' + (m.mode === 'upset' ? ' up' : '') + (CycleBlocks.hasBlocks(m.text) ? ' hasbk' : '') + '">' + insBody(m.text, i, sel, m.bstate, false) + '</div>' +
     '<span class="more' + (open ? ' on' : '') + '" data-a="insmore:' + i + '" role="button" aria-label="More" aria-expanded="' + open + '">' + ic('i-more') + '</span></div>' +
-    (open ? row : '') + insLogCard(m) + insFightCard(m) +
+    (open ? row : '') + insLogCard(m) + insFightCard(m) + insCkCard(m) +
     insJobHtml(m, i) + insViewChips(m, last);
 }
 // ---- Chat as journal (Oliver-only): each of his messages can be saved to his journal or as a tweet. Saved state paints on the tap and
@@ -3834,7 +3869,7 @@ async function insGo(id, p, regen) {
       else if (ev.t === 'done') {
         vmFeed(id, ev.answer, true);
         var conv = St.ins.local(id), at = new Date().toISOString(), nm = { role: 'assistant', text: ev.answer, mode: ev.mode, model: ev.model, stopped: !!ev.stopped, at: at };
-        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.sources) nm.sources = ev.sources;
+        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.sources) nm.sources = ev.sources;
         if (insCount(run.items)) nm.thought = { secs: insSecs(run), items: run.items.filter(insShown).map(function (x) { return { k: x.k, text: x.text.trim() }; }) };
         insSpendImages(conv, ev.images);
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
@@ -5028,7 +5063,7 @@ async function checkUpdate() {
   var on = !!S.session && await St.nativeUpdateAvailable();
   if (on !== ui.upd) { ui.upd = on; ui.updIn = !!on; ui.updT = Date.now(); render(); ui.updIn = false; }
 }
-function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ''; }
+function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ui.sheet.type === 'ck' ? ckSheet() : ''; }
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
@@ -6207,6 +6242,29 @@ var ACT = {
   upsug: function () { upSuggest(true); },
   updis: function (i) { var u = upById(ui.upId); u.sug.dismissed.push(+i); St.savePriv(); render(); },
   // Hand-offs: each opens the existing create screen, prefilled only where the person has not already typed something.
+  insck: function (id) {
+    var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.checkinOffer && x.checkinOffer.id === id; })[0];
+    ui.sheet = { type: 'ck', offer: id }; ui.d = { ck_q: m.checkinOffer.q }; render();
+  },
+  ckpick: function (key) {
+    var p = ckPresets().filter(function (x) { return x[0] === key; })[0];
+    if (!p) { ui.sheet.err = 'That time has passed'; return render(); }
+    ckSet(p[2]);
+  },
+  ckgo: function () {
+    var k = ui.sheet, text = (val('ck_when') || '').trim();
+    if (k.busy) return;
+    if (!text) { k.err = 'Type when, or pick a time'; return render(); }
+    k.busy = true; k.err = null; render();
+    return St.ins.call('POST', '/insights/checkin-time', { text: text, now: nowIso() }).then(function (r) {
+      if (ui.sheet !== k) return;
+      k.busy = false; ckSet(Date.parse(r.at));
+    }, function (e) {
+      console.error('cycle check-in time failed:', e); St.logErr('action', e);
+      if (ui.sheet !== k) return;
+      k.busy = false; k.err = e.status === 422 ? 'Couldn\u2019t read that time' : navigator.onLine === false ? 'Offline' : 'Couldn\u2019t reach the box'; render();
+    });
+  },
   insfight: function (id) {
     if (chatFightMarker(id)) return go('fightdetail', { fightId: S.priv.chatFights[id] });
     var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.fightStart && x.fightStart.id === id; })[0];

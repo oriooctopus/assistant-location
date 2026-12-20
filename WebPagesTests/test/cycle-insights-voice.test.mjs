@@ -96,6 +96,11 @@ async function open(opts = {}) {
       const text = box.answer || 'Mostly money.';
       return route.fulfill({ status: 200, contentType: 'text/event-stream', body: [{ t: 'start', mode: 'normal', model: 'opus' }, { t: 'd', text }, { t: 'done', conversation_id: 'x', answer: text, mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 }].map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
     }
+    if (p === '/insights/checkin-time') {
+      box.ckReqs = (box.ckReqs || []).concat(JSON.parse(req.postData()).text);
+      await new Promise((r) => setTimeout(r, 300));
+      return box.ckAt ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ at: box.ckAt }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no time found"}' });
+    }
     if (p === '/insights/conversations') return route.fulfill({ contentType: 'application/json', body: '{"conversations":[]}' });
     return route.abort(); // the rest of /insights (gems, followup, lists) and /backup: refused as when offline
   });
@@ -538,5 +543,64 @@ for (const [name, tweak] of [
   const ups = await privUps(p2);
   assert.deepEqual(ups.map((u) => u.id).sort(), [UP1.id, UP2.id]);
   assert.equal((ups.find((u) => u.id === UP1.id).notes || []).length, 0);
+  await context.close();
+});
+
+// savePriv writes through the bridge a tick later: wait for the saved check-in.
+const privOf = async (page) => { await page.waitForFunction(() => { const k = Object.keys(localStorage).filter((x) => x.startsWith('cycle:priv.'))[0]; return k && JSON.parse(localStorage.getItem(k)).upsets.some((u) => u.q); }); return page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).filter((x) => x.startsWith('cycle:priv.'))[0]))); };
+async function offerTurn(page) {
+  await page.fill('.insbar textarea', 'we are tense and I fly tomorrow');
+  await page.click('.insbar [data-a="inssend"]');
+  await page.waitForFunction(() => window.__sc);
+  await page.evaluate(() => window.__feed({ t: 'done', conversation_id: 'x', answer: 'Before you fly, agree on when you will call while you are apart.', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, checkinOffer: { id: 'co-1', q: 'How did the call with Esme go?' } }));
+  await page.waitForSelector('[data-a="insck:co-1"]');
+}
+
+test('a reply with a check-in offer shows a Schedule check-in chip; the sheet takes an edited question and a preset time, which creates the custom check-in and turns the chip into Check in', async () => {
+  const { context, page } = await open({ live: true });
+  await offerTurn(page);
+  assert.equal(await page.getAttribute('[data-a="insck:co-1"]', 'aria-label'), 'Schedule check-in');
+  assert.match(await page.textContent('[data-a="insck:co-1"]'), /How did the call with Esme go\?/);
+  await page.click('[data-a="insck:co-1"]');
+  await page.waitForSelector('.bs.ck');
+  assert.equal(await page.inputValue('.bs.ck textarea[data-d="ck_q"]'), 'How did the call with Esme go?');
+  const labels = await page.locator('.bs.ck .lk').allTextContents();
+  assert.ok(labels.includes('In 1 hour') && labels.includes('In 3 hours') && labels.includes('Tomorrow 9am'), labels.join('|'));
+  await page.fill('.bs.ck textarea[data-d="ck_q"]', 'Did you two agree on a call time?');
+  const t0 = Date.now();
+  await page.click('.bs.ck [data-a="ckpick:h3"]');
+  await page.waitForSelector('.bs.ck', { state: 'detached' });
+  assert.equal(await page.getAttribute('[data-a^="updetail:"]', 'aria-label'), 'Check in');
+  assert.match(await page.textContent('[data-a^="updetail:"]'), /^Check in \u00b7 .*(am|pm)/);
+  const p = await privOf(page), u = p.upsets.find((x) => x.q);
+  assert.equal(u.q, 'Did you two agree on a call time?'); assert.equal(u.from, 'chat'); assert.equal(u.quick, true);
+  assert.ok(Math.abs(Date.parse(u.firstAt) - (t0 + 3 * 36e5)) < 15000, 'firstAt = now + 3h');
+  assert.equal(p.chatCkOffers['co-1'], u.id);
+  await page.click('[data-a^="updetail:"]');
+  await page.waitForSelector('[data-a="uppassed"]');
+  await context.close();
+});
+
+test('a typed when shows a spinner on Set, an error when it cannot be read, and on success schedules the check-in at the returned time', async () => {
+  const { context, page } = await open({ live: true });
+  await offerTurn(page);
+  await page.click('[data-a="insck:co-1"]');
+  await page.click('.bs.ck [data-a="ckgo"]');
+  assert.match(await page.textContent('.bs.ck .ckerr'), /Type when/);
+  await page.fill('.bs.ck input[data-d="ck_when"]', 'whenever');
+  await page.click('.bs.ck [data-a="ckgo"]');
+  await page.waitForSelector('.bs.ck [data-a="ckgo"] .spin');
+  await page.waitForSelector('.bs.ck .ckerr');
+  assert.match(await page.textContent('.bs.ck .ckerr'), /read that time/); assert.equal(await page.locator('.bs.ck [data-a="ckgo"] .spin').count(), 0);
+  assert.equal(await page.inputValue('.bs.ck input[data-d="ck_when"]'), 'whenever', 'what he typed stays');
+  const at = new Date(Date.now() + 26 * 36e5).toISOString();
+  box.ckAt = at;
+  await page.fill('.bs.ck input[data-d="ck_when"]', 'friday 6pm');
+  await page.click('.bs.ck [data-a="ckgo"]');
+  await page.waitForSelector('.bs.ck', { state: 'detached' });
+  assert.deepEqual(box.ckReqs, ['whenever', 'friday 6pm']);
+  const u = (await privOf(page)).upsets.find((x) => x.q);
+  assert.equal(u.firstAt, at); assert.equal(u.q, 'How did the call with Esme go?');
+  assert.match(await page.textContent('[data-a^="updetail:"]'), /^Check in \u00b7 /);
   await context.close();
 });
