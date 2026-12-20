@@ -2462,7 +2462,7 @@ function ckSheet() {
   return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
     '<div class="ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea></div>' +
     '<div class="chips">' + ckPresets().map(function (x) { return '<span class="lk" role="button" data-a="ckpick:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
-    '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: after dinner, friday 6pm" aria-label="When"><span class="save' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Set') + '</span></div>' +
+    '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="save' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Set') + '</span></div>' +
     (k.err ? '<p class="ckerr" role="alert">' + esc(k.err) + '</p>' : ''));
 }
 // Makes the custom check-in at atMs (a past time asks at the next reschedule, as due) and ties the chip to it.
