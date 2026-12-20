@@ -533,6 +533,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       quickUp(later, { created_at: ago(0.1), q: 'Later one?', short: 'later', firstAt: new Date(Date.now() + 8 * HOUR).toISOString(), from: 'chat' })]; } });
     assert.equal(await page.locator('.upck').count(), 1, 'only the due check-in is a Home row');
     assert.equal(await page.textContent('.upck .x'), 'How much work did Esme get done?');
+    assert.match(await page.textContent('.upck .s'), /^Check in · \S+$|^Check in · \w{3} \S+$/, 'the row names only when it was made: the question is the title, so the short label is left out');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'notify.schedule' && c.args.id === 'upsetchk-up-q2'));
     const c = await chkCall(page);
     assert.equal(c.title, 'Later one?'); assert.equal(c.body, 'later');

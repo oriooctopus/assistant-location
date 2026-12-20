@@ -407,7 +407,8 @@ function theirTodos() { return openTodos(L('todos').filter(function (x) { return
 // Quick upsets whose check-in is due (never before the first hour is up, nor while snoozed), oldest first. Private: render only.
 function dueUpsets() { return S.priv.upsets.filter(function (u) { var at = C.upsetNextCheck(u, tz()); return at != null && at <= now(); }).sort(function (a, b) { return C.ms(a.created_at) - C.ms(b.created_at); }); }
 function upsetRow(u, cls) {
-  var lg = C.ms(u.created_at), sub = (u.q ? 'Check in' : 'Upset') + ' &middot; ' + (u.short ? esc(u.short) + ' &middot; ' : '') + (isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg));
+  // A custom check-in's question is its title, so its short label is left out (Oliver, 2026-12-20: it just takes up space).
+  var lg = C.ms(u.created_at), sub = (u.q ? 'Check in' : 'Upset') + ' &middot; ' + (u.short && !u.q ? esc(u.short) + ' &middot; ' : '') +(isToday(lg) ? fmtTime(lg).replace(' ', '') : fmtWhen(lg));
   if (cls === 'nc') return '<div class="nc upck" data-a="updetail:' + u.id + '"><div class="mid"><p class="s">' + sub + '</p><p class="x">' + esc(u.q || 'Still feeling this?') + '</p></div>' + ic('chevr', 'chv') + '</div>';
   return '<div class="td-row upck" data-a="updetail:' + u.id + '"><span class="om"></span><div class="tx"><p>' + esc(u.q || 'Still feeling this?') + '</p><small>' + sub + '</small></div>' + ic('chevr', 'chv') + '</div>';
 }
