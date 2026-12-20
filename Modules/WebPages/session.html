@@ -1004,7 +1004,7 @@
   </div>
 </div>
 
-<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button></div></div>
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button"></button></div></div>
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
@@ -4197,24 +4197,48 @@
     { label: 'Completed', match: function (s) { return s.kind !== 'interactive'; } },
     { label: 'Terminal', match: function () { return true; } },
   ];
-  // Pinned sessions live on this phone only: sessionId -> the row as last seen,
-  // so a pin outlives the box's 30-row recent list.
   var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
   var ICONS_KEY = 'gl-session-icons-v1';
   var iconData = JSON.parse(localStorage.getItem(ICONS_KEY) || 'null') || { projects: {}, saved: [], jobs: [] };
+  // Pinned and Hidden sessions live on this phone only: sessionId -> the row as last seen, so
+  // either outlives the box's 30-row recent list. Pinned sort first in the bar and the Recent
+  // list; Hidden sort last in the bar and form the last Recent group. A session is never both.
   var PINS_KEY = 'gl-session-pins-v1';
+  var HIDDEN_KEY = 'gl-session-hidden-v1';
+  var COLLAPSED_KEY = 'gl-session-collapsed-v1';
   function readPins() { return JSON.parse(localStorage.getItem(PINS_KEY) || '{}'); }
   function writePins(pins) { localStorage.setItem(PINS_KEY, JSON.stringify(pins)); }
+  function readHidden() { return JSON.parse(localStorage.getItem(HIDDEN_KEY) || '{}'); }
+  function writeHidden(hidden) { localStorage.setItem(HIDDEN_KEY, JSON.stringify(hidden)); }
   function rowSessionId(s) { return s.sessionId || s.id; }
-  function isPinned(s) { return s.kind !== 'pending' && s.kind !== 'submission' && Object.prototype.hasOwnProperty.call(readPins(), rowSessionId(s)); }
+  function inMap(map, s) { return s.kind !== 'pending' && s.kind !== 'submission' && Object.prototype.hasOwnProperty.call(map, rowSessionId(s)); }
+  function isPinned(s) { return inMap(readPins(), s); }
+  function isHidden(s) { return inMap(readHidden(), s); }
   function togglePin(s) {
     var pins = readPins();
     var id = rowSessionId(s);
-    if (pins[id]) delete pins[id]; else pins[id] = s;
+    if (pins[id]) delete pins[id];
+    else {
+      pins[id] = s;
+      var hidden = readHidden();
+      if (hidden[id]) { delete hidden[id]; writeHidden(hidden); }
+    }
     writePins(pins);
   }
+  function toggleHide(s) {
+    var hidden = readHidden();
+    var id = rowSessionId(s);
+    if (hidden[id]) delete hidden[id];
+    else {
+      hidden[id] = s;
+      var pins = readPins();
+      if (pins[id]) { delete pins[id]; writePins(pins); }
+    }
+    writeHidden(hidden);
+  }
   // A session whose bell is on (any bell: composer, Started card, detail) gets pinned once;
-  // BELL_PINS_KEY remembers which, so unpinning one by hand sticks.
+  // BELL_PINS_KEY remembers which, so unpinning one by hand sticks. Without force, a session
+  // the user hid by hand is left hidden.
   var BELL_PINS_KEY = 'gl-session-bell-pins-v1';
   function readBellPins() { return JSON.parse(localStorage.getItem(BELL_PINS_KEY) || '[]'); }
   function bellPin(s, force) {
@@ -4223,15 +4247,33 @@
     if (!force && done.indexOf(id) !== -1) return false;
     if (done.indexOf(id) === -1) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(done.concat(id)));
     if (isPinned(s)) return false;
+    if (!force && isHidden(s)) return false;
     togglePin(s);
     return true;
   }
-  // A session closed on the box drops out of its live list; its pin goes with it.
-  function prunePins(live) {
+  // Before Hidden existed every pin was one concept: the bell's auto-pins stay pins, the hand
+  // pins became Hidden. Runs once, while the hidden key is absent.
+  (function migratePins() {
+    if (localStorage.getItem(HIDDEN_KEY) !== null) return;
+    var bells = readBellPins();
     var pins = readPins();
     var kept = {};
-    Object.keys(pins).forEach(function (id) { if (live.indexOf(id) !== -1) kept[id] = pins[id]; });
-    if (Object.keys(kept).length !== Object.keys(pins).length) writePins(kept);
+    var hidden = {};
+    Object.keys(pins).forEach(function (id) { (bells.indexOf(id) !== -1 ? kept : hidden)[id] = pins[id]; });
+    writePins(kept);
+    writeHidden(hidden);
+    var folds = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '{}');
+    folds.Hidden = 1; // the Hidden group starts folded
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(folds));
+  })();
+  // A session closed on the box drops out of its live list; its pin or hide goes with it.
+  function prunePins(live) {
+    [[readPins, writePins], [readHidden, writeHidden]].forEach(function (rw) {
+      var map = rw[0]();
+      var kept = {};
+      Object.keys(map).forEach(function (id) { if (live.indexOf(id) !== -1) kept[id] = map[id]; });
+      if (Object.keys(kept).length !== Object.keys(map).length) rw[1](kept);
+    });
     var bells = readBellPins();
     var liveBells = bells.filter(function (id) { return live.indexOf(id) !== -1; });
     if (liveBells.length !== bells.length) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(liveBells));
@@ -4692,7 +4734,6 @@
   }
 
   // Collapsed groups live on this phone only: label -> 1.
-  var COLLAPSED_KEY = 'gl-session-collapsed-v1';
   /** One list section: a header that folds its card (when `foldable`; search results always show). */
   function recentGroupEl(labelText, members, foldable) {
     var group = document.createElement('div');
@@ -4747,7 +4788,7 @@
     }));
     var q = recentQuery();
     var relatedShown = [];
-    if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).filter(notClosed).length) {
+    if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).concat(Object.keys(readHidden()).map(function (id) { return readHidden()[id]; })).filter(notClosed).length) {
       recentEmptyEl.textContent = 'No sessions yet.';
       recentListEl.classList.add('gl-hidden');
       recentEmptyEl.classList.remove('gl-hidden');
@@ -4755,16 +4796,18 @@
     }
     recentEmptyEl.classList.add('gl-hidden');
     recentListEl.classList.remove('gl-hidden');
-    // Pinned rows the live list no longer carries show from their saved copy;
+    // Pinned and Hidden rows the live list no longer carries show from their saved copy;
     // ones it does carry refresh that copy.
     sessions.forEach(function (s) { if (s.notify === true && s.kind !== 'pending' && s.kind !== 'submission') bellPin(s, false); });
-    var pins = readPins();
-    var pinsChanged = false;
-    sessions.forEach(function (s) { if (isPinned(s)) { pins[rowSessionId(s)] = s; pinsChanged = true; } });
-    if (pinsChanged) writePins(pins);
-    Object.keys(pins).forEach(function (id) {
-      if (isClosed(pins[id])) return;
-      if (!sessions.some(function (s) { return isPinned(s) && rowSessionId(s) === id; })) sessions.push(pins[id]);
+    [[readPins, writePins, isPinned], [readHidden, writeHidden, isHidden]].forEach(function (m) {
+      var saved = m[0]();
+      var changed = false;
+      sessions.forEach(function (s) { if (m[2](s)) { saved[rowSessionId(s)] = s; changed = true; } });
+      if (changed) m[1](saved);
+      Object.keys(saved).forEach(function (id) {
+        if (isClosed(saved[id])) return;
+        if (!sessions.some(function (s) { return m[2](s) && rowSessionId(s) === id; })) sessions.push(saved[id]);
+      });
     });
     if (q) {
       sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
@@ -4782,17 +4825,22 @@
       }
     }
     var left = sessions.slice().sort(function (a, b) { return (b.activityAt || b.startedAt || 0) - (a.activityAt || a.startedAt || 0); });
+    // Hidden matches before Terminal (which takes everything) but is appended after every other group.
     var lastGroupEl = null;
-    [{ label: 'Pinned', match: isPinned }].concat(RECENT_GROUPS).forEach(function (g) {
+    var hiddenGroupEl = null;
+    [{ label: 'Pinned', match: isPinned }, { label: 'Hidden', match: isHidden }].concat(RECENT_GROUPS).forEach(function (g) {
       var members = left.filter(g.match);
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
       var built = recentGroupEl(g.label, members, !q);
       if (g.failed) built.label.classList.add('failed');
-      if (g.last) lastGroupEl = built.group; else recentListEl.appendChild(built.group);
+      if (g.label === 'Hidden') hiddenGroupEl = built.group;
+      else if (g.last) lastGroupEl = built.group;
+      else recentListEl.appendChild(built.group);
     });
     if (lastGroupEl) recentListEl.appendChild(lastGroupEl);
+    if (hiddenGroupEl) recentListEl.appendChild(hiddenGroupEl);
     if (q && (relatedShown.length || relatedPending)) {
       shown = shown.concat(relatedShown);
       var rbuilt = recentGroupEl('Related', relatedShown, false);
@@ -4867,7 +4915,7 @@
     var on = d.info.notify !== true;
     d.notifyPending = on;
     d.info = Object.assign({}, d.info, { notify: on });
-    if (on && bellPin(d.info, true)) rerenderRecent(); // turning the bell on also pins; turning it off leaves the pin
+    if (on && bellPin(d.info, true)) rerenderRecent(); // turning the bell on also pins (and unhides); turning it off leaves the pin
     renderDetailHeader();
     authedFetch('/sessions/' + encodeURIComponent(d.sessionId) + '/notify', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on })
@@ -5429,7 +5477,7 @@
     repliedAt[id] = Math.max(info.activityAt || 0, entry.activityAt || 0);
   }
 
-  /** The row's cells in queue order: blocked, then done (oldest first), then working/busy and cleared done, dimmed. */
+  /** The row's cells in queue order: pinned first and hidden last, each ordered blocked, then done (oldest first), then working/busy and cleared done. Dimmed: hidden cells, and unpinned ones that are not ready. */
   function switcherModel() {
     var now = Date.now();
     var cleared = readMap(CLEARED_KEY);
@@ -5447,10 +5495,11 @@
       var at = s.activityAt || s.startedAt || 0;
       if (!cur && ['blocked', 'done', 'working', 'busy'].indexOf(st) === -1) return;
       var ready = st === 'blocked' || (st === 'done' && !(cleared[id] !== undefined && at <= cleared[id]));
-      if (st === 'done' && !ready && !cur && now - at > CLEARED_SHOW_MS) return;
-      cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, group: st === 'blocked' ? 0 : ready ? 1 : 2 });
+      var rank = isPinned(s) ? 0 : isHidden(s) ? 2 : 1;
+      if (st === 'done' && !ready && !cur && rank !== 0 && now - at > CLEARED_SHOW_MS) return;
+      cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, rank: rank, group: st === 'blocked' ? 0 : ready ? 1 : 2 });
     });
-    cells.sort(function (a, b) { return a.group - b.group || a.at - b.at; });
+    cells.sort(function (a, b) { return a.rank - b.rank || a.group - b.group || a.at - b.at; });
     return { cells: cells, ready: cells.filter(function (c) { return c.ready; }) };
   }
   /** The ready session after `curId` in queue order, wrapping; null when there is none besides it. */
@@ -5482,7 +5531,7 @@
     var labels = readMap(LABELS_KEY);
     var sig = JSON.stringify(model.cells.map(function (c) {
       var project = projectOf(c.s);
-      return [c.id, c.st, c.ready, c.cur, labels[c.id] || c.s.label || c.s.name, project && iconData.projects[project], project && jobRunning(project)];
+      return [c.id, c.st, c.ready, c.rank, c.cur, labels[c.id] || c.s.label || c.s.name, project && iconData.projects[project], project && jobRunning(project)];
     }));
     if (sig === swSig) return;
     swSig = sig;
@@ -5495,7 +5544,7 @@
   function switcherCellEl(c) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.ready ? '' : ' dim') + (c.id === swHeldId ? ' held' : '');
+    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.rank === 2 || (c.rank === 1 && !c.ready) ? ' dim' : '') + (c.id === swHeldId ? ' held' : '');
     b.dataset.sessionId = c.id;
     var label = sessionLabel(c.s);
     b.setAttribute('aria-label', c.s.name || label);
@@ -5649,6 +5698,7 @@
     document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
+    document.getElementById('sw-menu-hide').textContent = isHidden(s) ? 'Unhide' : 'Hide';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
     swMenuEl.style.left = Math.max(16, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 16)) + 'px';
@@ -5660,6 +5710,12 @@
       if (detail) renderDetailHeader();
       rerenderRecent();
     };
+    swMenuBackdropEl.onMenuHide = function () {
+      closeSwitchMenu();
+      toggleHide(s);
+      if (detail) renderDetailHeader();
+      rerenderRecent();
+    };
     swMenuBackdropEl.onMenuRename = function () { closeSwitchMenu(); openRename(s); };
     swMenuBackdropEl.onMenuIcon = function () { closeSwitchMenu(); openIconSheet(projectOf(s)); };
   }
@@ -5668,6 +5724,7 @@
   });
   document.getElementById('sw-menu-icon').addEventListener('click', function () { swMenuBackdropEl.onMenuIcon(); });
   document.getElementById('sw-menu-pin').addEventListener('click', function () { swMenuBackdropEl.onMenuPin(); });
+  document.getElementById('sw-menu-hide').addEventListener('click', function () { swMenuBackdropEl.onMenuHide(); });
   document.getElementById('sw-menu-rename').addEventListener('click', function () { swMenuBackdropEl.onMenuRename(); });
   detailAvatarEl.addEventListener('click', function () { openSwitchMenu(detail.info, detailAvatarEl, false); });
 

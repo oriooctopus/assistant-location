@@ -215,11 +215,11 @@ test('all caught up when nothing is ready; a session that becomes ready appears 
   await context.close();
 });
 
-test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename and Pin', async () => {
+test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename, Pin and Hide', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
   await page.locator('#detail-avatar').click();
-  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin']);
+  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', 'Hide']);
   await page.click('#sw-menu-rename');
   assert.equal(await page.inputValue('#sw-rename-input'), 'toggle');
   await page.fill('#sw-rename-input', 'toggler');
@@ -584,5 +584,47 @@ test('icon sheet: tab row stays put across the four tabs', async () => {
     ys.push(JSON.stringify(await page.locator('#ics-tabs').boundingBox()), JSON.stringify(await page.locator('#icon-sheet .tray-sheet').boundingBox()));
   }
   assert.equal(new Set(ys).size, 2, 'tabs and sheet keep one box');
+  await context.close();
+});
+
+const lsKeys = (page, key) => page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k) || '{}')), key);
+
+test('bar order: pinned sessions first, hidden last, the rest in queue order', async () => {
+  const { context, page } = await setup(ALL, { initScript: `(function () {
+    if (localStorage.getItem('gl-session-hidden-v1') !== null) return;
+    localStorage.setItem('gl-session-pins-v1', JSON.stringify({ 'w-1': { sessionId: 'w-1' } }));
+    localStorage.setItem('gl-session-hidden-v1', JSON.stringify({ 'b-old': { sessionId: 'b-old' } }));
+  })();` });
+  await openRow(page, 'launcher - session toggle design');
+  assert.deepEqual(await cellIds(page), ['w-1', 'b-new', 'd-old', 'd-new', 'b-old']);
+  await context.close();
+});
+
+test('avatar menu offline: Hide on a pinned session drops the pin and moves its cell last; Pin on a hidden one unhides it', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  h.offline = true;
+  const hold = async () => {
+    const box = await cell(page, 'd-new').boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down();
+    await page.waitForSelector('#sw-menu-backdrop:not([hidden])');
+    await page.mouse.up();
+  };
+  await hold();
+  await page.click('#sw-menu-pin');
+  assert.deepEqual(await cellIds(page), ['d-new', 'b-old', 'b-new', 'd-old', 'w-1']);
+  await hold();
+  assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Hide');
+  await page.click('#sw-menu-hide');
+  assert.deepEqual(await lsKeys(page, 'gl-session-hidden-v1'), ['d-new']);
+  assert.deepEqual(await lsKeys(page, 'gl-session-pins-v1'), []);
+  assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'w-1', 'd-new']);
+  await hold();
+  assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Unhide');
+  await page.click('#sw-menu-pin');
+  assert.deepEqual(await lsKeys(page, 'gl-session-pins-v1'), ['d-new']);
+  assert.deepEqual(await lsKeys(page, 'gl-session-hidden-v1'), []);
+  assert.deepEqual(await cellIds(page), ['d-new', 'b-old', 'b-new', 'd-old', 'w-1']);
   await context.close();
 });

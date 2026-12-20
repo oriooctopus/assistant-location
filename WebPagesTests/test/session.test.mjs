@@ -6634,3 +6634,49 @@ test('pollVoice ready[] with blank text for a clarify launch: nothing is acked',
   assert.equal(bodies.length, 0);
   await context.close();
 });
+
+async function hiddenPinsPage(context, seed) {
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  if (seed) await context.addInitScript(seed);
+  await routeProjects(context);
+  const now = Date.now();
+  await routeRecent(context, [
+    { id: 'aaa11111', sessionId: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 60000 },
+    { id: 'bbb22222', sessionId: 'bbb22222', name: 'Pinned one', project: 'p', state: 'working', kind: 'background', startedAt: now - 120000 },
+    { id: 'ccc33333', sessionId: 'ccc33333', name: 'Hidden one', project: 'p', state: 'done', kind: 'background', startedAt: now - 86400000 },
+  ]);
+  const page = await newSessionPage(context);
+  await page.waitForSelector('.gl-recent-group');
+  return page;
+}
+const row = (id) => ({ id, sessionId: id, kind: 'background' });
+
+test('Recent renders Pinned as the first group and Hidden as the last (after Terminal-style catch-alls)', async () => {
+  const context = await browser.newContext();
+  const page = await hiddenPinsPage(context, `(function () {
+    if (localStorage.getItem('gl-session-hidden-v1') !== null) return;
+    var row = function (id) { return { id: id, sessionId: id, kind: 'background' }; };
+    localStorage.setItem('gl-session-pins-v1', JSON.stringify({ bbb22222: row('bbb22222') }));
+    localStorage.setItem('gl-session-hidden-v1', JSON.stringify({ ccc33333: row('ccc33333') }));
+  })();`);
+  const groups = await page.$$eval('.gl-recent-group', (els) => els.map((g) => [
+    g.querySelector('.gl-recent-group-label').textContent,
+    Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
+  ]));
+  assert.deepEqual(groups, [['Pinned', ['Pinned one']], ['Working', ['Fix the bug']], ['Hidden', ['Hidden one']]]);
+  await context.close();
+});
+
+test('migration: with no hidden key, old pins in the bell list stay pinned and the rest become hidden', async () => {
+  const context = await browser.newContext();
+  const page = await hiddenPinsPage(context, `(function () {
+    if (localStorage.getItem('gl-session-hidden-v1') !== null || localStorage.getItem('gl-session-pins-v1') !== null) return;
+    var row = function (id) { return { id: id, sessionId: id, kind: 'background' }; };
+    localStorage.setItem('gl-session-pins-v1', JSON.stringify({ bbb22222: row('bbb22222'), ccc33333: row('ccc33333') }));
+    localStorage.setItem('gl-session-bell-pins-v1', JSON.stringify(['bbb22222']));
+  })();`);
+  const keys = (k) => page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key))), k);
+  assert.deepEqual(await keys('gl-session-pins-v1'), ['bbb22222']);
+  assert.deepEqual(await keys('gl-session-hidden-v1'), ['ccc33333']);
+  await context.close();
+});
