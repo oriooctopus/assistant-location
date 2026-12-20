@@ -379,14 +379,17 @@ var CycleStore = (function () {
     delete p.affirmations;
     persist();
   }
+  // Ask iOS for notification permission as soon as a session is first established. Boot does this only when a session already
+  // exists, so on a fresh install the prompt otherwise waited for the NEXT cold start and no local notification could fire
+  // until then. Called from signIn/signUp, never setSession: refresh also goes through setSession and must not re-ask.
   async function signUp(email, password) {
     var j = await gotrue('/signup', { email: email, password: password });
     if (!j.access_token) throw new Error('Account created but no session: email confirmation is still on');
-    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); await persistNow(); emit();
+    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); await persistNow(); native.permission(); emit();
   }
   async function signIn(email, password) {
     var j = await gotrue('/token?grant_type=password', { email: email, password: password });
-    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); pullPriv(); await persistNow(); await sync(); emit();
+    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); pullPriv(); await persistNow(); native.permission(); await sync(); emit();
   }
   // A sign-out the person did not ask for is reported to the box (POST /signout/report, which tells Oliver when it is Esme).
   // The box is a different host from Supabase, so this gets through when Supabase is refusing everyone. Queued in kv first and
