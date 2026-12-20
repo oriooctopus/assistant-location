@@ -2228,7 +2228,7 @@ test('keyboard up (visualViewport shrinks): the composer and reply box stay abov
   assert.ok(r.cBottom <= 500, 'composer bottom above the keyboard, got ' + r.cBottom);
   assert.ok(r.tTop >= r.cTop && r.tBottom <= r.cBottom, 'reply box fully inside the composer');
   assert.equal(r.kb, true);
-  assert.equal(await page.locator('#detail-open-claude').isVisible(), false, 'Open in Claude hidden while the keyboard is up');
+  assert.equal(await page.locator('.gl-detail-meta').isVisible(), false, 'meta row hidden while the keyboard is up');
   assert.ok(r.gap < 5, 'transcript still at the bottom, gap=' + r.gap);
   await context.close();
 });
@@ -2357,6 +2357,13 @@ test('Open in Claude links to bridgeUrl in a new window; hidden when bridgeUrl i
   let r = await openDetailPage();
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('href'), 'https://claude.ai/code/session_abc');
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('target'), '_blank');
+  const box = await r.page.evaluate(() => {
+    const q = (id) => document.getElementById(id).getBoundingClientRect();
+    return { open: q('detail-open-claude'), bell: q('detail-notify'), head: document.querySelector('.gl-detail-head').getBoundingClientRect(), meta: document.querySelector('.gl-detail-meta').getBoundingClientRect() };
+  });
+  assert.equal(Math.round(box.open.top), Math.round(box.bell.top), 'icon sits in the title row beside the bell');
+  assert.ok(box.open.right <= box.bell.left + 5, 'left of the bell');
+  assert.ok(box.head.bottom - box.meta.bottom < 14, 'no row of its own under the meta row');
   await r.context.close();
   r = await openDetailPage({ sess: { bridgeUrl: null } });
   assert.equal(await r.page.locator('#detail-open-claude').isVisible(), false);
