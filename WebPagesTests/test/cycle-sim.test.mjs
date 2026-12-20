@@ -79,7 +79,7 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     if (req.method === 'POST' && req.path === '/insights/sims') { st.sim = { id: SID, ...req.body, messages: [], pending: false, error: null, evals: {} }; return { status: 200, body: { sim: st.sim } }; }
     if (req.path === '/insights/sims/' + SID + '/send') {
       st.sim.messages.push({ role: 'user', text: req.body.text }); st.sim.pending = true;
-      st.sendHold.then(() => { st.sim.messages.push({ role: 'assistant', text: 'Real advice here.' }); st.sim.pending = false; });
+      st.sendHold.then(() => { st.sim.messages.push({ role: 'assistant', text: st.answer || 'Real advice here.' }); st.sim.pending = false; });
       return { status: 200, body: { sim: st.sim } };
     }
     if (req.path === '/insights/sims/' + SID + '/eval') { st.sim.evals[req.body.index] = EID; st.evalBody = req.body; return { status: 200, body: { scenario: { id: EID, status: 'seed', title: st.sim.title, situation: st.sim.situation, message: 'm', fields: [{ id: 'g1', label: 'Good answer', text: '' }, { id: 'a1', label: 'Actual answer', text: 'Real advice here.' }], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }, sim: st.sim } }; }
@@ -135,6 +135,24 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Good answer', 'lands focused on the box');
     const r = await o.page.$eval('.evp textarea[aria-label="Good answer"]', (el) => { const b = el.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
     assert.ok(r, 'box is on screen');
+    await o.context.close();
+  });
+
+  test('Example, Why, Remember and options chips on a sim answer each open their panel on tap', async () => {
+    const st = { sim: null, sendHold: Promise.resolve(), answer: 'Answer her now.\n<example>Back in 20 min.</example>\n<why>Silence reads as leaving.</why>\n\nCalm down first.\n<options label="Ways to calm">\n- Walk\n- Breathe\n</options>\n<remember>She is kind</remember>' };
+    const o = await open({ convs: seedX(), box: boxFor(st) });
+    // Cold open of the sim's deep link (how a shared link opens it), answer already saved.
+    st.sim = { id: SID, title: 'T', situation: 'S', messages: [{ role: 'user', text: 'hi' }, { role: 'assistant', text: st.answer }], pending: false, error: null, evals: {} };
+    await o.page.evaluate((id) => { location.hash = '#/simdetail?s=' + id; location.reload(); }, SID);
+    await o.page.waitForSelector('.aiw .im.a .xchip', { timeout: 6000 });
+    const chips = o.page.locator('.aiw .im.a .xchip');
+    assert.deepEqual((await chips.allInnerTexts()).map((t) => t.trim()), ['Example', 'Why', 'Ways to calm', 'Remember']);
+    for (const [label, kind, body] of [['Example', 'example', 'Back in 20 min.'], ['Why', 'why', 'Silence reads as leaving.'], ['Ways to calm', 'options', 'Breathe'], ['Remember', 'remember', 'She is kind']]) {
+      await o.page.locator('.aiw .im.a .xchip', { hasText: label }).click();
+      await o.page.waitForSelector('.aiw .xpn.' + kind, { timeout: 2000 });
+      assert.match(await o.page.locator('.aiw .xpn.' + kind).innerText(), new RegExp(body), label + ' panel shows its text');
+      assert.equal(await o.page.locator('.aiw .im.a .xchip', { hasText: label }).getAttribute('aria-expanded'), 'true');
+    }
     await o.context.close();
   });
 });
