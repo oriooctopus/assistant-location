@@ -3277,7 +3277,7 @@ function thChip(c) {
 function thCommentsHtml(b, it) {
   if (it.section !== 'vent') return '';
   var ref = b.id + '|' + it.id;
-  return '<div class="thcms">' + thComments(it).map(function (c) { return '<div class="row insrow thcm"><span class="grow">' + esc(c.text) + '<small>' + insDay(c.at) + ' &middot; ' + thTime(c.at) + '</small></span><span class="txtbtn" data-a="thcmdel:' + ref + '|' + c.id + '">Delete</span></div>'; }).join('') +
+  return '<div class="thcms">' + thComments(it).map(function (c) { return '<div class="row insrow thcm"><span class="grow">' + esc(c.text) + '<small>' + insDay(c.at) + ' &middot; ' + thTime(c.at) + '</small></span><span class="insx" role="button" aria-label="Delete reply" data-a="thcmdel:' + ref + '|' + c.id + '">' + ic('i-x') + '</span></div>'; }).join('') +
     micTa('th_cm_' + it.id, 'nt', 'Reply', 'thcm:' + ref) + '<div class="save" data-a="thcm:' + ref + '"' + (val('th_cm_' + it.id).trim() ? '' : ' hidden') + '>Save</div></div>';
 }
 function thRow(b, it, secIdx, n) {
@@ -5002,10 +5002,11 @@ function draftKey() {
   if (name === 'upset') return 'upset:' + ui.upId; // the text lives on the upset record, not in the draft (see upWrite)
   if (name === 'upsetdetail') return name + ':' + ui.upId;
   if (name === 'nudgenew') return name + ':' + (ui.nedit || 'new');
+  if (name === 'therapy') return name; // unsent vent replies (th_cm_<item>) and the note box; the open rows ride along (DRAFT_UI)
   return null;
 }
 // Choices held outside ui.d. Without them a restored ask to the partner would come back as a note to self.
-var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'] };
+var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'], 'therapy': ['thOpen', 'thBlk'] };
 function saveDraft(k) {
   if (!k) return;
   if (k.indexOf('upset:') === 0) return upWrite();
@@ -5847,12 +5848,12 @@ var ACT = {
   thopen: function (id) { ui.thOpen = ui.thOpen || {}; ui.thOpen[id] = !ui.thOpen[id]; render(); },
   thblk: function (id) { ui.thBlk = ui.thBlk || {}; var b = xs('therapy'), cur = b[0] && b[0].id === id; ui.thBlk[id] = !(ui.thBlk[id] === undefined ? cur : ui.thBlk[id]); render(); },
   thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0]; return thPatch(p[0], { op: 'tick', item: p[1], done: !it.done }); },
-  thedit: function (a) { ui.thEdit = a.split('|')[1]; ui.d = {}; ui.thOpen = ui.thOpen || {}; ui.thOpen[ui.thEdit] = true; render(); },
-  thcancel: function () { ui.thEdit = null; ui.d = {}; render(); },
+  thedit: function (a) { ui.thEdit = a.split('|')[1]; delete ui.d.th_title; delete ui.d.th_quote; ui.thOpen = ui.thOpen || {}; ui.thOpen[ui.thEdit] = true; render(); },
+  thcancel: function () { ui.thEdit = null; delete ui.d.th_title; delete ui.d.th_quote; render(); },
   thsave: function (a) {
     var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0], t = val('th_title', it.title).trim(), q = val('th_quote', it.quote).trim();
     if (!t) throw new Error('Title is empty');
-    ui.thEdit = null; ui.d = {}; return thPatch(p[0], { op: 'edit', item: p[1], title: t, quote: q });
+    ui.thEdit = null; delete ui.d.th_title; delete ui.d.th_quote; return thPatch(p[0], { op: 'edit', item: p[1], title: t, quote: q });
   },
   thdel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delete', item: p[1] }); },
   thmove: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'move', item: p[1], dir: +p[2] }); },

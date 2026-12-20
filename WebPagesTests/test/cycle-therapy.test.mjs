@@ -67,7 +67,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
   after(async () => { await browser.close(); });
 
   // box(req) -> {status, body}; held answers: return a promise to keep the request open. Every box call lands in `boxCalls`.
-  async function open({ uid = OLIVER, box, convs, live } = {}) {
+  async function open({ uid = OLIVER, box, convs, live, stubNative } = {}) {
     const boxCalls = [];
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await context.clock.setFixedTime(new Date(NOW));
@@ -75,6 +75,17 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [] };
       if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k])); }
     }, { sd: seed(uid, convs) });
+    // stubNative (shots only): a bridge that serves the store from localStorage and answers everything else with null, so St.hasNative is true and the mic renders.
+    if (stubNative) await context.addInitScript(() => {
+      const P = 'cycle:';
+      window.webkit = { messageHandlers: { cycle: { postMessage({ id, cmd, args }) {
+        let r = null;
+        if (cmd === 'store.get') r = localStorage.getItem(P + args.key);
+        else if (cmd === 'store.set') { if (args.value === null) localStorage.removeItem(P + args.key); else localStorage.setItem(P + args.key, args.value); }
+        else if (cmd === 'store.keys') r = Object.keys(localStorage).filter((k) => k.startsWith(P + args.prefix)).map((k) => k.slice(P.length));
+        setTimeout(() => window.__cycleReply(id, r), 0);
+      } } } };
+    });
     // live: POST /insights answers with a stream the test feeds by hand (window.__sc), so a half-finished answer can be looked at.
     if (live) await context.addInitScript(() => {
       const real = window.fetch; window.__posts = [];
@@ -318,11 +329,30 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('screenshots: vent open with one saved reply and the Reply box', { skip: !process.env.SHOTDIR }, async () => {
-    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one', { comments: [{ id: 'cm-0001-a', text: 'Placeholder reply from a calmer day.', at: '2026-11-30T16:00:00.000Z' }] }))] };
+  test('an unsent reply survives a reload: the same vent is open with the text still in the field', async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'), vent('v2', 'Placeholder vent two'))] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openTherapy(o);
+    await o.page.click('.throw[data-it="v2"] .thti');
+    await o.page.fill('[data-d="th_cm_v2"]', 'Half-written reply'); await o.page.dispatchEvent('[data-d="th_cm_v2"]', 'input');
+    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="v2"].open');
+    assert.equal(await o.page.inputValue('[data-d="th_cm_v2"]'), 'Half-written reply');
+    assert.equal(await o.page.locator('.throw[data-it="v1"].open').count(), 0);
+    assert.equal(await vis(o.page, '[data-a="thcm:2026-11-30|v2"]'), true, 'Save is shown for the restored text');
+    await o.page.click('[data-a="thcm:2026-11-30|v2"]');
+    await o.page.waitForSelector('.throw[data-it="v2"] .thcm');
+    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="v2"]');
+    assert.equal(await o.page.locator('[data-d="th_cm_v2"]').count() ? await o.page.inputValue('[data-d="th_cm_v2"]') : '', '', 'a saved reply leaves no draft behind');
+    await o.context.close();
+  });
+
+  test('screenshots: vent open with a chips row, two replies (one long), a typed draft and the mic', { skip: !process.env.SHOTDIR }, async () => {
+    const long = 'Placeholder reply that runs long enough to wrap onto three or more lines on a phone so the wrapped layout is visible here, with nothing real in it, only neutral filler words to fill the space.';
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one', { chips: [{ kind: 'tg', label: 'Placeholder chat \u00b7 28 Nov 10:00am', href: '#/insights?i=c1' }], comments: [{ id: 'cm-0001-a', text: 'Short placeholder reply.', at: '2026-11-30T15:00:00.000Z' }, { id: 'cm-0002-a', text: long, at: '2026-11-30T16:00:00.000Z' }] }))] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state), stubNative: true });
+    await openTherapy(o);
     await o.page.click('.throw[data-it="v1"] .thti');
+    await o.page.fill('[data-d="th_cm_v1"]', 'Placeholder draft reply'); await o.page.dispatchEvent('[data-d="th_cm_v1"]', 'input');
     for (const w of [390, 1440]) { await o.page.setViewportSize({ width: w, height: 900 }); await o.page.waitForTimeout(150); await o.page.locator('.throw[data-it="v1"]').scrollIntoViewIfNeeded(); await o.page.screenshot({ path: process.env.SHOTDIR + '/vent-reply-' + w + '.png' }); }
     await o.context.close();
   });

@@ -1571,11 +1571,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thact{display:flex;gap:18px;flex-wrap:wrap}
 /* Replies on a vent: .insrow's grow cell clips to one line, a reply is prose and wraps; Delete gets a 44px tap box. */
 .thb .thcms{display:flex;flex-direction:column;gap:10px}
-.thb .thcm{align-items:flex-start}
-.thb .thcm .grow{white-space:normal;overflow:visible;font-size:15px;line-height:1.45;overflow-wrap:anywhere;cursor:default}
+.thb .thcm{align-items:flex-start;padding-left:12px;border-left:2px solid #2e2e33} /* a reply sits under the vent's own quote, quieter than it */
+.thb .thcm .grow{white-space:normal;overflow:visible;font-size:15px;font-weight:400;color:#c9c9cd;line-height:1.45;overflow-wrap:anywhere;cursor:default}
 .thb .thcm .grow small{white-space:normal;margin-top:4px}
-.thb .thcm .txtbtn{min-height:44px;display:inline-flex;align-items:center;margin-top:-12px}
+.thb .thcm>.insx{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-10px -12px -10px 0;border-radius:50%;color:#8a8a90;cursor:pointer}.thb .thcm>.insx svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .thb .thcms .ta{margin-top:0}
+.thb .thcms .ta.nt textarea{min-height:72px} /* 3 lines empty instead of the global 120px; fitNote still grows it with the text */
 .thb .thadd{display:flex;align-items:center;gap:12px;margin-top:10px}
 .thb .thadd .inp{flex:1;min-width:0}
 @media (min-width:760px){
