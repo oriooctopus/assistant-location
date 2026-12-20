@@ -1769,3 +1769,5 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .chiph small{display:block;color:#8a8a8a;font-size:13px;margin-top:4px}
 .chipb{margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6;overflow-wrap:anywhere}
 .chipb .txtbtn{display:inline-block;margin-top:6px;font-size:14px}
+.chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}.chipb .remlist li.rpick{font-weight:700;color:var(--pk)}
+.chipb p{margin:0 0 6px}
