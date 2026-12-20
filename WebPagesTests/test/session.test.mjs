@@ -3280,6 +3280,7 @@ test('the projects response is cached and a later offline launch shows the same 
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await context.route(`${API_BASE}/sessions/**`, (route) => {
     if (!online) return route.abort('internetdisconnected');
+    if (route.request().url().includes('/sessions/icons')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: {}, saved: [], jobs: [] }) });
     if (route.request().url().includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha', 'beta'], skills: [{ name: 'alpha', description: 'a' }, { name: 'beta', description: 'b' }] }) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });

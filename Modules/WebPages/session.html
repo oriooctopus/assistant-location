@@ -547,7 +547,10 @@
   }
   .gl-sw-cell.dim { opacity: 0.4; }
   .gl-sw-avwrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
-  .gl-av { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; }
+  .gl-av { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; box-sizing: border-box; }
+  .gl-av > svg { width: 55%; height: 55%; }
+  .gl-av.spin::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2.5px solid rgba(127, 127, 127, 0.3); border-top-color: var(--gl-accent); animation: glmicspin 0.8s linear infinite; }
+  .gl-av.sq { border-radius: 22%; }
   .gl-sw-cell.cur .gl-av { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
   .gl-sw-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--gl-bg); background: var(--gl-text-dim); }
   .gl-sw-dot.blocked { background: #E8915A; }
@@ -564,7 +567,7 @@
   #sw-sent.gl-hidden { display: none; }
   #sw-sent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sw-sent-back { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
-  .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent) { display: none; }
+  .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent):not(#icon-bar-detail) { display: none; }
   .caught-up #detail-avatar, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
   .gl-caught { padding: 8px 0; }
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
@@ -574,14 +577,51 @@
   #sw-menu-backdrop[hidden] { display: none; }
   #sw-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
   #sw-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
+  #sw-menu button[hidden] { display: none; }
   #sw-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
-  #sw-rename .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; }
+  #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; }
   #sw-rename-row { display: flex; gap: 8px; }
   #sw-rename-input {
     flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 10px 12px; border-radius: 12px;
     border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text);
   }
   #sw-rename-save { flex: 0 0 auto; min-height: 44px; }
+  .gl-ib { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 4px 0 12px; min-height: 48px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid var(--gl-accent); }
+  .gl-ib.gl-hidden { display: none; }
+  #icon-bar-launcher { margin: 0 0 12px 0; }
+  .gl-ib-thumbs { display: flex; gap: 4px; flex: 0 0 auto; }
+  .gl-ib-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-ib button { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
+  .gl-ib button.x { color: var(--gl-text-dim); padding: 0 10px; font-size: 20px; }
+  .ics-head { display: flex; align-items: center; gap: 12px; padding: 0 4px 10px 4px; }
+  .ics-name { flex: 1 1 auto; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ics-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--gl-text-dim); font-size: 22px; }
+  .ics-tabs { display: flex; gap: 6px; padding-bottom: 12px; }
+  .ics-tabs button { flex: 1 1 0; min-height: 36px; border: 0; border-radius: 18px; background: var(--gl-surface); color: var(--gl-text-dim); font-size: 14px; font-weight: 600; }
+  .ics-tabs button.on { background: rgba(127, 127, 127, 0.18); color: var(--gl-accent); box-shadow: inset 0 0 0 1.5px var(--gl-accent); }
+  .ics-pane[hidden] { display: none; }
+  .ics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; justify-items: center; padding-bottom: 8px; min-height: 64px; }
+  .ics-none { grid-column: 1 / -1; align-self: center; color: var(--gl-text-dim); font-size: 15px; }
+  .ics-tile { position: relative; padding: 0; border: 0; background: none; border-radius: 50%; display: flex; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .ics-tile.on .gl-av { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
+  .ics-del { position: absolute; inset: 0; border: 0; border-radius: 50%; background: rgba(224, 96, 94, 0.94); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .ics-input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text); font-family: inherit; }
+  textarea.ics-input { min-height: 88px; resize: none; }
+  .ics-field { display: flex; gap: 8px; align-items: flex-start; }
+  .ics-field .ics-input { flex: 1 1 auto; min-width: 0; }
+  .ics-emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px 0; }
+  .ics-emojis button { min-height: 40px; border: 0; background: none; font-size: 24px; border-radius: 10px; }
+  .ics-sw { display: flex; gap: 10px; justify-content: space-between; padding: 8px 4px 14px 4px; }
+  .ics-sw button { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; }
+  .ics-sw button.on { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-text); }
+  .ics-btns { display: flex; gap: 8px; padding-top: 8px; }
+  .ics-btns button { flex: 1 1 0; min-height: 46px; }
+  .ics-btns button:disabled { opacity: 0.4; }
+  .icp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 4px 14px 4px; justify-items: center; }
+  .icp-cell { position: relative; padding: 0; border: 0; background: none; display: flex; border-radius: 22%; }
+  .icp-cell.on .gl-av { box-shadow: 0 0 0 3px var(--gl-bg), 0 0 0 5px var(--gl-accent); }
+  .icp-check { position: absolute; right: -4px; top: -4px; width: 24px; height: 24px; border-radius: 50%; background: var(--gl-accent); color: #fff; display: none; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .icp-cell.on .icp-check { display: flex; }
   #detail-composer { flex: 0 0 auto; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)) 16px; border-top: 1px solid rgba(127, 127, 127, 0.18); background: var(--gl-bg); }
   .kb #detail-composer { padding-bottom: 8px; }
   /* Keyboard up: the transcript needs the room more than the meta row and Open in Claude. */
@@ -821,6 +861,7 @@
     <button id="session-recent-search-clear" type="button" aria-label="Clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
   </div>
   <div id="session-recent-saved" class="gl-saved-mark gl-hidden">Saved copy</div>
+  <div id="icon-bar-launcher" class="gl-ib gl-hidden"></div>
   <div id="session-recent-list"></div>
   <div id="session-recent-empty" class="gl-empty-state gl-hidden">No sessions yet.</div>
 </div>
@@ -843,6 +884,7 @@
   <div id="detail-scroll"></div>
   <div id="detail-composer">
     <div id="sw-sent" class="gl-hidden"><span id="sw-sent-text"></span><button id="sw-sent-back" type="button">Back</button></div>
+    <div id="icon-bar-detail" class="gl-ib gl-hidden"></div>
     <div id="detail-hint" class="gl-hidden"></div>
     <div id="detail-record-status" class="gl-hidden"></div>
     <input id="detail-attach-input" type="file" accept="image/*" multiple class="gl-hidden">
@@ -869,7 +911,7 @@
   </div>
 </div>
 
-<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button></div></div>
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button></div></div>
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
@@ -878,6 +920,37 @@
       <input id="sw-rename-input" type="text" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
       <button id="sw-rename-save" class="gl-btn" type="button">Save</button>
     </div>
+  </div>
+</div>
+<div class="tray-backdrop" id="icon-sheet" hidden>
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Project icon" style="padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px">
+    <div class="tray-handle"></div>
+    <div class="ics-head"><span id="ics-preview"></span><span id="ics-name" class="ics-name"></span><button id="ics-close" class="ics-x" type="button" aria-label="Close">&times;</button></div>
+    <div class="ics-tabs" id="ics-tabs"><button type="button" data-tab="saved">Saved</button><button type="button" data-tab="emoji">Emoji</button><button type="button" data-tab="letter">Letter</button><button type="button" data-tab="ai">AI</button></div>
+    <div class="ics-pane" data-pane="saved"><div id="ics-grid" class="ics-grid"></div></div>
+    <div class="ics-pane" data-pane="emoji" hidden>
+      <input id="ics-emoji-input" class="ics-input" type="text" autocomplete="off" aria-label="Emoji">
+      <div id="ics-emojis" class="ics-emojis"></div>
+      <div id="ics-emoji-sw" class="ics-sw"></div>
+      <div class="ics-btns"><button id="ics-emoji-use" class="gl-btn" type="button">Use</button><button id="ics-emoji-save" class="gl-btn" type="button">Use + Save</button></div>
+    </div>
+    <div class="ics-pane" data-pane="letter" hidden>
+      <input id="ics-letter-input" class="ics-input" type="text" maxlength="2" autocomplete="off" autocapitalize="characters" aria-label="Letter">
+      <div id="ics-letter-sw" class="ics-sw"></div>
+      <div class="ics-btns"><button id="ics-letter-use" class="gl-btn" type="button">Use</button><button id="ics-letter-save" class="gl-btn" type="button">Use + Save</button></div>
+    </div>
+    <div class="ics-pane" data-pane="ai" hidden>
+      <div class="ics-field" id="ics-ai-field"><textarea id="ics-ai-input" class="ics-input" maxlength="300" aria-label="Prompt"></textarea></div>
+      <div class="ics-btns"><button id="ics-ai-go" class="gl-btn" type="button">Generate</button></div>
+    </div>
+  </div>
+</div>
+<div class="tray-backdrop" id="icon-pick" hidden>
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Pick an icon" style="padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px">
+    <div class="tray-handle"></div>
+    <div class="ics-head"><span id="icp-preview"></span><span id="icp-name" class="ics-name"></span><button id="icp-close" class="ics-x" type="button" aria-label="Dismiss">&times;</button></div>
+    <div id="icp-grid" class="icp-grid"></div>
+    <div class="ics-btns"><button id="icp-regen" class="gl-btn" type="button">Regenerate</button><button id="icp-use" class="gl-btn" type="button">Use</button><button id="icp-save" class="gl-btn" type="button">Use + Save</button></div>
   </div>
 </div>
 
@@ -1658,6 +1731,9 @@
   var voiceReplyDetails = {};
   // Same, for a clarify-box Insert: queued voice id -> the Start it was dictated for.
   var voiceClarifyKeys = {};
+  // A 'field' dictation (the rename and icon-prompt mics) belongs to a persisted draft key, never to a box: voiceFieldKey/voiceFieldBtn are captured at start, voiceFields maps a queued voice id to its key.
+  var voiceFieldKey = null, voiceFieldBtn = null;
+  var voiceFields = {};
 
   function setVoiceStatus(text, target) {
     if (target === 'clarify') {
@@ -1665,6 +1741,8 @@
     } else if (target === 'reply') {
       detailRecordStatusEl.textContent = text || '';
       detailRecordStatusEl.classList.toggle('gl-hidden', !text);
+    } else if (target === 'field') {
+      // the sheet's mic button carries the state
     } else {
       recordStatusEl.textContent = text || '';
     }
@@ -1672,7 +1750,7 @@
 
   /** The mic for a voice target shows the busy ring (or not): set when its clip is stopped, cleared when voiceStop settles. */
   function setMicBusy(target, busy) {
-    var btn = target === 'clarify' ? clarifyRecordBtn : target === 'reply' ? detailRecordBtn : recordBtn;
+    var btn = target === 'clarify' ? clarifyRecordBtn : target === 'reply' ? detailRecordBtn : target === 'field' ? voiceFieldBtn : recordBtn;
     btn.classList.toggle('busy', busy);
     if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
   }
@@ -1682,6 +1760,10 @@
     var toReply = voiceTarget === 'reply';
     var toLauncher = voiceTarget === 'launcher';
     var toClarify = voiceTarget === 'clarify';
+    if (voiceFieldBtn) {
+      voiceFieldBtn.classList.toggle('recording', isRecording && voiceTarget === 'field');
+      voiceFieldBtn.setAttribute('aria-pressed', String(isRecording && voiceTarget === 'field'));
+    }
     recordBtn.classList.toggle('recording', isRecording && toLauncher);
     recordBtn.setAttribute('aria-pressed', String(isRecording && toLauncher));
     clarifyRecordBtn.classList.toggle('recording', isRecording && toClarify);
@@ -1738,9 +1820,11 @@
   // seconds), short enough that a dead box never looks stuck.
   var VOICE_STOP_DETACH_MS = 3000;
 
-  function startVoiceCapture(target) {
+  function startVoiceCapture(target, fieldKey, fieldBtn) {
     if (recording || starting) return;
-    voiceTarget = target === 'reply' || target === 'clarify' ? target : 'launcher';
+    voiceTarget = target === 'reply' || target === 'clarify' || target === 'field' ? target : 'launcher';
+    voiceFieldKey = voiceTarget === 'field' ? fieldKey : null;
+    if (voiceTarget === 'field') voiceFieldBtn = fieldBtn;
     voiceDetail = voiceTarget === 'reply' ? detail : null;
     voiceClarifyKey = voiceTarget === 'clarify' ? clarifyStartKey : null;
     if (!GLBridge.isAvailable()) {
@@ -1831,8 +1915,9 @@
     delete handledVoice[id];
     var launch = launchForVoice({ id: id });
     if (launch) { updateVoiceLaunch(launch.localId, { voiceId: id, status: 'failed', error: msg }); return; }
+    if (!owner && voiceFields[id]) owner = { fieldKey: voiceFields[id] };
     var snap = { project: '', prefix: '', attachmentIds: [], pendingIds: [], autoSkill: true, portuguese: false, notify: false };
-    if (!addVoiceLaunch({ localId: 'loose-' + id, voiceId: id, loose: true, snap: snap, status: 'failed', error: msg, at: Date.now(), replySessionId: owner && owner.replySessionId, clarifyStartKey: owner && owner.clarifyStartKey })) {
+    if (!addVoiceLaunch({ localId: 'loose-' + id, voiceId: id, loose: true, snap: snap, status: 'failed', error: msg, at: Date.now(), replySessionId: owner && owner.replySessionId, clarifyStartKey: owner && owner.clarifyStartKey, fieldKey: owner && owner.fieldKey })) {
       showError("Couldn't save the failed voice note on this device; it stays on the phone and shows again on the next load.");
       return;
     }
@@ -2169,6 +2254,8 @@
     var target = voiceTarget;
     var targetDetail = target === 'reply' ? voiceDetail : null;
     var targetClarifyKey = target === 'clarify' ? voiceClarifyKey : null;
+    var targetFieldKey = target === 'field' ? voiceFieldKey : null;
+    var fieldOwner = targetFieldKey ? { fieldKey: targetFieldKey } : undefined;
     setRecordingUI(false, autoSend ? '' : sink ? 'Transcribing, then sending…' : 'Transcribing…');
     setMicBusy(target, true);
     if (autoSend) {
@@ -2231,7 +2318,7 @@
         if (code === 'failed') console.error('transcription failed', res.error);
         var why = code === 'failed' ? "Couldn't transcribe" : "Didn't catch anything";
         if (autoSend || sink) { failLaunch(why, res.id); return; }
-        keepFailedVoice(res.id, why);
+        keepFailedVoice(res.id, why, fieldOwner);
         return;
       }
       // "acked": while native waited on its outbox flush, pollVoice delivered this
@@ -2251,12 +2338,13 @@
         // by itself; pollVoice() delivers the transcript once it exists.
         if (targetDetail && res.id && !sink) voiceReplyDetails[res.id] = targetDetail;
         if (targetClarifyKey && res.id && !sink) voiceClarifyKeys[res.id] = targetClarifyKey;
+        if (targetFieldKey && res.id) voiceFields[res.id] = targetFieldKey;
         if (!autoSend && !sink && res.id) voiceDictatedAt[res.id] = Date.now();
         pollVoice();
         return;
       }
       if (!text) {
-        if (autoSend || sink) failLaunch('Transcription failed', res.id); else keepFailedVoice(res.id, "Didn't catch anything");
+        if (autoSend || sink) failLaunch('Transcription failed', res.id); else keepFailedVoice(res.id, "Didn't catch anything", fieldOwner);
         return;
       }
       // A concurrent pollVoice may already have started this one.
@@ -2268,7 +2356,8 @@
         // The recording stays until this Start is confirmed (flushStarts acks it).
         startSessionWith(autoSend.project, [autoSend.prefix, text].filter(Boolean).join(' '), autoSend.attachmentIds, false, autoSend.pendingIds, autoSend.autoSkill, res.id, launchId, undefined, autoSend.portuguese, autoSend.notify);
       } else {
-        insertVoiceText(text, targetDetail, targetClarifyKey);
+        // The draft is written before the clip is acked.
+        if (targetFieldKey) deliverFieldVoice(targetFieldKey, text); else insertVoiceText(text, targetDetail, targetClarifyKey);
         ackVoice(res.id).catch(function () {});
       }
     }).catch(function (err) {
@@ -2343,6 +2432,10 @@
             localStorage.setItem(ck, cc + (cc && !/\s$/.test(cc) ? ' ' : '') + r.text);
           }
           ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
+        } else if (launch && launch.loose && launch.fieldKey) {
+          // Retried dictation for a rename / icon-prompt field: persisted in that field's draft before the ack, never sent.
+          deliverFieldVoice(launch.fieldKey, r.text);
+          ackVoice(r.id).then(function () { removeVoiceLaunch(launch.localId); }, function () {});
         } else if (launch && launch.loose) {
           updateVoiceLaunch(launch.localId, { status: 'held', text: r.text, error: null, at: Date.now() });
         } else if (launch) {
@@ -2354,6 +2447,10 @@
         } else if (clarifyLaunches.forVoice(r)) {
           // Dictated for a clarification: goes to that Start, never to the launcher prompt.
           deliverClarifyLaunch(clarifyLaunches.forVoice(r).localId, r.text, r.id);
+        } else if (voiceFields[r.id]) {
+          deliverFieldVoice(voiceFields[r.id], r.text);
+          delete voiceFields[r.id];
+          ackVoice(r.id).catch(function () {});
         } else if (Date.now() - (voiceDictatedAt[r.id] || 0) < LATE_VOICE_MS) {
           insertVoiceText(r.text, voiceReplyDetails[r.id], voiceClarifyKeys[r.id]);
           delete voiceReplyDetails[r.id];
@@ -3365,6 +3462,7 @@
     flushReplies();
     flushClarifications();
     flushStartNotify();
+    flushIconOps();
   }
 
   function postJson(path, body, timeoutMs) {
@@ -4852,6 +4950,7 @@
   }
 
   function openDetail(s) {
+    refreshIcons();
     caughtUp = false;
     detailEl.classList.remove('caught-up');
     clearTimeout(swPollTimer);
@@ -4910,6 +5009,12 @@
   var swRenameEl = document.getElementById('sw-rename');
   var swRenameInputEl = document.getElementById('sw-rename-input');
   var detailAvatarEl = document.getElementById('detail-avatar');
+  var ICONS_KEY = 'gl-session-icons-v1';
+  var ICON_OPS_KEY = 'gl-session-icon-ops-v1';
+  var LABEL_DRAFT_PREFIX = 'gl-session-label-draft-v1:';
+  var ICON_PROMPT_DRAFT_PREFIX = 'gl-session-iconprompt-draft-v1:';
+  var ICON_POLL_MS = 4000;
+  var iconData = JSON.parse(localStorage.getItem(ICONS_KEY) || 'null') || { projects: {}, saved: [], jobs: [] };
   var queueMode = localStorage.getItem(QUEUE_MODE_KEY) === '1';
   var caughtUp = false; // the "All caught up" view is showing and no session is open
   var repliedAt = {}; // sessionId -> activityAt when replied: the row shows it working until the box says otherwise
@@ -4928,16 +5033,28 @@
   /** The one place a session's picture is built; every avatar on the page comes from here. */
   function sessionAvatarEl(s, size) {
     var project = projectOf(s);
+    var el = avatarEl(project, project ? iconData.projects[project] : null, size, (s.name || '').trim());
+    if (project && jobRunning(project)) el.classList.add('spin');
+    return el;
+  }
+  /** A round picture for a project: its icon (svg, emoji or letter on icon.color) or the hashed-colour initial. */
+  function avatarEl(project, icon, size, fallbackText) {
     var hash = 0;
     for (var i = 0; i < project.length; i++) hash = (hash * 31 + project.charCodeAt(i)) >>> 0;
     var el = document.createElement('span');
     el.className = 'gl-av';
     el.style.width = el.style.height = size + 'px';
-    el.style.fontSize = Math.round(size * 0.42) + 'px';
+    el.style.fontSize = Math.round(size * (icon && icon.kind === 'emoji' ? 0.5 : 0.42)) + 'px';
+    if (icon) {
+      el.style.background = icon.color;
+      if (icon.kind === 'svg') el.innerHTML = icon.svg; else el.textContent = icon.text;
+      return el;
+    }
     el.style.background = project ? AVATAR_COLORS[hash % AVATAR_COLORS.length] : '#4b5160';
-    el.textContent = (project || (s.name || '').trim()).charAt(0).toUpperCase();
+    el.textContent = (project || fallbackText).charAt(0).toUpperCase();
     return el;
   }
+  function jobRunning(project) { return iconData.jobs.some(function (j) { return j.project === project && j.status === 'running'; }); }
   function sessionLabel(s) {
     var override = readMap(LABELS_KEY)[rowSessionId(s)];
     if (override) return override;
@@ -5016,7 +5133,8 @@
     swCountEl.textContent = (curIdx + 1) + '/' + model.ready.length;
     var labels = readMap(LABELS_KEY);
     var sig = JSON.stringify(model.cells.map(function (c) {
-      return [c.id, c.st, c.ready, c.cur, labels[c.id] || c.s.label || c.s.name];
+      var project = projectOf(c.s);
+      return [c.id, c.st, c.ready, c.cur, labels[c.id] || c.s.label || c.s.name, project && iconData.projects[project], project && jobRunning(project)];
     }));
     if (sig === swSig) return;
     swSig = sig;
@@ -5156,6 +5274,7 @@
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: lastSessions }));
       pruneCleared(lastSessions);
       renderSwitcher();
+      flushIconOps();
       if (caughtUp) renderCaughtBody();
       clearError('recent');
     }).catch(function (err) { showFail("Couldn't load", err, 'recent'); });
@@ -5171,7 +5290,9 @@
   // --- hold menu + label rename
   function closeSwitchMenu() { swMenuBackdropEl.hidden = true; }
   function openSwitchMenu(s, anchor, above) {
+    hideSentBar();
     var r = anchor.getBoundingClientRect();
+    document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
     swMenuBackdropEl.hidden = false;
@@ -5186,32 +5307,379 @@
       rerenderRecent();
     };
     swMenuBackdropEl.onMenuRename = function () { closeSwitchMenu(); openRename(s); };
+    swMenuBackdropEl.onMenuIcon = function () { closeSwitchMenu(); openIconSheet(projectOf(s)); };
   }
   swMenuBackdropEl.addEventListener('click', function (e) {
     if (e.target === swMenuBackdropEl && Date.now() - swMenuOpenedAt > 350) closeSwitchMenu();
   });
+  document.getElementById('sw-menu-icon').addEventListener('click', function () { swMenuBackdropEl.onMenuIcon(); });
   document.getElementById('sw-menu-pin').addEventListener('click', function () { swMenuBackdropEl.onMenuPin(); });
   document.getElementById('sw-menu-rename').addEventListener('click', function () { swMenuBackdropEl.onMenuRename(); });
   detailAvatarEl.addEventListener('click', function () { openSwitchMenu(detail.info, detailAvatarEl, false); });
 
   function openRename(s) {
     swRenameId = rowSessionId(s);
-    swRenameInputEl.value = sessionLabel(s);
+    var draftKey = LABEL_DRAFT_PREFIX + swRenameId;
+    swRenameInputEl.value = localStorage.getItem(draftKey) || sessionLabel(s);
+    openFieldInputs[draftKey] = swRenameInputEl;
     swRenameEl.hidden = false;
     swRenameInputEl.focus();
     swRenameInputEl.select();
   }
   function saveRename() {
     var labels = readMap(LABELS_KEY);
-    var word = swRenameInputEl.value.trim();
+    var word = swRenameInputEl.value.trim().slice(0, 12);
     if (word) labels[swRenameId] = word; else delete labels[swRenameId];
     writeMap(LABELS_KEY, labels);
-    swRenameEl.hidden = true;
+    localStorage.removeItem(LABEL_DRAFT_PREFIX + swRenameId);
+    closeRename();
     renderSwitcher();
   }
+  function closeRename() {
+    delete openFieldInputs[LABEL_DRAFT_PREFIX + swRenameId];
+    swRenameEl.hidden = true;
+    stopFieldDictation();
+  }
+  swRenameInputEl.addEventListener('input', function () { localStorage.setItem(LABEL_DRAFT_PREFIX + swRenameId, swRenameInputEl.value); });
+  document.getElementById('sw-rename-row').insertBefore(fieldMicEl(function () { return LABEL_DRAFT_PREFIX + swRenameId; }), document.getElementById('sw-rename-save'));
   document.getElementById('sw-rename-save').addEventListener('click', saveRename);
   swRenameInputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRename(); });
-  swRenameEl.addEventListener('click', function (e) { if (e.target === swRenameEl) swRenameEl.hidden = true; });
+  swRenameEl.addEventListener('click', function (e) { if (e.target === swRenameEl) closeRename(); });
+
+  // --- field dictation: the rename and icon-prompt mics ride the one voice pipeline (startVoiceCapture 'field')
+  // A transcript always lands in the field's persisted draft key first, the open input is only a view of it.
+  var openFieldInputs = {};
+  function deliverFieldVoice(key, text) {
+    var el = openFieldInputs[key];
+    var cur = el ? el.value : (localStorage.getItem(key) || '');
+    var next = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + text;
+    localStorage.setItem(key, next);
+    if (el) el.value = next;
+  }
+  function fieldMicEl(getKey) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gl-icon-btn';
+    b.setAttribute('aria-label', 'Dictate');
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = detailRecordBtn.innerHTML;
+    b.addEventListener('click', function () {
+      if (recording && voiceTarget === 'field' && voiceFieldBtn === b) { stopVoiceCapture(); return; }
+      startVoiceCapture('field', getKey(), b);
+    });
+    return b;
+  }
+  /** A sheet closing mid-recording stops it, so the transcript goes to the draft. */
+  function stopFieldDictation() { if (recording && voiceTarget === 'field') stopVoiceCapture(); }
+
+  // --- project icons: cached list, optimistic writes through one persistent op queue
+  var iconBarEls = [document.getElementById('icon-bar-detail'), document.getElementById('icon-bar-launcher')];
+  var iconPollTimer = null, flushingIcons = false, iconNeedsReconcile = false;
+
+  function saveIcons() {
+    localStorage.setItem(ICONS_KEY, JSON.stringify(iconData));
+    renderSwitcher();
+    if (detail) { detailAvatarEl.innerHTML = ''; detailAvatarEl.appendChild(sessionAvatarEl(detail.info, 36)); }
+    renderIconBars();
+    scheduleIconPoll();
+  }
+  function scheduleIconPoll() {
+    clearTimeout(iconPollTimer);
+    if (!iconData.jobs.some(function (j) { return j.status === 'running'; })) return;
+    iconPollTimer = setTimeout(function () { if (!document.hidden) refreshIcons(); else scheduleIconPoll(); }, ICON_POLL_MS);
+  }
+  function iconRequest(op) {
+    var path = '/sessions/icons', method = 'POST', body;
+    if (op.type === 'setProject') { path += '/project'; method = 'PUT'; body = { project: op.project, icon: op.icon }; }
+    else if (op.type === 'save') { path += '/saved'; body = { icon: op.icon }; }
+    else if (op.type === 'unsave') { path += '/saved/' + encodeURIComponent(op.id); method = 'DELETE'; }
+    else if (op.type === 'generate') { path += '/generate'; body = { project: op.project, prompt: op.prompt, key: op.key }; }
+    else if (op.type === 'dismiss') { path += '/jobs/' + encodeURIComponent(op.id) + '/dismiss'; }
+    else throw new Error('unknown icon op ' + op.type);
+    return authedFetch(path, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) { return { ok: res.ok, status: res.status, json: json }; });
+    });
+  }
+  /** Replays the queued icon writes oldest-first: a network failure keeps the op, any HTTP answer ends it (a 4xx says so). */
+  function flushIconOps() {
+    if (flushingIcons) return Promise.resolve();
+    var op = readQueue(ICON_OPS_KEY)[0];
+    if (!op) {
+      if (iconNeedsReconcile) { iconNeedsReconcile = false; return refreshIcons(); }
+      return Promise.resolve();
+    }
+    flushingIcons = true;
+    return iconRequest(op).then(function (r) {
+      dequeue(ICON_OPS_KEY, op.key);
+      flushingIcons = false;
+      if (!r.ok) {
+        console.error('icon ' + op.type + ' got HTTP ' + r.status, r.json && r.json.error);
+        showError("Couldn't save the icon", 'icons');
+        iconNeedsReconcile = true;
+      } else if (op.type === 'generate' && r.json.job) {
+        iconData.jobs = iconData.jobs.map(function (j) { return j.localKey === op.key ? r.json.job : j; });
+        saveIcons();
+      }
+      return flushIconOps();
+    }, function () {
+      flushingIcons = false;
+      scheduleQueueRetry();
+    });
+  }
+  function iconOp(op) {
+    op.key = op.key || randomIdempotencyKey();
+    if (!enqueue(ICON_OPS_KEY, op)) showError("Couldn't save the icon on this device", 'icons');
+    flushIconOps();
+  }
+  /** Server truth, except while local writes are still queued: those win until they land. */
+  function refreshIcons() {
+    return flushIconOps().then(function () {
+      return authedFetch('/sessions/icons');
+    }).then(function (res) {
+      if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
+      return res.json();
+    }).then(function (json) {
+      if (readQueue(ICON_OPS_KEY).length) return;
+      iconData = { projects: json.projects, saved: json.saved, jobs: json.jobs };
+      saveIcons();
+    }).catch(function (err) { console.warn("Couldn't load icons: " + err.message); scheduleIconPoll(); });
+  }
+
+  function newIconId() { return 'i' + randomIdempotencyKey(); }
+  function setProjectIcon(project, icon) {
+    if (icon) iconData.projects[project] = icon; else delete iconData.projects[project];
+    saveIcons();
+    iconOp({ type: 'setProject', project: project, icon: icon });
+  }
+  function saveIconToLibrary(icon) {
+    iconData.saved = [icon].concat(iconData.saved.filter(function (i) { return i.id !== icon.id; }));
+    saveIcons();
+    iconOp({ type: 'save', icon: icon });
+  }
+  function unsaveIcon(id) {
+    iconData.saved = iconData.saved.filter(function (i) { return i.id !== id; });
+    saveIcons();
+    iconOp({ type: 'unsave', id: id });
+  }
+  function startGenerate(project, prompt) {
+    var key = randomIdempotencyKey();
+    iconData.jobs = [{ id: 'local-' + key, localKey: key, project: project, prompt: prompt, status: 'running', candidates: [], createdAt: Date.now() }].concat(iconData.jobs);
+    saveIcons();
+    iconOp({ type: 'generate', key: key, project: project, prompt: prompt });
+  }
+  function dismissJob(job) {
+    iconData.jobs = iconData.jobs.filter(function (j) { return j.id !== job.id; });
+    saveIcons();
+    if (job.localKey) dequeue(ICON_OPS_KEY, job.localKey); else iconOp({ type: 'dismiss', id: job.id });
+  }
+
+  // ready / failed bar: one render function fills the detail bar and the launcher bar
+  function barJob() { return iconData.jobs.filter(function (j) { return j.status === 'ready' || j.status === 'failed'; })[0]; }
+  function renderIconBars() {
+    var job = barJob();
+    iconBarEls.forEach(function (el) {
+      var sig = job ? job.id + job.status : '';
+      if (el.dataset.sig === sig) return;
+      el.dataset.sig = sig;
+      el.innerHTML = '';
+      el.classList.toggle('gl-hidden', !job);
+      if (!job) return;
+      function add(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; el.appendChild(n); return n; }
+      if (job.status === 'ready') {
+        var thumbs = add('span', 'gl-ib-thumbs');
+        job.candidates.forEach(function (c) { thumbs.appendChild(avatarEl(job.project, c, 24, '')); });
+        add('span', 'gl-ib-text', 'Icons ready \u00b7 ' + job.project);
+        add('button', '', 'Pick').addEventListener('click', function () { openPick(job); });
+      } else {
+        add('span', 'gl-ib-text', 'Icons failed \u00b7 ' + job.project);
+        add('button', '', 'Retry').addEventListener('click', function () { dismissJob(job); startGenerate(job.project, job.prompt); });
+        var x = add('button', 'x', '\u00d7');
+        x.setAttribute('aria-label', 'Dismiss');
+        x.addEventListener('click', function () { dismissJob(job); });
+      }
+    });
+  }
+
+  // Pick sheet: the 4 candidates of a ready job
+  var icpEl = document.getElementById('icon-pick');
+  var pickJob = null, pickIdx = 0;
+  function paintPick() {
+    var cand = pickJob.candidates[pickIdx];
+    document.getElementById('icp-preview').replaceChildren(avatarEl(pickJob.project, cand, 44, ''));
+    document.getElementById('icp-name').textContent = pickJob.project;
+    var grid = document.getElementById('icp-grid');
+    grid.innerHTML = '';
+    pickJob.candidates.forEach(function (c, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'icp-cell' + (i === pickIdx ? ' on' : '');
+      b.setAttribute('aria-label', 'Icon ' + (i + 1));
+      var av = avatarEl(pickJob.project, c, 112, '');
+      av.classList.add('sq');
+      b.appendChild(av);
+      var ck = document.createElement('span');
+      ck.className = 'icp-check';
+      ck.textContent = '\u2713';
+      b.appendChild(ck);
+      b.addEventListener('click', function () { pickIdx = i; paintPick(); });
+      grid.appendChild(b);
+    });
+  }
+  function openPick(job) { pickJob = job; pickIdx = 0; paintPick(); icpEl.hidden = false; }
+  function usePick(save) {
+    var cand = pickJob.candidates[pickIdx];
+    setProjectIcon(pickJob.project, cand);
+    if (save) saveIconToLibrary(cand);
+    dismissJob(pickJob);
+    icpEl.hidden = true;
+  }
+  document.getElementById('icp-use').addEventListener('click', function () { usePick(false); });
+  document.getElementById('icp-save').addEventListener('click', function () { usePick(true); });
+  document.getElementById('icp-regen').addEventListener('click', function () {
+    var j = pickJob;
+    icpEl.hidden = true;
+    dismissJob(j);
+    startGenerate(j.project, j.prompt);
+  });
+  document.getElementById('icp-close').addEventListener('click', function () { icpEl.hidden = true; dismissJob(pickJob); });
+  icpEl.addEventListener('click', function (e) { if (e.target === icpEl) icpEl.hidden = true; });
+
+  // Project icon sheet: Saved | Emoji | Letter | AI
+  var icsEl = document.getElementById('icon-sheet');
+  var icsEmojiEl = document.getElementById('ics-emoji-input');
+  var icsLetterEl = document.getElementById('ics-letter-input');
+  var icsAiEl = document.getElementById('ics-ai-input');
+  var ICS_EMOJIS = ['\ud83d\ude80', '\ud83e\uddfa', '\ud83c\udfa8', '\ud83d\udcda', '\ud83c\udfb5', '\ud83d\udca1', '\ud83d\udd25', '\u2b50', '\ud83c\udf31', '\ud83c\udfe0', '\u2708\ufe0f', '\ud83d\udcf7', '\ud83d\udcac', '\ud83d\udcb0', '\ud83c\udfaf', '\ud83e\udde0', '\ud83d\udee0\ufe0f', '\ud83c\udf55', '\u2615', '\ud83d\udc36', '\ud83c\udfae', '\ud83d\udcc5', '\u2764\ufe0f', '\ud83c\udf0d'];
+  var icsProject = '', icsTab = 'saved', icsColors = { emoji: AVATAR_COLORS[0], letter: AVATAR_COLORS[0] };
+  function promptKey() { return ICON_PROMPT_DRAFT_PREFIX + icsProject; }
+  function cpSlice(text, n) { return Array.from(text).slice(0, n).join(''); }
+  function icsDraftIcon() {
+    if (icsTab === 'emoji' && cpSlice(icsEmojiEl.value, 4)) return { id: newIconId(), kind: 'emoji', text: cpSlice(icsEmojiEl.value, 4), color: icsColors.emoji };
+    if (icsTab === 'letter' && icsLetterEl.value.trim()) return { id: newIconId(), kind: 'letter', text: icsLetterEl.value.trim().toUpperCase(), color: icsColors.letter };
+    return null;
+  }
+  function paintIconSheet() {
+    document.getElementById('ics-name').textContent = icsProject;
+    var cur = iconData.projects[icsProject] || null;
+    var av = avatarEl(icsProject, icsDraftIcon() || cur, 52, '');
+    if (jobRunning(icsProject)) av.classList.add('spin');
+    document.getElementById('ics-preview').replaceChildren(av);
+    Array.prototype.forEach.call(document.querySelectorAll('#ics-tabs button'), function (b) { b.classList.toggle('on', b.dataset.tab === icsTab); });
+    Array.prototype.forEach.call(icsEl.querySelectorAll('.ics-pane'), function (p) { p.hidden = p.dataset.pane !== icsTab; });
+    ['emoji', 'letter'].forEach(function (k) {
+      var ok = !!icsDraftIcon() && icsTab === k;
+      document.getElementById('ics-' + k + '-use').disabled = !ok;
+      document.getElementById('ics-' + k + '-save').disabled = !ok;
+      Array.prototype.forEach.call(document.querySelectorAll('#ics-' + k + '-sw button'), function (b) { b.classList.toggle('on', b.dataset.color === icsColors[k]); });
+    });
+    document.getElementById('ics-ai-go').disabled = !icsAiEl.value.trim();
+    paintSavedGrid();
+  }
+  function paintSavedGrid() {
+    var grid = document.getElementById('ics-grid');
+    grid.innerHTML = '';
+    if (!iconData.saved.length) {
+      var none = document.createElement('div');
+      none.className = 'ics-none';
+      none.textContent = 'None';
+      grid.appendChild(none);
+      return;
+    }
+    var cur = iconData.projects[icsProject];
+    iconData.saved.forEach(function (icon) {
+      var t = document.createElement('button');
+      t.type = 'button';
+      t.className = 'ics-tile' + (cur && cur.id === icon.id ? ' on' : '');
+      t.setAttribute('aria-label', 'Saved icon');
+      t.appendChild(avatarEl(icsProject, icon, 56, ''));
+      var timer = null, held = false;
+      t.addEventListener('pointerdown', function () {
+        held = false;
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          held = true;
+          var del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'ics-del';
+          del.textContent = 'Delete';
+          del.addEventListener('click', function (e) { e.stopPropagation(); unsaveIcon(icon.id); paintIconSheet(); });
+          t.appendChild(del);
+        }, SWITCH_HOLD_MS);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave', 'pointermove'].forEach(function (ev) { t.addEventListener(ev, function () { clearTimeout(timer); }); });
+      t.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      t.addEventListener('click', function () {
+        if (held) { held = false; return; }
+        setProjectIcon(icsProject, icon);
+        closeIconSheet();
+      });
+      grid.appendChild(t);
+    });
+  }
+  function openIconSheet(project) {
+    icsProject = project;
+    icsTab = 'saved';
+    var cur = iconData.projects[project];
+    icsColors = { emoji: cur ? cur.color : AVATAR_COLORS[0], letter: cur ? cur.color : AVATAR_COLORS[0] };
+    icsEmojiEl.value = '';
+    icsLetterEl.value = project.charAt(0).toUpperCase();
+    icsAiEl.value = localStorage.getItem(promptKey()) || project;
+    openFieldInputs[promptKey()] = icsAiEl;
+    paintIconSheet();
+    icsEl.hidden = false;
+  }
+  function closeIconSheet() {
+    delete openFieldInputs[promptKey()];
+    icsEl.hidden = true;
+    stopFieldDictation();
+  }
+  function useDraftIcon(save) {
+    var icon = icsDraftIcon();
+    setProjectIcon(icsProject, icon);
+    if (save) saveIconToLibrary(icon);
+    closeIconSheet();
+  }
+  AVATAR_COLORS.forEach(function (c) {
+    ['emoji', 'letter'].forEach(function (k) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.color = c;
+      b.style.background = c;
+      b.setAttribute('aria-label', 'Colour ' + c);
+      b.addEventListener('click', function () { icsColors[k] = c; paintIconSheet(); });
+      document.getElementById('ics-' + k + '-sw').appendChild(b);
+    });
+  });
+  ICS_EMOJIS.forEach(function (e) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e;
+    b.addEventListener('click', function () { icsEmojiEl.value = e; paintIconSheet(); });
+    document.getElementById('ics-emojis').appendChild(b);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#ics-tabs button'), function (b) {
+    b.addEventListener('click', function () { icsTab = b.dataset.tab; paintIconSheet(); });
+  });
+  icsEmojiEl.addEventListener('input', function () { icsEmojiEl.value = cpSlice(icsEmojiEl.value, 4); paintIconSheet(); });
+  icsLetterEl.addEventListener('input', paintIconSheet);
+  icsAiEl.addEventListener('input', function () { localStorage.setItem(promptKey(), icsAiEl.value); paintIconSheet(); });
+  document.getElementById('ics-ai-field').appendChild(fieldMicEl(promptKey));
+  document.getElementById('ics-emoji-use').addEventListener('click', function () { useDraftIcon(false); });
+  document.getElementById('ics-emoji-save').addEventListener('click', function () { useDraftIcon(true); });
+  document.getElementById('ics-letter-use').addEventListener('click', function () { useDraftIcon(false); });
+  document.getElementById('ics-letter-save').addEventListener('click', function () { useDraftIcon(true); });
+  document.getElementById('ics-ai-go').addEventListener('click', function () {
+    var prompt = icsAiEl.value.trim().slice(0, 300);
+    localStorage.removeItem(promptKey());
+    startGenerate(icsProject, prompt);
+    closeIconSheet();
+  });
+  document.getElementById('ics-close').addEventListener('click', closeIconSheet);
+  icsEl.addEventListener('click', function (e) { if (e.target === icsEl) closeIconSheet(); });
+
+  renderIconBars();
+  scheduleIconPoll();
+  refreshIcons();
 
   // Native calls this when a notify push is tapped: open that session's chat from the live list.
   window.openSessionChat = function (arg) {

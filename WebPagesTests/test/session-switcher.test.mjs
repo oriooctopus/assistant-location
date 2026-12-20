@@ -40,7 +40,7 @@ async function setup(sessions, opts = {}) {
     },
   }));
   if (opts.initScript) await context.addInitScript(opts.initScript);
-  const h = { sessions: sessions.map((s) => ({ ...s })), replies: [], offline: false };
+  const h = { sessions: sessions.map((s) => ({ ...s })), replies: [], offline: false, icons: opts.icons || { projects: {}, saved: [], jobs: [] }, iconCalls: [], iconGate: null };
   await context.route(`${API_BASE}/sessions/projects*`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['project-01'] }) }));
   await context.route(`${API_BASE}/sessions/recent*`, (r) => {
     if (h.offline) return r.abort('connectionrefused');
@@ -59,6 +59,22 @@ async function setup(sessions, opts = {}) {
     const id = r.request().url().split('/sessions/')[1].split('/')[0];
     h.replies.push({ id, ...JSON.parse(r.request().postData()) });
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, id: 'r1' }) });
+  });
+  await context.route(new RegExp(`${API_BASE}/sessions/icons`), async (r) => {
+    if (h.offline) return r.abort('connectionrefused');
+    const req = r.request();
+    const sub = new URL(req.url()).pathname.replace('/sessions/icons', '');
+    const json = (body) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    if (req.method() === 'GET') return json(h.icons);
+    if (h.iconGate) await h.iconGate;
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    h.iconCalls.push({ method: req.method(), path: sub, body });
+    if (sub === '/generate') {
+      const job = { id: 'job-' + h.iconCalls.length, project: body.project, prompt: body.prompt, status: 'running', candidates: [], createdAt: Date.now() };
+      h.icons.jobs.unshift(job);
+      return json({ job });
+    }
+    return json({ ok: true });
   });
   const page = await context.newPage();
   await page.goto(SESSION_URL);
@@ -199,11 +215,11 @@ test('all caught up when nothing is ready; a session that becomes ready appears 
   await context.close();
 });
 
-test('label override persists across reload; empty value removes it; hold menu offers Rename and Pin', async () => {
+test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename and Pin', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
   await page.locator('#detail-avatar').click();
-  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Rename label', 'Pin']);
+  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin']);
   await page.click('#sw-menu-rename');
   assert.equal(await page.inputValue('#sw-rename-input'), 'toggle');
   await page.fill('#sw-rename-input', 'toggler');
@@ -227,5 +243,259 @@ test('label override persists across reload; empty value removes it; hold menu o
   await page.fill('#sw-rename-input', '');
   await page.click('#sw-rename-save');
   assert.equal(await cell(page, 'b-new').locator('.gl-sw-label').textContent(), 'toggle');
+  await context.close();
+});
+
+// ---- project icons -------------------------------------------------------
+const SVG = (color) => ({ id: 'svg-' + color, kind: 'svg', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2l4 8-4 12-4-12z"/></svg>', color });
+const cands = () => ['#1e3a8a', '#7c2d12', '#14532d', '#581c87'].map((c, i) => ({ ...SVG(c), id: 'cand-' + i }));
+const openIconSheetFromHeader = async (page, tab) => {
+  await page.locator('#detail-avatar').click();
+  await page.click('#sw-menu-icon');
+  if (tab) await page.click(`#ics-tabs [data-tab="${tab}"]`);
+};
+const colorOf = (loc) => loc.evaluate((e) => getComputedStyle(e).backgroundColor);
+
+test('an avatar shows the project icon from /sessions/icons (svg glyph on its colour); no-project sessions keep the letter', async () => {
+  const { context, page } = await setup([...ALL, S('np', 'scenario-free thing', 'done', 20)], { icons: { projects: { launcher: SVG('#1e3a8a') }, saved: [], jobs: [] } });
+  await openRow(page, 'launcher - session toggle design');
+  assert.equal(await page.locator('#detail-avatar .gl-av svg').count(), 1);
+  assert.equal(await colorOf(page.locator('#detail-avatar .gl-av')), 'rgb(30, 58, 138)');
+  assert.equal(await cell(page, 'd-new').locator('.gl-av svg').count(), 1);
+  assert.equal(await cell(page, 'w-1').locator('.gl-av svg').count(), 0);
+  assert.equal(await cell(page, 'np').locator('.gl-av').textContent(), 'S');
+  await page.locator('#detail-avatar').click();
+  await page.click('#sw-menu-backdrop', { position: { x: 5, y: 5 } });
+  await context.close();
+});
+
+test('the hold menu hides the Sent-to bar; a session with no project has no Project icon item', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  await page.click('#sw-toggle');
+  await page.fill('#detail-reply', 'go');
+  await page.click('#detail-send');
+  assert.equal(await page.locator('#sw-sent').isVisible(), true);
+  const box = await cell(page, 'd-new').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.waitForSelector('#sw-menu-backdrop:not([hidden])');
+  await page.mouse.up();
+  assert.equal(await page.locator('#sw-sent').isVisible(), false);
+  assert.equal(await page.locator('#sw-menu-icon').isVisible(), true);
+  await page.click('#sw-menu-backdrop', { position: { x: 5, y: 5 } });
+  const nb = await cell(page, 'd-old').boundingBox();
+  await page.mouse.move(nb.x + 20, nb.y + 20);
+  await page.mouse.down();
+  await page.waitForFunction(() => !document.getElementById('sw-menu-backdrop').hidden);
+  await page.mouse.up();
+  assert.equal(await page.locator('#sw-menu-icon').isVisible(), false);
+  await context.close();
+});
+
+test('Letter tab Use repaints every avatar before the PUT answers, and the PUT carries the icon', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  let release;
+  h.iconGate = new Promise((r) => { release = r; });
+  await openIconSheetFromHeader(page, 'letter');
+  await page.fill('#ics-letter-input', 'q');
+  await page.locator('#ics-letter-sw button').nth(2).click();
+  await page.click('#ics-letter-use');
+  assert.equal(await page.locator('#icon-sheet').isHidden(), true, 'sheet closes at once');
+  assert.equal(await page.locator('#detail-avatar .gl-av').textContent(), 'Q');
+  assert.equal(await colorOf(page.locator('#detail-avatar .gl-av')), 'rgb(48, 176, 199)');
+  assert.equal(await cell(page, 'd-new').locator('.gl-av').textContent(), 'Q');
+  assert.equal(h.iconCalls.length, 0, 'the server has not answered yet');
+  release();
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  assert.equal(h.iconCalls.length, 1);
+  const c = h.iconCalls[0];
+  assert.equal(c.method, 'PUT');
+  assert.equal(c.path, '/project');
+  assert.equal(c.body.project, 'launcher');
+  assert.deepEqual({ kind: c.body.icon.kind, text: c.body.icon.text, color: c.body.icon.color }, { kind: 'letter', text: 'Q', color: '#30B0C7' });
+  assert.ok(c.body.icon.id);
+  await context.close();
+});
+
+test('the icon op queue survives a reload while offline and replays exactly once when back online', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  h.offline = true;
+  await openIconSheetFromHeader(page, 'emoji');
+  await page.fill('#ics-emoji-input', '\ud83e\uddfa');
+  await page.click('#ics-emoji-use');
+  assert.equal(await page.locator('#detail-avatar .gl-av').textContent(), '\ud83e\uddfa');
+  await page.waitForTimeout(300);
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('gl-session-icon-ops-v1'))).length, 1);
+  await page.reload();
+  await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('gl-session-icon-ops-v1'))).length, 1, 'still queued after the reload');
+  await openRow(page, 'launcher - session toggle design');
+  assert.equal(await page.locator('#detail-avatar .gl-av').textContent(), '\ud83e\uddfa', 'painted from the cache while offline');
+  h.offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(400);
+  assert.deepEqual(h.iconCalls.map((c) => c.method + c.path), ['PUT/project']);
+  await context.close();
+});
+
+test('Generate closes the sheet, spins the project avatars, and the Icons ready bar appears when the job flips', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page, 'ai');
+  assert.equal(await page.inputValue('#ics-ai-input'), 'launcher');
+  await page.fill('#ics-ai-input', 'a red rocket');
+  await page.click('#ics-ai-go');
+  assert.equal(await page.locator('#icon-sheet').isHidden(), true);
+  assert.equal(await page.locator('#detail-avatar .gl-av.spin').count(), 1);
+  assert.equal(await cell(page, 'd-new').locator('.gl-av.spin').count(), 1);
+  assert.equal(await cell(page, 'w-1').locator('.gl-av.spin').count(), 0, 'other projects do not spin');
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  const g = h.iconCalls[0];
+  assert.equal(g.path, '/generate');
+  assert.equal(g.body.project, 'launcher');
+  assert.equal(g.body.prompt, 'a red rocket');
+  assert.ok(g.body.key);
+  assert.equal(await page.locator('#icon-bar-detail').isHidden(), true);
+  h.icons.jobs[0].status = 'ready';
+  h.icons.jobs[0].candidates = cands();
+  await page.waitForSelector('#icon-bar-detail:not(.gl-hidden)', { timeout: 7000 });
+  assert.match(await page.locator('#icon-bar-detail').textContent(), /Icons ready \u00b7 launcher/);
+  assert.equal(await page.locator('#icon-bar-detail .gl-ib-thumbs .gl-av').count(), 4);
+  assert.equal(await page.locator('#detail-avatar .gl-av.spin').count(), 0);
+  await context.close();
+});
+
+test('Pick then Use + Save issues PUT project, POST saved, then dismiss, in that order', async () => {
+  const job = { id: 'job-r', project: 'launcher', prompt: 'rocket', status: 'ready', candidates: cands(), createdAt: NOW };
+  const { context, page, h } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  await openRow(page, 'launcher - session toggle design');
+  await page.click('#icon-bar-detail button');
+  assert.equal(await page.locator('#icp-grid .icp-cell').count(), 4);
+  await page.locator('#icp-grid .icp-cell').nth(1).click();
+  await page.click('#icp-save');
+  assert.equal(await colorOf(page.locator('#detail-avatar .gl-av')), 'rgb(124, 45, 18)');
+  assert.equal(await page.locator('#icon-bar-detail').isHidden(), true);
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  assert.deepEqual(h.iconCalls.map((c) => c.method + c.path), ['PUT/project', 'POST/saved', 'POST/jobs/job-r/dismiss']);
+  assert.equal(h.iconCalls[0].body.icon.id, 'cand-1');
+  assert.equal(h.iconCalls[1].body.icon.id, 'cand-1');
+  await context.close();
+});
+
+test('a failed job shows Retry, which dismisses it and generates again with the same prompt', async () => {
+  const job = { id: 'job-f', project: 'launcher', prompt: 'a red rocket', status: 'failed', error: 'x', candidates: [], createdAt: NOW };
+  const { context, page, h } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  await openRow(page, 'launcher - session toggle design');
+  assert.match(await page.locator('#icon-bar-detail').textContent(), /Icons failed \u00b7 launcher/);
+  await page.getByRole('button', { name: 'Retry' }).first().click();
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  assert.deepEqual(h.iconCalls.map((c) => c.method + c.path), ['POST/jobs/job-f/dismiss', 'POST/generate']);
+  assert.equal(h.iconCalls[1].body.prompt, 'a red rocket');
+  assert.equal(await page.locator('#detail-avatar .gl-av.spin').count(), 1);
+  await context.close();
+});
+
+test('the ready bar also shows on the launcher list', async () => {
+  const job = { id: 'job-r', project: 'launcher', prompt: 'rocket', status: 'ready', candidates: cands(), createdAt: NOW };
+  const { context, page } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  assert.equal(await page.locator('#icon-bar-launcher').isVisible(), true);
+  assert.match(await page.locator('#icon-bar-launcher').textContent(), /Icons ready \u00b7 launcher/);
+  await context.close();
+});
+
+test('Saved tab: empty says None; tap uses an icon and closes; long-press deletes it from the library', async () => {
+  const a = { id: 'sv-a', kind: 'emoji', text: '\ud83e\uddfa', color: '#34A06A' }, b = { id: 'sv-b', kind: 'letter', text: 'T', color: '#C25B8E' };
+  const { context, page, h } = await setup(ALL, { icons: { projects: {}, saved: [a, b], jobs: [] } });
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page);
+  assert.equal(await page.locator('#ics-grid .ics-tile').count(), 2);
+  const box = await page.locator('#ics-grid .ics-tile').nth(1).boundingBox();
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  await page.waitForSelector('.ics-del');
+  await page.mouse.up();
+  await page.click('.ics-del');
+  assert.equal(await page.locator('#ics-grid .ics-tile').count(), 1);
+  await page.locator('#ics-grid .ics-tile').first().click();
+  assert.equal(await page.locator('#icon-sheet').isHidden(), true);
+  assert.equal(await page.locator('#detail-avatar .gl-av').textContent(), '\ud83e\uddfa');
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  assert.deepEqual(h.iconCalls.map((c) => c.method + c.path), ['DELETE/saved/sv-b', 'PUT/project']);
+  await openIconSheetFromHeader(page);
+  await page.locator('#ics-grid .ics-tile').first().click({ button: 'right' }).catch(() => {});
+  await context.close();
+  const ctx2 = await setup(ALL);
+  await openRow(ctx2.page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(ctx2.page);
+  assert.equal(await ctx2.page.locator('#ics-grid').textContent(), 'None');
+  await ctx2.context.close();
+});
+
+// ---- field dictation (rename label + icon prompt mics) ------------------------
+const calls = (page, m) => page.evaluate((m) => window.__glCallLog.filter((c) => c.method === m), m);
+const DRAFT = 'gl-session-iconprompt-draft-v1:launcher';
+
+test('mic: a transcript that arrives after the sheet closed lands in the persisted draft, is acked after, and prefills the next open', async () => {
+  const { context, page } = await setup(ALL);
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { text: 'a red rocket', id: 'v1' } }, delays: { voiceStop: 1200 } }));
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page, 'ai');
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStart'));
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  await page.click('#ics-close');
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), DRAFT), null, 'not delivered yet');
+  await page.waitForFunction((k) => localStorage.getItem(k) === 'a red rocket', DRAFT);
+  assert.equal((await calls(page, 'voiceAck')).length, 1);
+  assert.equal((await calls(page, 'voiceAck'))[0].params.id, 'v1');
+  await openIconSheetFromHeader(page, 'ai');
+  assert.equal(await page.inputValue('#ics-ai-input'), 'a red rocket');
+  await context.close();
+});
+
+test('mic: closing the sheet while still recording stops the clip and its transcript goes to the draft; an empty transcript keeps the clip', async () => {
+  const { context, page } = await setup(ALL);
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { text: 'blue ship', id: 'v2' } } }));
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page, 'ai');
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStart'));
+  await page.waitForFunction(() => document.querySelector('#ics-ai-field .gl-icon-btn').classList.contains('recording'));
+  await page.click('#ics-close');
+  await page.waitForFunction((k) => localStorage.getItem(k) === 'blue ship', DRAFT);
+  assert.equal((await calls(page, 'voiceAck')).length, 1);
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'empty_transcript', id: 'v3' } } }));
+  await openIconSheetFromHeader(page, 'ai');
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => document.querySelector('#ics-ai-field .gl-icon-btn').classList.contains('recording'));
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => window.__glCallLog.filter((c) => c.method === 'voiceStop').length === 2);
+  await page.waitForTimeout(300);
+  assert.equal((await calls(page, 'voiceAck')).length, 1, 'the empty clip is never acked');
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), DRAFT), 'blue ship');
+  await context.close();
+});
+
+test('mic: a queued (offline) clip whose transcript turns up after the sheet closed goes to the draft, not the launcher prompt', async () => {
+  const { context, page } = await setup(ALL);
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'queued', id: 'v4' } } }));
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page, 'ai');
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => document.querySelector('#ics-ai-field .gl-icon-btn').classList.contains('recording'));
+  await page.click('#ics-ai-field .gl-icon-btn');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceStop'));
+  await page.click('#ics-close');
+  await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [{ id: 'v4', text: 'late words' }], failed: [], pending: [], waiting: 0 } } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction((k) => localStorage.getItem(k) === 'late words', DRAFT, { timeout: 7000 });
+  assert.equal(await page.inputValue('#session-prompt'), '', 'the launcher prompt is untouched');
   await context.close();
 });
