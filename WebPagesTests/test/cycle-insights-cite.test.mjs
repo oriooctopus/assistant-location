@@ -215,6 +215,26 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     assert.match(await old.page.textContent('.im.a'), /Plain old answer with a < b and a list:/);
     await old.context.close();
   });
+  test('remember chip: labelled "Remember", collapsed after the point, opens with the affirmation, partial tag held back while streaming', async () => {
+    const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
+    await o.page.click('[data-a="tab:insights"]');
+    await o.page.fill('[data-d="ins_msg"]', 'q');
+    await o.page.click('[data-a="inssend"]');
+    await o.page.waitForSelector('.im.st.ld .spin');
+    const feed = (e) => o.page.evaluate((x) => window.__sc.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(x) + '\n\n')), e);
+    await feed({ t: 'start', mode: 'normal', model: 'opus' });
+    await feed({ t: 'd', text: 'Breathe first. <remem' });
+    await o.page.waitForFunction(() => /Breathe first\./.test(document.querySelector('.im.st')?.textContent || ''));
+    assert.equal(await o.page.textContent('.im.st'), 'Breathe first.', 'a half-typed opening tag is held back');
+    await feed({ t: 'done', conversation_id: 'x', answer: 'Breathe first. <remember>She loves to cook.</remember>', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 });
+    await o.page.waitForSelector('.im.a .xchip');
+    assert.deepEqual(await o.page.$$eval('.im.a .xchip', (e) => e.map((x) => x.textContent)), ['Remember']);
+    assert.equal(await o.page.$('.im.a .xpn'), null, 'collapsed by default');
+    assert.doesNotMatch(await o.page.textContent('.im.a'), /loves to cook|<remember>/);
+    await o.page.tap('.im.a .xchip');
+    assert.equal(await o.page.textContent('.im.a .xpn.remember'), 'She loves to cook.');
+    await o.context.close();
+  });
 
   // A touch held 500ms on a sentence (synthetic: WebKit has no real touch long-press driver here); the point is the first word of `sentence`.
   const longPress = async (page, sel, sentence) => {
