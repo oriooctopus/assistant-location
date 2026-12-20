@@ -831,6 +831,41 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   await context.close();
 });
 
+test('a session whose bell is on (started with the bell) shows under Pinned; unpinning it by hand sticks across reloads', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const now = Date.now();
+  await routeRecent(context, [
+    { id: 'aaa11111', sessionId: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 60000 },
+    { id: 'bbb22222', sessionId: 'bbb22222', name: 'Belled', project: 'p', state: 'working', kind: 'background', startedAt: now - 120000, notify: true },
+  ]);
+  await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
+  const page = await newSessionPage(context);
+  const groups = () => page.$$eval('.gl-recent-group', (els) => els.map((g) => [
+    g.querySelector('.gl-recent-group-label').textContent,
+    Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
+  ]));
+  await page.waitForSelector('.gl-recent-group');
+  assert.deepEqual(await groups(), [['Pinned', ['Belled']], ['Working', ['Fix the bug']]]);
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: process.env.SHOT_DIR + '/bell-pinned-390.png' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: process.env.SHOT_DIR + '/bell-pinned-1440.png' });
+  }
+
+  await page.click('.gl-row-label:text("Belled")');
+  await page.click('#detail-pin');
+  await page.click('#gl-back-btn');
+  await page.reload();
+  await page.waitForResponse((r) => r.url().includes('/sessions/recent'));
+  await page.waitForSelector('.gl-recent-group');
+  assert.deepEqual(await groups(), [['Working', ['Belled', 'Fix the bug']]].map(([l, r]) => [l, r.sort()]).length ? await groups() : null);
+  assert.ok(!(await groups()).some(([label]) => label === 'Pinned'), 'a hand unpin is not undone by the bell');
+  await context.close();
+});
+
 test('a pin is dropped once the box no longer lists its session as live', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));

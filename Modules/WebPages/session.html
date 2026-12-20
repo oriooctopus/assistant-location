@@ -3912,12 +3912,28 @@
     if (pins[id]) delete pins[id]; else pins[id] = s;
     writePins(pins);
   }
+  // A session whose bell is on (any bell: composer, Started card, detail) gets pinned once;
+  // BELL_PINS_KEY remembers which, so unpinning one by hand sticks.
+  var BELL_PINS_KEY = 'gl-session-bell-pins-v1';
+  function readBellPins() { return JSON.parse(localStorage.getItem(BELL_PINS_KEY) || '[]'); }
+  function bellPin(s, force) {
+    var id = rowSessionId(s);
+    var done = readBellPins();
+    if (!force && done.indexOf(id) !== -1) return false;
+    if (done.indexOf(id) === -1) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(done.concat(id)));
+    if (isPinned(s)) return false;
+    togglePin(s);
+    return true;
+  }
   // A session closed on the box drops out of its live list; its pin goes with it.
   function prunePins(live) {
     var pins = readPins();
     var kept = {};
     Object.keys(pins).forEach(function (id) { if (live.indexOf(id) !== -1) kept[id] = pins[id]; });
     if (Object.keys(kept).length !== Object.keys(pins).length) writePins(kept);
+    var bells = readBellPins();
+    var liveBells = bells.filter(function (id) { return live.indexOf(id) !== -1; });
+    if (liveBells.length !== bells.length) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(liveBells));
   }
   var RECENT_GLYPHS = { blocked: '✻', working: '●', busy: '●', done: '✻', failed: '✕', sending: '●', starting: '●', interrupted: '✕' };
   var lastSessions = []; // the last server list, so the queue can re-render Recent without a fetch
@@ -4208,6 +4224,7 @@
     recentListEl.classList.remove('gl-hidden');
     // Pinned rows the live list no longer carries show from their saved copy;
     // ones it does carry refresh that copy.
+    sessions.forEach(function (s) { if (s.notify === true && s.kind !== 'pending' && s.kind !== 'submission') bellPin(s, false); });
     var pins = readPins();
     var pinsChanged = false;
     sessions.forEach(function (s) { if (isPinned(s)) { pins[rowSessionId(s)] = s; pinsChanged = true; } });
@@ -4333,7 +4350,7 @@
     var on = d.info.notify !== true;
     d.notifyPending = on;
     d.info = Object.assign({}, d.info, { notify: on });
-    if (on && !isPinned(d.info)) { togglePin(d.info); rerenderRecent(); } // turning the bell on also pins; turning it off leaves the pin
+    if (on && bellPin(d.info, true)) rerenderRecent(); // turning the bell on also pins; turning it off leaves the pin
     renderDetailHeader();
     authedFetch('/sessions/' + encodeURIComponent(d.sessionId) + '/notify', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on })
