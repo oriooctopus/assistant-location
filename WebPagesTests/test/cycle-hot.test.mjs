@@ -95,6 +95,10 @@ describe('hot gallery (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('.insmenu .hotb');
     assert.equal(await o.page.$eval('.insmenu .hotb', (e) => e.getAttribute('aria-label')), 'Hot');
     assert.equal((await o.page.$eval('.insmenu .hotb', (e) => e.textContent.trim())), '');
+    // Same colours as the other chips: the flame shape is the only distinction.
+    const [hot, chip] = await o.page.$$eval('.insmenu span', (els) => [els[0], els[1]].map((e) => { const c = getComputedStyle(e); return { border: c.borderColor, color: c.color, stroke: e.querySelector('.ic') ? getComputedStyle(e.querySelector('.ic')).stroke : null }; }));
+    assert.equal(hot.border, chip.border);
+    assert.equal(hot.stroke, chip.color);
     await o.page.click('.insmenu .hotb');
     await o.page.waitForSelector('.hotg');
     assert.equal(await o.page.$eval('.hd h2', (e) => e.textContent), 'Hot');

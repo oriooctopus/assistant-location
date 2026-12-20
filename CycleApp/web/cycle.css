@@ -1711,8 +1711,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .insgh .evpk{font-weight:600;color:#8a8a8a}
 .evcg{margin:0 0 14px}.evcg h4{margin:0 0 6px;font-size:13px;font-weight:600;color:#e8e8e8}.evcg h4 small{margin-left:6px;font-weight:500;color:#ff4f9a}
 /* Hot gallery */
-.insmenu span.hotb{width:38px;height:38px;padding:0;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;border-color:var(--pk)}
-.insmenu span.hotb .ic{width:22px;height:22px;fill:none;stroke:var(--pk);stroke-width:2}
+.insmenu span.hotb{width:38px;height:38px;padding:0;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.insmenu span.hotb .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2}
 .hotg{display:flex;flex-direction:column;gap:16px;margin:0 -4px;padding:0 0 24px}
 .hotp{display:block;width:100%;border-radius:16px;background:#141414;cursor:pointer}
 .hotph{aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;gap:12px;color:#bdbdbd}
