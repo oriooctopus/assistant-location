@@ -6300,7 +6300,8 @@ var ACT = {
   }),
   // Detail answers: optimistic (the history row and the Lasted card appear on this frame); the notification is re-derived by reschedule.
   upstill: guard(function () { upAns('still'); }),
-  uppassed: guard(function () { upAns('passed'); }),
+  // A question check-in's Done is its only answer, so it also leaves the screen.
+  uppassed: guard(function () { var u = upById(ui.upId); upAns('passed'); if (u.q) back(); }),
   // Snooze sheet: the draft starts at the pending ask, or now once it is due.
   upsz: function () { var u = upById(ui.upId); ui.sheet = { type: 'upsz', val: Math.max(C.upsetNextCheck(u, tz()), now()) }; render(); },
   upszp: function (a) { var p = a.split(':'); ui.sheet.val = C.upsetSnoozeApply(ui.sheet.val, C.UP_SNOOZE_GRID[+p[0]][+p[1]], tz(), now()); render(); },

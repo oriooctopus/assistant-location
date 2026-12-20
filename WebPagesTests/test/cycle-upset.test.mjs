@@ -546,12 +546,11 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.textContent('.upan .save'), 'Done');
     assert.equal(await page.locator('.upszb').count(), 1, 'snooze stays');
     await page.click('[data-a="uppassed"]');
-    await page.waitForSelector('.upan', { state: 'detached' });
-    assert.equal(await page.locator('.upszb').count(), 0, 'one-shot: nothing pending after Done');
-    assert.deepEqual(await page.$$eval('.uptl .lb', (els) => els.map((e) => e.textContent)), ['Logged', 'Done']);
-    await page.click('.hd [data-a="back"]');
-    await page.waitForSelector('[data-a="upset"]');
+    await page.waitForSelector('[data-a="upset"]'); // Done goes back Home by itself
+    assert.equal(await page.locator('.updt').count(), 0, 'detail left');
     assert.equal(await page.locator('.upck').count(), 0, 'answered: no row');
+    await page.waitForTimeout(400);
+    assert.deepEqual((await stored(page)).pv.upsets.find((x) => x.id === id).checks.map((c) => c.ans), ['passed'], 'one-shot: answered');
     await context.close();
   });
 
@@ -577,7 +576,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     // Done: every nag is cancelled, none is wanted any more.
     await o.page.click('[data-a="updetail:up-n2"]');
     await o.page.click('[data-a="uppassed"]');
-    await o.page.waitForSelector('.upan', { state: 'detached' });
+    await o.page.waitForSelector('.updt', { state: 'detached' });
     await o.page.waitForFunction(() => [1, 2, 3, 4, 5, 6, 7, 8].every((k) => window.__calls.some((c) => c.cmd === 'notify.cancel' && JSON.stringify(c.args).includes('upsetchk-up-n2-n' + k))));
     await o.context.close();
   });
