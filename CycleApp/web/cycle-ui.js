@@ -2624,16 +2624,16 @@ function insRedoHtml() { return ui.insRedo ? '<div class="im err" data-a="insred
 // An answer's text -> html: markdown plus generative-UI blocks (cycle-blocks.js). Datasets load once a block on screen needs them.
 function insBody(text, mi, ver, state, streaming) {
   // While streaming, a [phrase][^n] shows as the plain phrase and a marker not yet closed is held back.
-  if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '').replace(/\s*<(example|why|remember)>(?![\s\S]*<\/\1>)[\s\S]*$/, '').replace(/<\/?(e(x(a(m(p(l(e)?)?)?)?)?)?|w(h(y)?)?|r(e(m(e(m(b(e(r)?)?)?)?)?)?)?)?$/, '');
+  if (streaming) text = text.replace(/\[([^\[\]]+)\]\[\^\d+\]/g, '$1').replace(/\[[^\]\n]*(\](\[\^?\d*)?)?$/, '').replace(/\s*<(example|why|remember|options)(?:\s[^>]*)?>(?![\s\S]*<\/\1>)[\s\S]*$/, '').replace(/<options\s[^>]*$/, '').replace(/<\/?(e(x(a(m(p(l(e)?)?)?)?)?)?|w(h(y)?)?|r(e(m(e(m(b(e(r)?)?)?)?)?)?)?|o(p(t(i(o(n(s)?)?)?)?)?)?)?$/, '');
   text = text.replace(/([.!?]["”’)]?)[ \t]+(\*\*[^*\n]{1,40}:\*\*)/g, '$1\n\n$2'); // a bold 'Label:' after a sentence starts its own paragraph
   var xp = insXpSplit(text);
   return insCite(insXpJoin(insBodyRaw(xp.text, mi, ver, state, streaming), xp.panels, mi), mi);
 }
-// <example>..</example>, <why>..</why> and <remember>..</remember> after a point: the point stays short, a chip ("Example", "Why") opens the block below it.
+// <example>..</example>, <why>..</why>, <remember>..</remember> and <options label="..">..</options> after a point: the point stays short, a chip ("Example", "Why", the options label) opens the block below it.
 // Each block becomes a token in the text (so markdown never sees the tag) and is put back as chip + panel after the markdown is rendered.
 function insXpSplit(text) {
   var panels = [];
-  text = text.replace(/\s*<(example|why|remember)>([\s\S]*?)<\/\1>/g, function (m, kind, body) { panels.push({ kind: kind, body: body.trim() }); return '\u27e6' + (panels.length - 1) + '\u27e7'; }); // no space: the chip's margin is the gap
+  text = text.replace(/\s*<(example|why|remember|options)(?:\s+label="([^"]*)")?>([\s\S]*?)<\/\1>/g, function (m, kind, label, body) { panels.push({ kind: kind, label: label, body: body.trim() }); return '\u27e6' + (panels.length - 1) + '\u27e7'; }); // no space: the chip's margin is the gap
   return { text: text, panels: panels };
 }
 // The Remember chip's panel: all his Me nudges, the one the model picked first and marked, the rest below in their own order.
@@ -2644,7 +2644,7 @@ function insRememberList(picked) {
 function insXpJoin(html, panels, mi) {
   for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
     var p = panels[k], tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
-    var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : 'Example';
+    var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : p.kind === 'options' ? esc(p.label || 'Options') : 'Example';
     var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
     var panel = on ? '<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : C.mdToHtml(p.body)) + '</div>' : '';
     var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
