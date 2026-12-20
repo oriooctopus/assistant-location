@@ -2390,6 +2390,29 @@ test('composer stays ENABLED while working or busy, with the clarification hint;
   await context.close();
 });
 
+test('reply box grows with its text up to 40% of the screen, shrinks back, and a restored draft opens tall', async () => {
+  const { context, page } = await openDetailPage();
+  const h = () => page.evaluate(() => document.getElementById('detail-reply').getBoundingClientRect().height);
+  assert.equal(await h(), 44, 'one line when empty');
+  await page.fill('#detail-reply', 'one\ntwo\nthree\nfour\nfive');
+  const five = await h();
+  assert.ok(five >= 5 * 20 + 20 && five <= 5 * 20 + 30, 'all five lines visible, got ' + five);
+  assert.equal(await page.evaluate(() => { const e = document.getElementById('detail-reply'); return e.scrollHeight <= e.clientHeight; }), true, 'nothing hidden');
+  await page.fill('#detail-reply', Array(40).fill('line').join('\n'));
+  const cap = await h();
+  assert.ok(cap > 300 && cap <= 844 * 0.4 + 1, 'capped at 40% of the screen, got ' + cap);
+  const send = await page.evaluate(() => document.getElementById('detail-send').getBoundingClientRect().bottom);
+  assert.ok(send <= 844, 'Send still on screen');
+  await page.fill('#detail-reply', '');
+  assert.equal(await h(), 44, 'back to one line');
+  await page.fill('#detail-reply', 'a\nb\nc\nd');
+  await page.click('#gl-back-btn');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.ok(await h() >= 4 * 20 + 20, 'restored draft shows all its lines');
+  await context.close();
+});
+
 test('Open in Claude links to bridgeUrl in a new window; hidden when bridgeUrl is null', async () => {
   let r = await openDetailPage();
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('href'), 'https://claude.ai/code/session_abc');

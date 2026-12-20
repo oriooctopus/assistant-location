@@ -672,7 +672,7 @@
   #detail-hint { font-size: 12px; color: var(--gl-text-dim); padding: 0 2px 6px 2px; }
   .gl-reply-row { display: flex; gap: 8px; align-items: flex-end; }
   #detail-reply {
-    flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; max-height: 120px;
+    flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; max-height: calc(var(--vvh, 100dvh) * 0.4);
     font-size: 16px; line-height: 20px; font-family: inherit; padding: 11px 12px; border-radius: 14px; resize: none;
     border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text);
   }
@@ -1853,7 +1853,7 @@
       saveClarifyDraft();
     } else if (targetDetail && detail === targetDetail) {
       var sep = replyEl.value && !/\s$/.test(replyEl.value) ? ' ' : '';
-      replyEl.value = replyEl.value + sep + text;
+      replyEl.value = replyEl.value + sep + text; sizeReply();
       replyEl.dispatchEvent(new Event('input'));
     } else {
       appendToPrompt(text);
@@ -2205,7 +2205,7 @@
       return;
     }
     if (live) {
-      replyEl.value = '';
+      replyEl.value = ''; sizeReply();
       replyEl.dispatchEvent(new Event('input')); // drops the saved draft: the record owns the text now
       d.attachments = []; // blobs stay in IndexedDB: the record points at them
       shots.forEach(function (a) { if (a.objectUrl) { try { URL.revokeObjectURL(a.objectUrl); } catch (e) { /* ignore */ } } });
@@ -2279,7 +2279,7 @@
       var rec = all[k];
       if (rec.sessionId !== d.sessionId || rec.status !== 'failed') return;
       d.local = d.local.filter(function (l) { return l.key !== rec.localId; });
-      replyEl.value = [rec.prefix, replyEl.value.trim()].filter(Boolean).join(' ');
+      replyEl.value = [rec.prefix, replyEl.value.trim()].filter(Boolean).join(' '); sizeReply();
       replyEl.dispatchEvent(new Event('input'));
       rec.shots.forEach(function (a) { d.attachments.push({ localId: a.localId, fileName: a.fileName, objectUrl: null }); });
       removeReplyLaunch(rec.localId);
@@ -3858,7 +3858,7 @@
             var typing = replyEl.value;
             if (typing) { try { localStorage.setItem(REPLY_DRAFT_PREFIX + forkedTo.sessionId, typing); localStorage.removeItem(REPLY_DRAFT_PREFIX + item.sessionId); } catch (e) { /* storage unavailable */ } }
             openDetail(Object.assign({}, d.info, { id: forkedTo.id, sessionId: forkedTo.sessionId, state: 'working' }));
-            if (typing) replyEl.value = typing;
+            if (typing) { replyEl.value = typing; sizeReply(); }
           }
         } else if (d) {
           d.pendingWorking = d.fetchSeq + 1;
@@ -5064,7 +5064,7 @@
       detail.local.push({ text: item.text, draft: itemDraft, status: 'pending', key: item.key, baseline: 0, model: item.model || '', pending: item.pending || [] });
       if (draft && draft === itemDraft) draft = '';
     });
-    replyEl.value = draft;
+    replyEl.value = draft; sizeReply();
     renderReplyThumbs();
     reconcileReplyLaunches(detail);
     renderDetailHeader();
@@ -5928,7 +5928,7 @@
         pending: shots.map(function (a) { return { localId: a.localId, id: null }; })
       };
       d.local.push(entry);
-      replyEl.value = '';
+      replyEl.value = ''; sizeReply();
       d.attachments = [];
       shots.forEach(function (a) { if (a.objectUrl) { try { URL.revokeObjectURL(a.objectUrl); } catch (e) { /* ignore */ } } });
       renderReplyThumbs();
@@ -5972,7 +5972,16 @@
       else if (voiceTarget === 'reply') stopAndSendReply();
     }
   });
+  /** The reply box is as tall as its text, up to the CSS max-height (40% of the visible height), then scrolls. */
+  function sizeReply() {
+    var stick = atBottom();
+    replyEl.style.height = 'auto';
+    replyEl.style.height = (replyEl.scrollHeight + 2) + 'px'; // +2: the border, box-sizing is border-box
+    if (stick) scrollToBottom();
+  }
+  window.addEventListener('resize', sizeReply);
   replyEl.addEventListener('input', function () {
+    sizeReply();
     if (!detail) return;
     try {
       if (replyEl.value) localStorage.setItem(replyDraftKey(), replyEl.value);
