@@ -70,7 +70,7 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
   const tabs = (page) => page.$$eval('.tabbar .tab', (els) => els.map((e) => e.getAttribute('data-a')));
   const posts = (o) => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights');
 
-  const CHIP = /<(example|why|remember)>[\s\S]*?<\/\1>/g;
+  const CHIP = /<(example|why|remember|options)(?:\s+label="[^"]*")?>[\s\S]*?<\/\1>/g;
   const conv = (messages) => ({ convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: { c1: { id: 'c1', title: 'T', created_at: '2026-11-24T10:00:00Z', updated_at: '2026-11-24T10:00:00Z', model: 'opus', messages } }, x: {} });
   const openChat = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="go:inslist"]'); await o.page.click('[data-a="insopen:c1"]'); await o.page.waitForSelector('.im.a'); };
   const DIR = path.join(process.env.HOME, '.local/share/cycle-server/insights');
