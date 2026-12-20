@@ -527,7 +527,8 @@
   }
   .gl-msg-tools { margin-bottom: 4px; }
   /* Session switcher: queue toggle, session cells, Skip, docked above the reply row. */
-  #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -8px 4px -8px; }
+  #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -16px 4px 0; }
+  body.queue-on #detail-switch { margin-right: 0; }
   #detail-switch .gl-sw-toggle {
     flex: 0 0 auto; min-width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; padding: 0 10px; gap: 5px;
     border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text-dim);
@@ -536,23 +537,25 @@
   #detail-switch .gl-sw-toggle svg { width: 18px; height: 18px; }
   #detail-switch .gl-sw-toggle[aria-pressed="true"] { background: rgba(10, 132, 255, 0.18); border-color: var(--gl-accent); color: var(--gl-accent); }
   body:not(.queue-on) #sw-count, body:not(.queue-on) #sw-skip { display: none; }
-  #sw-skip { flex: 0 0 auto; min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 10px; }
+  #sw-skip { flex: 0 0 auto; min-height: 44px; border: 0; background: none; color: var(--gl-text-dim); font-size: 15px; font-weight: 400; padding: 0 0 0 10px; }
   .caught-up #sw-skip { display: none; }
-  #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-right: 16px; }
+  body.queue-on #sw-cells { padding-right: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   #sw-cells::-webkit-scrollbar { display: none; }
   .gl-sw-cell {
     flex: 0 0 56px; width: 56px; box-sizing: border-box; padding: 5px 0 2px 0; border: 0; background: none; color: var(--gl-text-dim);
     display: flex; flex-direction: column; align-items: center; gap: 3px;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   }
-  .gl-sw-cell.dim { opacity: 0.4; }
+  .gl-sw-cell.dim .gl-av, .gl-sw-cell.dim .gl-sw-label { opacity: 0.4; }
+  .gl-sw-cell.held { background: rgba(127, 127, 127, 0.18); border-radius: 12px; }
   .gl-sw-avwrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
   .gl-av { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; box-sizing: border-box; }
   .gl-av > svg { width: 55%; height: 55%; }
-  .gl-av.spin::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2.5px solid rgba(127, 127, 127, 0.3); border-top-color: var(--gl-accent); animation: glmicspin 0.8s linear infinite; }
+  .gl-av.spin::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; animation: glmicspin 0.8s linear infinite; }
   .gl-av.sq { border-radius: 22%; }
-  .gl-sw-cell.cur .gl-av { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
-  .gl-sw-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--gl-bg); background: var(--gl-text-dim); }
+  .gl-sw-cell.cur .gl-sw-avwrap::before { content: ''; position: absolute; inset: 0; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--gl-accent); box-shadow: inset 0 0 0 2px var(--gl-bg); z-index: 1; pointer-events: none; }
+  .gl-sw-dot { z-index: 2; position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--gl-bg); background: var(--gl-text-dim); }
   .gl-sw-dot.blocked { background: #E8915A; }
   .gl-sw-dot.done { background: #6FBF8E; }
   .gl-sw-dot.working, .gl-sw-dot.busy { background: var(--gl-accent); }
@@ -563,12 +566,12 @@
   .gl-detail-title-row .gl-detail-name { align-self: center; }
   .gl-detail-title-row #detail-pin, .gl-detail-title-row #detail-notify { margin-top: 4px; align-self: center; }
   .gl-sw-loading { display: flex; justify-content: center; padding: 24px 0; }
-  #sw-sent { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 4px 0 14px; min-height: 44px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); }
+  #sw-sent { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px 0; padding: 0 4px 0 14px; min-height: 44px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); }
   #sw-sent.gl-hidden { display: none; }
   #sw-sent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sw-sent-back { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
   .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent):not(#icon-bar-detail) { display: none; }
-  .caught-up #detail-avatar, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
+  .caught-up .gl-detail-title-row, .caught-up #detail-avatar, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
   .gl-caught { padding: 8px 0; }
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
   .gl-caught-check svg { width: 26px; height: 26px; }
@@ -579,28 +582,32 @@
   #sw-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
   #sw-menu button[hidden] { display: none; }
   #sw-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
-  #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; }
-  #sw-rename-row { display: flex; gap: 8px; }
+  #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; gap: 20px; }
+  #icon-sheet .tray-sheet { height: min(560px, 92vh); }
+  #icon-pick .tray-sheet { gap: 20px; }
+  #icon-pick #icp-grid { margin-top: -4px; }
+  #sw-rename-row { display: flex; gap: 8px; align-items: center; }
   #sw-rename-input {
     flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 10px 12px; border-radius: 12px;
     border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text);
   }
   #sw-rename-save { flex: 0 0 auto; min-height: 44px; }
-  .gl-ib { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 4px 0 12px; min-height: 48px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid var(--gl-accent); }
+  .gl-ib { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px 0; padding: 0 4px 0 12px; min-height: 48px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid var(--gl-accent); }
   .gl-ib.gl-hidden { display: none; }
-  #icon-bar-launcher { margin: 0 0 12px 0; }
+  #icon-bar-launcher { margin: 10px 0 12px 0; }
   .gl-ib-thumbs { display: flex; gap: 4px; flex: 0 0 auto; }
   .gl-ib-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-ib button { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
   .gl-ib button.x { color: var(--gl-text-dim); padding: 0 10px; font-size: 20px; }
-  .ics-head { display: flex; align-items: center; gap: 12px; padding: 0 4px 10px 4px; }
+  .ics-head { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 44px; }
   .ics-name { flex: 1 1 auto; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ics-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--gl-text-dim); font-size: 22px; }
-  .ics-tabs { display: flex; gap: 6px; padding-bottom: 12px; }
+  .ics-x { min-width: 44px; min-height: 44px; margin-right: -12px; border: 0; background: none; color: var(--gl-text-dim); font-size: 22px; }
+  .ics-tabs { display: flex; gap: 6px; flex: 0 0 auto; }
   .ics-tabs button { flex: 1 1 0; min-height: 36px; border: 0; border-radius: 18px; background: var(--gl-surface); color: var(--gl-text-dim); font-size: 14px; font-weight: 600; }
   .ics-tabs button.on { background: rgba(127, 127, 127, 0.18); color: var(--gl-accent); box-shadow: inset 0 0 0 1.5px var(--gl-accent); }
+  .ics-pane { display: flex; flex-direction: column; gap: 20px; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-items: stretch; justify-content: flex-start; }
   .ics-pane[hidden] { display: none; }
-  .ics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; justify-items: center; padding-bottom: 8px; min-height: 64px; }
+  .ics-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; justify-items: center; min-height: 64px; }
   .ics-none { grid-column: 1 / -1; align-self: center; color: var(--gl-text-dim); font-size: 15px; }
   .ics-tile { position: relative; padding: 0; border: 0; background: none; border-radius: 50%; display: flex; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .ics-tile.on .gl-av { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
@@ -609,18 +616,24 @@
   textarea.ics-input { min-height: 88px; resize: none; }
   .ics-field { display: flex; gap: 8px; align-items: flex-start; }
   .ics-field .ics-input { flex: 1 1 auto; min-width: 0; }
-  .ics-emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; padding: 8px 0; }
+  .ics-emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
   .ics-emojis button { min-height: 40px; border: 0; background: none; font-size: 24px; border-radius: 10px; }
-  .ics-sw { display: flex; gap: 10px; justify-content: space-between; padding: 8px 4px 14px 4px; }
-  .ics-sw button { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; }
-  .ics-sw button.on { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-text); }
-  .ics-btns { display: flex; gap: 8px; padding-top: 8px; }
-  .ics-btns button { flex: 1 1 0; min-height: 46px; }
+  .ics-emojis button.on { background: rgba(10, 132, 255, 0.22); }
+  .ics-sw { display: flex; justify-content: space-between; }
+  .ics-sw button { width: 44px; height: 44px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; }
+  .ics-sw button::before { content: ''; width: 30px; height: 30px; border-radius: 50%; background: var(--c); }
+  .ics-sw button.on::before { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
+  .ics-btns { display: flex; gap: 8px; flex: 0 0 auto; }
+  .ics-btns button { flex: 1 1 0; min-height: 46px; white-space: nowrap; padding: 0 6px; font-size: 15px; }
+  #icon-pick .ics-btns button:last-child { flex: 1.5 1 0; }
+  .ics-btns button.sec { background: var(--gl-surface); color: var(--gl-text); border: 1px solid rgba(127, 127, 127, 0.3); }
   .ics-btns button:disabled { opacity: 0.4; }
-  .icp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 4px 14px 4px; justify-items: center; }
-  .icp-cell { position: relative; padding: 0; border: 0; background: none; display: flex; border-radius: 22%; }
-  .icp-cell.on .gl-av { box-shadow: 0 0 0 3px var(--gl-bg), 0 0 0 5px var(--gl-accent); }
-  .icp-check { position: absolute; right: -4px; top: -4px; width: 24px; height: 24px; border-radius: 50%; background: var(--gl-accent); color: #fff; display: none; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .icp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .icp-cell .gl-av { width: 100% !important; height: auto !important; aspect-ratio: 1 / 1; }
+  .icp-cell { position: relative; padding: 0; border: 0; background: none; display: block; width: 100%; border-radius: 22%; }
+  .icp-cell.on .gl-av { box-shadow: inset 0 0 0 3px var(--gl-accent); }
+  .icp-check { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; background: var(--gl-accent); color: #fff; display: none; align-items: center; justify-content: center; }
+  .icp-check svg { width: 14px; height: 14px; }
   .icp-cell.on .icp-check { display: flex; }
   #detail-composer { flex: 0 0 auto; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)) 16px; border-top: 1px solid rgba(127, 127, 127, 0.18); background: var(--gl-bg); }
   .kb #detail-composer { padding-bottom: 8px; }
@@ -883,7 +896,7 @@
   </div>
   <div id="detail-scroll"></div>
   <div id="detail-composer">
-    <div id="sw-sent" class="gl-hidden"><span id="sw-sent-text"></span><button id="sw-sent-back" type="button">Back</button></div>
+    <div id="sw-sent" class="gl-hidden"><span id="sw-sent-text"></span><button id="sw-sent-back" type="button">View</button></div>
     <div id="icon-bar-detail" class="gl-ib gl-hidden"></div>
     <div id="detail-hint" class="gl-hidden"></div>
     <div id="detail-record-status" class="gl-hidden"></div>
@@ -915,7 +928,7 @@
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
-    <div class="gl-sw-sheet-title">Rename label</div>
+    <div class="ics-head"><span class="ics-name">Rename label</span><button id="sw-rename-close" class="ics-x" type="button" aria-label="Close">&times;</button></div>
     <div id="sw-rename-row">
       <input id="sw-rename-input" type="text" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
       <button id="sw-rename-save" class="gl-btn" type="button">Save</button>
@@ -923,7 +936,7 @@
   </div>
 </div>
 <div class="tray-backdrop" id="icon-sheet" hidden>
-  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Project icon" style="padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px">
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Project icon">
     <div class="tray-handle"></div>
     <div class="ics-head"><span id="ics-preview"></span><span id="ics-name" class="ics-name"></span><button id="ics-close" class="ics-x" type="button" aria-label="Close">&times;</button></div>
     <div class="ics-tabs" id="ics-tabs"><button type="button" data-tab="saved">Saved</button><button type="button" data-tab="emoji">Emoji</button><button type="button" data-tab="letter">Letter</button><button type="button" data-tab="ai">AI</button></div>
@@ -932,25 +945,26 @@
       <input id="ics-emoji-input" class="ics-input" type="text" autocomplete="off" aria-label="Emoji">
       <div id="ics-emojis" class="ics-emojis"></div>
       <div id="ics-emoji-sw" class="ics-sw"></div>
-      <div class="ics-btns"><button id="ics-emoji-use" class="gl-btn" type="button">Use</button><button id="ics-emoji-save" class="gl-btn" type="button">Use + Save</button></div>
+      <div class="ics-btns"><button id="ics-emoji-use" class="gl-btn sec" type="button">Use</button><button id="ics-emoji-save" class="gl-btn" type="button">Use + Save</button></div>
     </div>
     <div class="ics-pane" data-pane="letter" hidden>
       <input id="ics-letter-input" class="ics-input" type="text" maxlength="2" autocomplete="off" autocapitalize="characters" aria-label="Letter">
       <div id="ics-letter-sw" class="ics-sw"></div>
-      <div class="ics-btns"><button id="ics-letter-use" class="gl-btn" type="button">Use</button><button id="ics-letter-save" class="gl-btn" type="button">Use + Save</button></div>
+      <div class="ics-btns"><button id="ics-letter-use" class="gl-btn sec" type="button">Use</button><button id="ics-letter-save" class="gl-btn" type="button">Use + Save</button></div>
     </div>
     <div class="ics-pane" data-pane="ai" hidden>
-      <div class="ics-field" id="ics-ai-field"><textarea id="ics-ai-input" class="ics-input" maxlength="300" aria-label="Prompt"></textarea></div>
+      <div class="ics-field" id="ics-ai-field"><textarea id="ics-ai-input" class="ics-input" maxlength="300" aria-label="Prompt" placeholder="Describe the icon"></textarea></div>
       <div class="ics-btns"><button id="ics-ai-go" class="gl-btn" type="button">Generate</button></div>
     </div>
   </div>
 </div>
 <div class="tray-backdrop" id="icon-pick" hidden>
-  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Pick an icon" style="padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px">
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Pick an icon">
     <div class="tray-handle"></div>
     <div class="ics-head"><span id="icp-preview"></span><span id="icp-name" class="ics-name"></span><button id="icp-close" class="ics-x" type="button" aria-label="Dismiss">&times;</button></div>
     <div id="icp-grid" class="icp-grid"></div>
-    <div class="ics-btns"><button id="icp-regen" class="gl-btn" type="button">Regenerate</button><button id="icp-use" class="gl-btn" type="button">Use</button><button id="icp-save" class="gl-btn" type="button">Use + Save</button></div>
+    <div class="ics-field" id="icp-change-field"><input id="icp-change" class="ics-input" type="text" maxlength="300" autocomplete="off" placeholder="What to change" aria-label="What to change"></div>
+    <div class="ics-btns"><button id="icp-regen" class="gl-btn sec" type="button">Regenerate</button><button id="icp-use" class="gl-btn sec" type="button">Use</button><button id="icp-save" class="gl-btn" type="button">Use + Save</button></div>
   </div>
 </div>
 
@@ -4997,7 +5011,7 @@
   var SWITCH_HOLD_MS = 500;
   var CAUGHT_POLL_MS = 15000;
   var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
-  var LABEL_STOPWORDS = ' a an the of for to in on and did we do is it my with session design fix add update ';
+  var LABEL_STOPWORDS = ' a an the of for to in on and did we do is it my with session design fix add update actually just really can you this that are was how why what i me be not up out new ';
   var swCellsEl = document.getElementById('sw-cells');
   var swToggleEl = document.getElementById('sw-toggle');
   var swCountEl = document.getElementById('sw-count');
@@ -5013,6 +5027,7 @@
   var ICON_OPS_KEY = 'gl-session-icon-ops-v1';
   var LABEL_DRAFT_PREFIX = 'gl-session-label-draft-v1:';
   var ICON_PROMPT_DRAFT_PREFIX = 'gl-session-iconprompt-draft-v1:';
+  var ICON_CHANGE_DRAFT_PREFIX = 'gl-session-iconchange-draft-v1:';
   var ICON_POLL_MS = 4000;
   var iconData = JSON.parse(localStorage.getItem(ICONS_KEY) || 'null') || { projects: {}, saved: [], jobs: [] };
   var queueMode = localStorage.getItem(QUEUE_MODE_KEY) === '1';
@@ -5130,7 +5145,7 @@
     swToggleEl.setAttribute('aria-pressed', String(queueMode));
     var model = switcherModel();
     var curIdx = model.ready.map(function (c) { return c.id; }).indexOf(detail ? detail.sessionId : null);
-    swCountEl.textContent = (curIdx + 1) + '/' + model.ready.length;
+    swCountEl.textContent = model.ready.length ? (curIdx + 1) + '/' + model.ready.length : '';
     var labels = readMap(LABELS_KEY);
     var sig = JSON.stringify(model.cells.map(function (c) {
       var project = projectOf(c.s);
@@ -5147,7 +5162,7 @@
   function switcherCellEl(c) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.ready ? '' : ' dim');
+    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.ready ? '' : ' dim') + (c.id === swHeldId ? ' held' : '');
     b.dataset.sessionId = c.id;
     var label = sessionLabel(c.s);
     b.setAttribute('aria-label', c.s.name || label);
@@ -5258,7 +5273,6 @@
     clearError('transcript');
     clearError('reply');
     detailEl.classList.add('caught-up');
-    detailNameEl.textContent = 'Sessions';
     renderCaughtBody();
     renderSwitcher();
     pollCaught();
@@ -5288,16 +5302,23 @@
   swSkipEl.addEventListener('click', function () { if (detail) advanceQueue('skip'); });
 
   // --- hold menu + label rename
-  function closeSwitchMenu() { swMenuBackdropEl.hidden = true; }
+  var swHeldId = null;
+  function closeSwitchMenu() {
+    swMenuBackdropEl.hidden = true;
+    swHeldId = null;
+    Array.prototype.forEach.call(swCellsEl.querySelectorAll('.held'), function (c) { c.classList.remove('held'); });
+  }
   function openSwitchMenu(s, anchor, above) {
     hideSentBar();
+    swHeldId = above ? rowSessionId(s) : null;
+    if (above) anchor.classList.add('held');
     var r = anchor.getBoundingClientRect();
     document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
-    swMenuEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 8)) + 'px';
+    swMenuEl.style.left = Math.max(16, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 16)) + 'px';
     if (above) { swMenuEl.style.top = 'auto'; swMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
     else { swMenuEl.style.bottom = 'auto'; swMenuEl.style.top = (r.bottom + 6) + 'px'; }
     swMenuBackdropEl.onMenuPin = function () {
@@ -5345,6 +5366,7 @@
   document.getElementById('sw-rename-save').addEventListener('click', saveRename);
   swRenameInputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRename(); });
   swRenameEl.addEventListener('click', function (e) { if (e.target === swRenameEl) closeRename(); });
+  document.getElementById('sw-rename-close').addEventListener('click', closeRename);
 
   // --- field dictation: the rename and icon-prompt mics ride the one voice pipeline (startVoiceCapture 'field')
   // A transcript always lands in the field's persisted draft key first, the open input is only a view of it.
@@ -5519,30 +5541,42 @@
       b.appendChild(av);
       var ck = document.createElement('span');
       ck.className = 'icp-check';
-      ck.textContent = '\u2713';
+      ck.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
       b.appendChild(ck);
       b.addEventListener('click', function () { pickIdx = i; paintPick(); });
       grid.appendChild(b);
     });
   }
-  function openPick(job) { pickJob = job; pickIdx = 0; paintPick(); icpEl.hidden = false; }
+  var icpChangeEl = document.getElementById('icp-change');
+  function changeKey() { return ICON_CHANGE_DRAFT_PREFIX + pickJob.project; }
+  function closePickSheet() { delete openFieldInputs[changeKey()]; icpEl.hidden = true; stopFieldDictation(); }
+  function openPick(job) {
+    pickJob = job; pickIdx = 0; paintPick();
+    icpChangeEl.value = localStorage.getItem(changeKey()) || '';
+    openFieldInputs[changeKey()] = icpChangeEl;
+    icpEl.hidden = false;
+  }
   function usePick(save) {
     var cand = pickJob.candidates[pickIdx];
     setProjectIcon(pickJob.project, cand);
     if (save) saveIconToLibrary(cand);
     dismissJob(pickJob);
-    icpEl.hidden = true;
+    closePickSheet();
   }
   document.getElementById('icp-use').addEventListener('click', function () { usePick(false); });
   document.getElementById('icp-save').addEventListener('click', function () { usePick(true); });
   document.getElementById('icp-regen').addEventListener('click', function () {
     var j = pickJob;
-    icpEl.hidden = true;
+    var change = icpChangeEl.value.trim();
+    localStorage.removeItem(changeKey());
+    closePickSheet();
     dismissJob(j);
-    startGenerate(j.project, j.prompt);
+    startGenerate(j.project, change ? (j.prompt + '. Change: ' + change).slice(0, 300) : j.prompt);
   });
-  document.getElementById('icp-close').addEventListener('click', function () { icpEl.hidden = true; dismissJob(pickJob); });
-  icpEl.addEventListener('click', function (e) { if (e.target === icpEl) icpEl.hidden = true; });
+  document.getElementById('icp-close').addEventListener('click', function () { var j = pickJob; closePickSheet(); dismissJob(j); });
+  icpEl.addEventListener('click', function (e) { if (e.target === icpEl) closePickSheet(); });
+  icpChangeEl.addEventListener('input', function () { localStorage.setItem(changeKey(), icpChangeEl.value); });
+  document.getElementById('icp-change-field').appendChild(fieldMicEl(changeKey));
 
   // Project icon sheet: Saved | Emoji | Letter | AI
   var icsEl = document.getElementById('icon-sheet');
@@ -5566,6 +5600,7 @@
     document.getElementById('ics-preview').replaceChildren(av);
     Array.prototype.forEach.call(document.querySelectorAll('#ics-tabs button'), function (b) { b.classList.toggle('on', b.dataset.tab === icsTab); });
     Array.prototype.forEach.call(icsEl.querySelectorAll('.ics-pane'), function (p) { p.hidden = p.dataset.pane !== icsTab; });
+    Array.prototype.forEach.call(document.querySelectorAll('#ics-emojis button'), function (b) { b.classList.toggle('on', b.textContent === icsEmojiEl.value); });
     ['emoji', 'letter'].forEach(function (k) {
       var ok = !!icsDraftIcon() && icsTab === k;
       document.getElementById('ics-' + k + '-use').disabled = !ok;
@@ -5623,7 +5658,7 @@
     icsColors = { emoji: cur ? cur.color : AVATAR_COLORS[0], letter: cur ? cur.color : AVATAR_COLORS[0] };
     icsEmojiEl.value = '';
     icsLetterEl.value = project.charAt(0).toUpperCase();
-    icsAiEl.value = localStorage.getItem(promptKey()) || project;
+    icsAiEl.value = localStorage.getItem(promptKey()) || '';
     openFieldInputs[promptKey()] = icsAiEl;
     paintIconSheet();
     icsEl.hidden = false;
@@ -5644,7 +5679,7 @@
       var b = document.createElement('button');
       b.type = 'button';
       b.dataset.color = c;
-      b.style.background = c;
+      b.style.setProperty('--c', c);
       b.setAttribute('aria-label', 'Colour ' + c);
       b.addEventListener('click', function () { icsColors[k] = c; paintIconSheet(); });
       document.getElementById('ics-' + k + '-sw').appendChild(b);

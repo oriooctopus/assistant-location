@@ -97,7 +97,7 @@ test('row order: blocked then done, oldest first, working dimmed last; labels an
   await openRow(page, 'launcher - session toggle design');
   assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'd-new', 'w-1']);
   assert.equal(await curId(page), 'b-new');
-  assert.deepEqual(await page.$$eval('.gl-sw-label', (els) => els.map((e) => e.textContent)), ['chips', 'toggle', 'scenario', 'icon', 'actually']);
+  assert.deepEqual(await page.$$eval('.gl-sw-label', (els) => els.map((e) => e.textContent)), ['chips', 'toggle', 'scenario', 'icon', 'delete']);
   assert.equal(await cell(page, 'w-1').evaluate((e) => e.classList.contains('dim')), true);
   assert.equal(await cell(page, 'b-old').evaluate((e) => e.classList.contains('dim')), false);
   // avatar: project letter; same project -> same color; no project -> gray with the name's first letter
@@ -347,7 +347,9 @@ test('Generate closes the sheet, spins the project avatars, and the Icons ready 
   const { context, page, h } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
   await openIconSheetFromHeader(page, 'ai');
-  assert.equal(await page.inputValue('#ics-ai-input'), 'launcher');
+  assert.equal(await page.inputValue('#ics-ai-input'), '');
+  assert.equal(await page.locator('#ics-ai-go').isDisabled(), true, 'Generate waits for a prompt');
+  assert.equal(await page.locator('#ics-ai-input').getAttribute('placeholder'), 'Describe the icon');
   await page.fill('#ics-ai-input', 'a red rocket');
   await page.click('#ics-ai-go');
   assert.equal(await page.locator('#icon-sheet').isHidden(), true);
@@ -497,5 +499,90 @@ test('mic: a queued (offline) clip whose transcript turns up after the sheet clo
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction((k) => localStorage.getItem(k) === 'late words', DRAFT, { timeout: 7000 });
   assert.equal(await page.inputValue('#session-prompt'), '', 'the launcher prompt is untouched');
+  await context.close();
+});
+
+// ---- UI review fixes -----------------------------------------------------
+test('hold menu: Pin becomes Unpin once pinned, and the held cell stays highlighted while it is open', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  const hold = async () => {
+    const box = await cell(page, 'd-new').boundingBox();
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down();
+    await page.waitForSelector('#sw-menu-backdrop:not([hidden])');
+    await page.mouse.up();
+  };
+  await hold();
+  assert.equal(await page.locator('#sw-menu-pin').textContent(), 'Pin');
+  assert.equal(await cell(page, 'd-new').evaluate((e) => e.classList.contains('held')), true);
+  const cb = await cell(page, 'd-new').boundingBox();
+  const mb = await page.locator('#sw-menu').boundingBox();
+  assert.ok(mb.x >= 16 && Math.abs(mb.x - Math.max(16, Math.min(cb.x, 390 - mb.width - 16))) < 1.5, 'menu left edge aligned to the cell, clamped to the gutter');
+  await page.click('#sw-menu-pin');
+  assert.equal(await cell(page, 'd-new').evaluate((e) => e.classList.contains('held')), false);
+  await hold();
+  assert.equal(await page.locator('#sw-menu-pin').textContent(), 'Unpin');
+  await context.close();
+});
+
+test('the queue toggle shows only its icon when nothing is ready (no 0/0)', async () => {
+  const { context, page } = await setup([WORKING]);
+  await openRow(page, 'picnic - did we actually delete the photos');
+  await page.click('#sw-toggle');
+  assert.equal(await page.locator('#sw-count').textContent(), '');
+  await context.close();
+});
+
+test('Pick: Regenerate carries the change text onto the original prompt with a new key; empty change resends the prompt; View label on the Sent bar', async () => {
+  const job = { id: 'job-r', project: 'launcher', prompt: 'a red rocket', status: 'ready', candidates: cands(), createdAt: NOW };
+  const { context, page, h } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  await openRow(page, 'launcher - session toggle design');
+  await page.click('#icon-bar-detail button');
+  assert.equal(await page.locator('#icp-change').getAttribute('placeholder'), 'What to change');
+  await page.fill('#icp-change', ' bluer ');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gl-session-iconchange-draft-v1:launcher')), ' bluer ');
+  await page.click('#icp-regen');
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  const gen = h.iconCalls.filter((c) => c.path === '/generate');
+  assert.equal(gen.length, 1);
+  assert.equal(gen[0].body.prompt, 'a red rocket. Change: bluer');
+  assert.ok(gen[0].body.key);
+  assert.equal(await page.evaluate(() => localStorage.getItem('gl-session-iconchange-draft-v1:launcher')), null);
+  // second round: nothing typed, the original prompt goes again under a different key
+  h.icons.jobs[0] = { ...h.icons.jobs[0], prompt: 'a red rocket', status: 'ready', candidates: cands() };
+  await page.waitForSelector('#icon-bar-detail:not(.gl-hidden) button', { timeout: 8000 });
+  await page.click('#icon-bar-detail button');
+  await page.click('#icp-regen');
+  await page.waitForFunction(() => !localStorage.getItem('gl-session-icon-ops-v1'));
+  const gen2 = h.iconCalls.filter((c) => c.path === '/generate');
+  assert.equal(gen2.length, 2);
+  assert.equal(gen2[1].body.prompt, 'a red rocket');
+  assert.notEqual(gen2[1].body.key, gen2[0].body.key);
+  await context.close();
+});
+
+test('the Sent bar button says View, and the icon sheet and its emoji input are not auto-focused', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  await page.click('#sw-toggle');
+  await page.fill('#detail-reply', 'go');
+  await page.click('#detail-send');
+  assert.equal(await page.locator('#sw-sent-back').textContent(), 'View');
+  await openIconSheetFromHeader(page, 'emoji');
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), '');
+  await context.close();
+});
+
+test('icon sheet: tab row stays put across the four tabs', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page);
+  const ys = [];
+  for (const t of ['saved', 'emoji', 'letter', 'ai']) {
+    await page.click(`#ics-tabs [data-tab="${t}"]`);
+    ys.push(JSON.stringify(await page.locator('#ics-tabs').boundingBox()), JSON.stringify(await page.locator('#icon-sheet .tray-sheet').boundingBox()));
+  }
+  assert.equal(new Set(ys).size, 2, 'tabs and sheet keep one box');
   await context.close();
 });
