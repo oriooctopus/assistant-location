@@ -3294,7 +3294,15 @@ function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(f
 function chipLists(all) {
   var rem = chipRem(), out = rem.length ? [{ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' }] : [];
   all.forEach(function (c) {
-    out.push({ id: encodeURIComponent(c.label.toLowerCase()), name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: C.mdToHtml(c.body) });
+    var id = encodeURIComponent(c.label.toLowerCase()), subs = {};
+    (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
+    // A bullet whose text equals a sub-chip's label opens that sub inline, under the bullet (instant, no network).
+    var html = C.mdToHtml(c.body).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
+      var x = subs[t.trim().toLowerCase()]; if (!x) return m;
+      var key = id + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === key;
+      return '<li><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';
+    });
+    out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: html });
   });
   return out;
 }
@@ -5613,6 +5621,7 @@ var ACT = {
   insqdel: function (i) { var q = insQ(ui.insId); if (ui.insQEdit === i) ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: q.items.filter(function (x) { return x.id !== i; }) }); render(); },
   insqcombine: function () { var q = insQ(ui.insId); ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: [{ id: q.items[0].id, text: q.items.map(function (x) { return x.text; }).join('\n\n') }] }); render(); },
   inspick: function () { if ((ui.insImgs || []).length + (ui.insImgBusy || 0) >= INS_MAX_IMG) return; insFile().click(); },
+  chipsub: function (k) { ui.chipSub = ui.chipSub === k ? null : k; render(); },
   chipopen: function (k) { ui.chipOpen = ui.chipOpen === k ? null : k; render(); },
   hotretry: function (n) {
     if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }

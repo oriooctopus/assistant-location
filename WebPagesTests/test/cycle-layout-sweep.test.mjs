@@ -165,6 +165,7 @@ const chatSeed = () => {
   const long = 'Something I want to talk about with the therapist is I think she is still not working on stuff that I have made clear is very important and critical for our relationship like integrating her task app with the relationship app. I know I am not supposed to parent her but it does bother me a lot';
   s['ins.' + INSIGHTS_UID] = { convs: [{ id: 'c1', title: 'Therapist', updated_at: iso(5), pinned: false, model: null, gem: null }], x: { chips: [
     { label: 'Make her feel better', body: 'Break the cycle. Warm, not fake.\n- Give her a kiss\n- Say "I love you"' },
+    { label: 'Calm down', body: 'Calm yourself first, then you can warm up.\n- Get closure\n- Listen to music\n- Make her feel better', subs: [{ label: 'Get closure', body: 'You can trust yourself without closure.\n- Set a check-in\n- ' + long }] },
     { label: 'Why not be cold', body: 'It hurts you both, and more if you change your mind.\n- ' + long + '\n- It makes you feel bad' }] },
     byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } } };
   return s;
@@ -183,7 +184,7 @@ const evalsSeed = () => {
 
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:why%20not%20be%20cold'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good'] }], ['chips-open-calm', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down'] }], ['chips-open-sub', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down', 'chipsub:calm%20down%7Cget%2520closure'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:why%20not%20be%20cold'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],

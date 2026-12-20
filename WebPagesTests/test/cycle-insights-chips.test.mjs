@@ -70,7 +70,7 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   const conv = () => ({ convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: {}, x: {} });
   const CHIPS = [
     { label: 'Make her feel better', body: 'Break the cycle.\n- one\n- two\n- three' },
-    { label: 'Calm down', body: 'Calm yourself first.\n- breathe\n- walk' },
+    { label: 'Calm down', body: 'Calm yourself first.\n- Get Closure\n- walk\n- Make her feel better', subs: [{ label: 'Get closure', body: 'Trust yourself.\n- Set a check-in\n- Write how you feel' }] },
     { label: 'Why not be cold', body: 'It hurts you both.\n- a' },
   ];
   const nd = (id, body, extra) => ({ id, body, pinned: false, sort_order: 0, created_at: '2026-11-01T00:00:00Z', deleted_at: null, archived_at: null, ...extra });
@@ -84,7 +84,7 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.textContent('[data-a="insto:chips"]'), 'Chips');
     await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr');
     const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent]));
-    assert.deepEqual(rows, [['Good things about her', '2'], ['Make her feel better', '3'], ['Calm down', '2'], ['Why not be cold', '1']], 'deleted and archived nudges excluded; one row per guide chip, guide order');
+    assert.deepEqual(rows, [['Good things about her', '2'], ['Make her feel better', '3'], ['Calm down', '3'], ['Why not be cold', '1']], 'deleted and archived nudges excluded; one row per guide chip, guide order');
     assert.equal(await o.page.$('.chipb'), null, 'bodies start collapsed');
     assert.equal(await o.page.$('.chipf'), null, 'no filter row');
     await o.context.close();
@@ -107,6 +107,22 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await openChips(e);
     assert.deepEqual(await e.page.$$eval('.chipr b', (l) => l.map((x) => x.textContent)), ['Good things about her']);
     await e.context.close();
+  });
+
+  test('a sub-chip is not a top-level row; its bullet in the parent opens it inline and a second tap closes it; other bullets stay plain', async () => {
+    const o = await open({ convs: conv(), box, nudges: NUDGES });
+    await openChips(o);
+    assert.equal(await o.page.$$eval('.chipr b', (l) => l.some((x) => x.textContent === 'Get closure')), false, 'sub is not a row');
+    await o.page.click('.chiph >> text=Calm down');
+    assert.equal(await o.page.$$eval('.chipb .xlink', (l) => l.length), 1, 'only the matching bullet is a link (Make her feel better stays plain)');
+    assert.equal(await o.page.$('.chipsub'), null);
+    const before = o.boxCalls.length;
+    await o.page.click('.chipb .xlink');
+    assert.deepEqual(await o.page.$$eval('.chipsub li', (l) => l.map((e) => e.textContent)), ['Set a check-in', 'Write how you feel']);
+    assert.match(await o.page.textContent('.chipsub'), /Trust yourself\./);
+    assert.equal(o.boxCalls.length, before, 'toggle is instant, no network');
+    await o.page.click('.chipb .xlink'); assert.equal(await o.page.$('.chipsub'), null);
+    await o.context.close();
   });
 
   test('no nudges and no guide chips shows None', async () => {
