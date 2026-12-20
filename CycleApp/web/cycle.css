@@ -592,8 +592,7 @@ label.pick{min-height:44px;display:inline-flex;align-items:center}
 .zc{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 16px;border-radius:22px;border:2px solid #fff;font-weight:700;font-size:14px;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
 svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair;overflow:visible}
 .zoomchart .sel{fill:var(--pk);opacity:.18}
-.zoomchart .chip{fill:var(--pk)}.zoomchart .chipt{fill:#0a0a0a;font:700 12px "Space Grotesk",sans-serif}
-.zoomchart .tip{fill:#fff}.zoomchart .tipt{fill:#0a0a0a;font:700 12px "Space Grotesk",sans-serif}
+.zoomchart .chip{fill:var(--pk)}.zoomchart .zoomchart .tip{fill:#fff}.zoomchart .tipt{fill:#0a0a0a;font:700 12px "Space Grotesk",sans-serif}
 .zoomchart .gl{stroke:#2a2a2a}.zoomchart .gd{stroke:#2a2a2a;stroke-dasharray:2 4}.zoomchart .wk{stroke:#2a2a2a;stroke-dasharray:1 5}
 .zoomchart .ax{fill:var(--mu);font:700 11px "Space Grotesk",sans-serif}
 .zoomchart .dot{fill:#0a0a0a;stroke:#bdbdbd;stroke-width:1.4}.zoomchart .dot.c{stroke:var(--pk);stroke-width:2}
@@ -1760,16 +1759,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evgen .mdl.evimp:first-child{background:#e0457b;color:#0a0a0a}
 .evp .evgen .evimp .spin{width:14px;height:14px;border-color:rgba(255,255,255,.3);border-top-color:#fff}
 .evp .evgen .evimp:first-child .spin{border-color:rgba(10,10,10,.25);border-top-color:#0a0a0a}
-.chipf{margin:4px 0 12px}
 .chipr{border-bottom:1px solid #262626}
-.chiph{padding:12px 0;cursor:pointer}
-.chipt{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-.chiph .chipk{display:inline-block;padding:1px 9px;border:1px solid #3a3a3a;border-radius:11px;font-size:12px;font-weight:600;line-height:18px;color:#bdbdbd}
-.chiph .chipk.on{border-color:var(--pk);color:var(--pk)}
+.chiph{padding:14px 0;cursor:pointer;min-height:44px;box-sizing:border-box}
 .chiph b{display:block;font-weight:600;font-size:15px;line-height:21px;color:#fff;overflow-wrap:anywhere}
 .chiph small{display:block;color:#8a8a8a;font-size:13px;margin-top:4px}
 .chipb{margin:0 0 12px;padding:12px 10px 0;border-left:2px solid var(--pk);background:#161616;border-radius:0 8px 8px 0;font-size:15px;color:#d6d6d6;overflow-wrap:anywhere}
 .chipb .txtbtn{display:flex;align-items:center;margin:0;padding:0;line-height:20px;font-size:14px}
 .chipb ul,.chipb ol{margin:0 0 6px;padding-left:20px}
-.chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}.chipb .remlist li.rpick{font-weight:700;color:var(--pk)}
+.chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}
 .chipb p{margin:0 0 6px}

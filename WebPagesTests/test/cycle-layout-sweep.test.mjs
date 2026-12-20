@@ -164,9 +164,9 @@ const chatSeed = () => {
   const s = JSON.parse(JSON.stringify(seed(true)).replaceAll(ME, INSIGHTS_UID));
   const long = 'Something I want to talk about with the therapist is I think she is still not working on stuff that I have made clear is very important and critical for our relationship like integrating her task app with the relationship app. I know I am not supposed to parent her but it does bother me a lot';
   s['ins.' + INSIGHTS_UID] = { convs: [{ id: 'c1', title: 'Therapist', updated_at: iso(5), pinned: false, model: null, gem: null }], x: { chips: [
-    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'why', label: null, body: 'Because pausing calms it, and the calmer reply is the one you keep.', point: 'Pause before you reply, even for a minute, and write the first draft down before sending anything at all' },
-    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.', point: 'Pause before you reply, even for a minute, and write the first draft down before sending anything at all' },
-    { conv: 'c1', title: 'Therapist', mi: 1, at: iso(60), kind: 'options', label: 'Ways to ask', body: '- Ask once, plainly\n- Ask in writing', point: 'Pick one way to ask' }] },
+    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'why', label: null, body: 'Because pausing calms it.' },
+    { conv: 'c1', title: 'Therapist', mi: 3, at: iso(5), kind: 'remember', label: null, body: 'You are safe here.\nYou can wait, and the calmer reply is the one you keep, so take the minute before sending anything at all.' },
+    { conv: 'c1', title: 'Therapist', mi: 1, at: iso(60), kind: 'options', label: 'Ways to ask', body: 'Say it plainly.\n- Ask once, plainly\n- Ask in writing' }] },
     byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } } };
   return s;
 };
@@ -184,7 +184,7 @@ const evalsSeed = () => {
 
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:c1:3:0'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:c1:1:0'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good%20things%20about%20her'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:ways%20to%20ask'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],

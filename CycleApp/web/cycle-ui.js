@@ -2739,9 +2739,9 @@ function insXpSplit(text) {
   return { text: text, panels: panels };
 }
 // The Remember chip's panel: one line per affirmation from the answer itself (the server writes his full Me nudges list, the picked one first, marked).
-function insRememberList(body) {
+function insRememberList(body, plain) {
   var lines = String(body).split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-  return '<ul class="remlist">' + lines.map(function (b, i) { return '<li' + (i ? '' : ' class="rpick"') + '>' + esc(b) + '</li>'; }).join('') + '</ul>';
+  return '<ul class="remlist">' + lines.map(function (b, i) { return '<li' + (i || plain ? '' : ' class="rpick"') + '>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
 // Every p / li gets one chip row directly under its own text: its Example/Why/Remember/options chips in reading order, then "Source(s)" when
 // a [^n] marker in it has a saved source. Open panels sit below the row in chip order. `key` namespaces the open-state keys (panels nest one level).
@@ -3286,34 +3286,30 @@ function logRow(c) {
     (c.reasoning ? '<p class="sm">' + esc(c.reasoning) + '</p>' : '') + (c.rejected ? '<p class="sm">' + esc(c.rejected) + '</p>' : '') +
     (c.ops || []).map(function (o) { return '<p class="op">' + opLine(o) + '</p>'; }).join('') + (undoable ? '<span class="txtbtn" data-a="logrev:' + c.id + '">Revert</span>' : '') + '</div>';
 }
-// Chips: every <why>/<example>/<remember>/<options> panel from his saved answers, newest first; a row opens its panel in place.
-var CHIP_F = [['all', 'All'], ['why', 'Why'], ['example', 'Example'], ['remember', 'Remember'], ['options', 'Options']];
-function chipName(c) { return c.kind === 'why' ? 'Why' : c.kind === 'remember' ? 'Remember' : c.kind === 'options' ? c.label : 'Example'; }
-// Chips of one sentence (same chat, answer and point) share a row, one tag each; each tag opens its own body. The id (chat:answer:order) survives a refetch that adds chips elsewhere.
-function chipGroups(all, f) {
-  var ord = {}, groups = [], by = {};
+// Chips: the lists from his saved answers, one row per distinct list (the Remember list, then each options label, case-insensitive), newest version wins.
+// The server returns chips newest first, so the first of each name is the newest.
+var REM_LIST = 'Good things about her';
+function chipListLen(c) { return c.body.split('\n').filter(function (l) { return c.kind === 'remember' ? l.trim() : /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length; }
+function chipLists(all) {
+  var seen = {}, rem = [], opt = [];
   all.forEach(function (c) {
-    var ak = c.conv + ':' + c.mi, id = ak + ':' + (ord[ak] = (ord[ak] === undefined ? 0 : ord[ak] + 1));
-    if (f !== 'all' && c.kind !== f) return;
-    var gk = ak + '|' + c.point;
-    if (!by[gk]) groups.push(by[gk] = { c: c, tags: [] });
-    by[gk].tags.push({ c: c, id: id });
+    if (c.kind !== 'remember' && c.kind !== 'options') return;
+    var name = c.kind === 'remember' ? REM_LIST : c.label, k = name.toLowerCase();
+    if (seen[k]) return;
+    seen[k] = 1;
+    (c.kind === 'remember' ? rem : opt).push({ id: encodeURIComponent(k), name: name, c: c });
   });
-  return groups;
+  return rem.concat(opt);
 }
-function chipRow(g) {
-  var open = g.tags.filter(function (t) { return ui.chipOpen === t.id; })[0];
-  return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph"' + (g.tags.length === 1 ? ' data-a="chipopen:' + g.tags[0].id + '" role="button" aria-expanded="' + !!open + '"' : '') + '><div class="chipt">' + g.tags.map(function (t) {
-    var on = ui.chipOpen === t.id;
-    return '<span class="chipk' + (on ? ' on' : '') + '" data-a="chipopen:' + t.id + '" role="button" aria-expanded="' + on + '">' + esc(chipName(t.c)) + '</span>';
-  }).join('') + '</div><b>' + esc(g.c.point) + '</b><small>' + esc(g.c.title) + ' &middot; ' + insDay(g.c.at) + '</small></div>' +
-    (open ? '<div class="chipb">' + (open.c.kind === 'remember' ? insRememberList(open.c.body) : C.mdToHtml(open.c.body)) + '<span class="txtbtn" data-a="insopen:' + open.c.conv + '">Open chat</span></div>' : '') + '</div>';
+function chipRow(l) {
+  var open = ui.chipOpen === l.id;
+  return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + esc(l.id) + '" role="button" aria-expanded="' + open + '"><b>' + esc(l.name) + '</b><small>' + chipListLen(l.c) + '</small></div>' +
+    (open ? '<div class="chipb">' + (l.c.kind === 'remember' ? insRememberList(l.c.body, true) : C.mdToHtml(l.c.body)) + '<span class="txtbtn" data-a="insopen:' + l.c.conv + '">Open chat</span></div>' : '') + '</div>';
 }
 SCREEN.chips = function () {
   var ready = insBoot(); if (ready) insX(['chips']);
-  var all = ready && St.ins.x('chips'), f = ui.chipF || 'all', rows = chipGroups(all || [], f);
+  var all = ready && St.ins.x('chips'), rows = chipLists(all || []);
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Chips</h2></div></header>' + insRedoHtml() +
-    '<div class="insmenu techf chipf">' + CHIP_F.map(function (x) { return '<span class="' + (f === x[0] ? 'on' : '') + '" data-a="chipf:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
     (!all ? '<div class="im a ld"><i class="spin"></i></div>' : rows.length ? '<div class="list">' + rows.map(chipRow).join('') + '</div>' : '<p class="empty">None</p>'));
 };
 SCREEN.learned = function () {
@@ -5620,7 +5616,6 @@ var ACT = {
   insqdel: function (i) { var q = insQ(ui.insId); if (ui.insQEdit === i) ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: q.items.filter(function (x) { return x.id !== i; }) }); render(); },
   insqcombine: function () { var q = insQ(ui.insId); ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: [{ id: q.items[0].id, text: q.items.map(function (x) { return x.text; }).join('\n\n') }] }); render(); },
   inspick: function () { if ((ui.insImgs || []).length + (ui.insImgBusy || 0) >= INS_MAX_IMG) return; insFile().click(); },
-  chipf: function (f) { ui.chipF = f; ui.chipOpen = null; render(); },
   chipopen: function (k) { ui.chipOpen = ui.chipOpen === k ? null : k; render(); },
   hotretry: function (n) {
     if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }

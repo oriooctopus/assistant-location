@@ -69,43 +69,46 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   }
   const conv = () => ({ convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: {}, x: {} });
   const CHIPS = [
-    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'Because **pausing** calms it.', point: 'Pause before replying' },
-    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.', point: 'Pause before replying' },
-    { conv: 'c2', title: 'Trip', mi: 1, at: '2026-11-20T09:00:00Z', kind: 'options', label: 'Ways to ask', body: '- one\n- two', point: 'Pick one' },
+    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'Because pausing calms it.' },
+    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T10:00:00Z', kind: 'remember', label: null, body: 'You are safe here.\nYou can wait.\nYou are kind.' },
+    { conv: 'c1', title: 'Money talk', mi: 3, at: '2026-11-24T09:00:00Z', kind: 'example', label: null, body: 'Say: hi' },
+    { conv: 'c2', title: 'Trip', mi: 1, at: '2026-11-22T09:00:00Z', kind: 'options', label: 'Ways to Ask', body: 'Newest why.\n- one\n- two\n- three' },
+    { conv: 'c3', title: 'Old', mi: 1, at: '2026-11-20T09:00:00Z', kind: 'options', label: 'ways to ask', body: 'Old why.\n- old' },
+    { conv: 'c3', title: 'Old', mi: 1, at: '2026-11-19T09:00:00Z', kind: 'remember', label: null, body: 'Older list.\nOnly this.' },
+    { conv: 'c4', title: 'Cool', mi: 1, at: '2026-11-18T09:00:00Z', kind: 'options', label: 'Calm down', body: '- breathe\n- walk' },
   ];
   const openChips = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr'); };
+  const box = async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined);
 
-  test('landing has a Chips pill; the screen lists every chip newest first with a label tag, point and chat/day', async () => {
-    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined) });
+  test('landing has a Chips pill; one collapsed row per distinct list (remember first, options by newest label), why/example absent, no filter row', async () => {
+    const o = await open({ convs: conv(), box });
     await o.page.click('[data-a="tab:insights"]');
     assert.equal(await o.page.textContent('[data-a="insto:chips"]'), 'Chips');
     await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr');
-    const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [[...e.querySelectorAll('.chipk')].map((k) => k.textContent), e.querySelector('b').textContent, e.querySelector('small').textContent]));
-    assert.deepEqual(rows, [[['Why', 'Remember'], 'Pause before replying', 'Money talk \u00b7 Tue 24 Nov'], [['Ways to ask'], 'Pick one', 'Trip \u00b7 Fri 20 Nov']], 'same-point chips share one row');
+    const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent]));
+    assert.deepEqual(rows, [['Good things about her', '3'], ['Ways to Ask', '3'], ['Calm down', '2']], 'two remember chips -> one row, two same-label options (case differs) -> one row with the newest body');
     assert.equal(await o.page.$('.chipb'), null, 'bodies start collapsed');
+    assert.equal(await o.page.$('.chipf'), null, 'no filter row');
     await o.context.close();
   });
 
-  test('filter pills narrow the list; tapping a row opens its body, a second tap closes it', async () => {
-    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined) });
+  test('tapping a row expands its list in place with Open chat to the newest chat; a second tap closes it; one open at a time', async () => {
+    const o = await open({ convs: conv(), box });
     await openChips(o);
-    await o.page.click('[data-a="chipf:remember"]');
-    assert.equal((await o.page.$$('.chipr')).length, 1);
-    assert.equal(await o.page.textContent('.chipf .on'), 'Remember');
-    assert.equal((await o.page.$$('.chipr .chipk')).length, 1);
-    await o.page.click('.chiph');
-    assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => e.textContent)), ['You are safe here.', 'You can wait.']);
-    assert.equal(await o.page.textContent('.chipb .txtbtn'), 'Open chat');
-    await o.page.click('.chiph'); assert.equal(await o.page.$('.chipb'), null);
-    await o.page.click('[data-a="chipf:all"]'); await o.page.click('.chipk >> text=Why');
-    assert.match(await o.page.innerHTML('.chipb'), /<b>pausing<\/b>/);
-    await o.page.click('.chipk >> text=Remember'); assert.equal((await o.page.$$('.chipb')).length, 1, 'each tag opens its own body, one at a time');
-    assert.equal(await o.page.$eval('.chipf', (e) => getComputedStyle(e).flexWrap), 'nowrap');
+    await o.page.click('.chiph >> text=Good things about her');
+    assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => [e.textContent, e.className])), [['You are safe here.', ''], ['You can wait.', ''], ['You are kind.', '']], 'plain list, no picked highlight');
+    assert.equal(await o.page.getAttribute('.chipb .txtbtn', 'data-a'), 'insopen:c1');
+    await o.page.click('.chiph >> text=Ways to Ask');
+    assert.equal((await o.page.$$('.chipb')).length, 1);
+    assert.deepEqual(await o.page.$$eval('.chipb li', (l) => l.map((e) => e.textContent)), ['one', 'two', 'three'], 'newest options body wins');
+    assert.match(await o.page.textContent('.chipb'), /Newest why\./);
+    assert.equal(await o.page.getAttribute('.chipb .txtbtn', 'data-a'), 'insopen:c2');
+    await o.page.click('.chiph >> text=Ways to Ask'); assert.equal(await o.page.$('.chipb'), null);
     await o.context.close();
   });
 
   test('no chips shows None', async () => {
-    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [] } } : undefined) });
+    const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [{ conv: 'c1', title: 'T', mi: 1, at: '2026-11-24T10:00:00Z', kind: 'why', label: null, body: 'x' }] } } : undefined) });
     await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.empty');
     assert.equal(await o.page.textContent('.empty'), 'None');
     await o.context.close();
