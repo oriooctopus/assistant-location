@@ -2452,18 +2452,71 @@ function insCkCard(m) {
   if (u) return '<div class="inslog up" role="button" aria-label="Check in" data-a="updetail:' + uid + '"><i class="gl"><b class="up">' + ic('i-ring') + '</b></i><div><span>Check in \u00b7 ' + ckWhen(C.ms(u.snooze ? u.snooze.until : u.firstAt)) + '</span></div>' + ic('chevr', 'chv') + '</div>';
   return '<div class="inslog up" role="button" aria-label="Schedule check-in" data-a="insck:' + o.id + '"><i class="gl"><b class="up">' + ic('i-ring') + '</b></i><div><span>Schedule check-in</span><span class="nt">' + esc(o.q) + '</span></div>' + ic('chevr', 'chv') + '</div>';
 }
-// Preset times, past ones dropped: key -> [label, ms].
-function ckPresets() {
-  var n = now(), t = today(), l = [['h1', 'In 1 hour', n + 36e5], ['h3', 'In 3 hours', n + 3 * 36e5], ['t9', 'Tonight 9pm', C.zonedMs(t, 21, 0, tz())], ['m9', 'Tomorrow 9am', C.zonedMs(C.addDays(t, 1), 9, 0, tz())]];
-  return l.filter(function (x) { return x[2] > n; });
+// Due-style time picking: chips nudge a pending time, the readout shows it live, Date/Time pickers refine it, Set schedules it.
+var CK_CHIPS = [['9:30', 'AM', 9, 30], ['12:00', 'PM', 12, 0], ['6:30', 'PM', 18, 30], ['10:00', 'PM', 22, 0], ['+10', 'min', 6e5], ['+1', 'hr', 36e5], ['+3', 'hr', 108e5], ['+1', 'day', 864e5], ['-10', 'min', -6e5], ['-1', 'hr', -36e5], ['-3', 'hr', -108e5], ['-1', 'day', -864e5]];
+var CK_H = 34, CK_R = 76, CK_STEP = 24.7 * Math.PI / 180, CK_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], CK_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function ckClock(ms) { var d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+function ckNote(ms) {
+  var diff = ms - now(), a = Math.abs(diff), s;
+  if (a < 6e4) return 'Now';
+  if (a < 36e5) s = Math.floor(a / 6e4) + ' min'; else if (a < 864e5) s = Math.floor(a / 36e5) + ' hr'; else { var n = Math.floor(a / 864e5); s = n + (n === 1 ? ' day' : ' days'); }
+  return diff > 0 ? 'In ' + s : s + ' ago';
+}
+function ckReadInner(ms) { var d = new Date(ms); return CK_DOW[d.getDay()] + ', ' + CK_MON[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() === new Date(now()).getFullYear() ? '' : ', ' + d.getFullYear()) + ' at ' + ckClock(ms) + ' <span class="nt">' + ckNote(ms) + '</span>'; }
+function ckChip(i) {
+  var k = ui.sheet, c = CK_CHIPS[i], d = new Date(k.at);
+  if (i < 4) { d.setHours(c[2], c[3], 0, 0); if (d.getTime() <= now() && d.toDateString() === new Date(now()).toDateString()) d.setDate(d.getDate() + 1); k.at = d.getTime(); } else k.at += c[2];
+}
+function ckWheel(w, items, loop) {
+  var data = loop ? items.concat(items, items) : items;
+  return '<div class="ckwh" data-w="' + w + '"><div class="pad"></div>' + data.map(function (t, i) { return '<div data-i="' + i + '"><span>' + t + '</span></div>'; }).join('') + '<div class="pad"></div></div>';
+}
+function ckDrum(e) {
+  var c = e.scrollTop / CK_H, rows = e.children;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i]; if (r.classList.contains('pad')) continue;
+    var d = +r.getAttribute('data-i') - c, a = Math.min(Math.abs(d) * CK_STEP, Math.PI / 2), t = r.firstChild;
+    t.style.transform = 'translateY(' + (CK_R * Math.sin(a) * (d < 0 ? -1 : 1) - d * CK_H) + 'px) scale(' + Math.cos(a) * (1 + 0.15 * Math.max(0, 1 - Math.abs(d))) + ')';
+    t.style.opacity = Math.max(0, 1 - 0.3 * Math.abs(d));
+  }
+}
+function ckIdx(w, ms) { var d = new Date(ms); return w === 'h' ? d.getHours() % 12 : w === 'm' ? Math.round(d.getMinutes() / 5) % 12 : d.getHours() >= 12 ? 1 : 0; }
+function ckN(w) { return w === 'p' ? 2 : 12; }
+function ckInit() {
+  var k = ui.sheet; if (!k || k.type !== 'ck') return;
+  document.querySelectorAll('.bs.ck .ckwh').forEach(function (e) { var w = e.getAttribute('data-w'); e.scrollTop = (ckIdx(w, k.at) + (w === 'p' ? 0 : ckN(w))) * CK_H; ckDrum(e); });
+}
+function ckRefresh() {
+  var k = ui.sheet, r = document.querySelector('.bs.ck .ckrd');
+  if (r) { r.innerHTML = ckReadInner(k.at); r.classList.toggle('past', k.at <= now()); }
+}
+function ckCommit(e) {
+  var k = ui.sheet; if (!k || k.type !== 'ck' || !e.isConnected) return;
+  var w = e.getAttribute('data-w'), n = ckN(w), loop = w !== 'p', off = loop ? n : 0, i = Math.round(e.scrollTop / CK_H), real = ((i - off) % n + n) % n;
+  if (loop && (i < n / 2 || i >= n * 2.5)) e.scrollTop = (real + off) * CK_H;
+  if (real === ckIdx(w, k.at)) return;
+  var d = new Date(k.at), h = d.getHours();
+  if (w === 'h') d.setHours(real + 12 * (h >= 12 ? 1 : 0)); else if (w === 'm') d.setMinutes(real * 5); else d.setHours(h % 12 + 12 * real);
+  d.setSeconds(0, 0); k.at = d.getTime(); ckRefresh();
+}
+function ckPicker(k) {
+  var d = new Date(k.at), seg = '<div class="ckseg"><span class="' + (k.view === 'date' ? 'on' : '') + '" role="button" data-a="ckview:date">' + CK_MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '</span><span class="' + (k.view === 'time' ? 'on' : '') + '" role="button" data-a="ckview:time">' + ckClock(k.at) + '</span></div>';
+  if (k.view === 'time') return seg + '<div class="ckwheels">' + ckWheel('h', ['12', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'], 1) + ckWheel('m', ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'], 1) + ckWheel('p', ['AM', 'PM'], 0) + '</div>';
+  var y = Math.floor(k.mon / 12), m = k.mon % 12, first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate(), cells = '';
+  for (var i = 0; i < first; i++) cells += '<span></span>';
+  for (var j = 1; j <= days; j++) cells += '<span class="dy' + (y === d.getFullYear() && m === d.getMonth() && j === d.getDate() ? ' on' : '') + '" role="button" data-a="ckday:' + j + '">' + j + '</span>';
+  return seg + '<div class="ckcal"><div class="ckmh"><b>' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m] + ' ' + y + '</b><span role="button" aria-label="Previous month" data-a="ckmon:-1">\u2039</span><span role="button" aria-label="Next month" data-a="ckmon:1">\u203a</span></div>' +
+    '<div class="ckdow">' + CK_DOW.map(function (x) { return '<span>' + x.toUpperCase() + '</span>'; }).join('') + '</div><div class="ckdg">' + cells + '</div></div>';
 }
 function ckSheet() {
   var k = ui.sheet, busy = !!k.busy;
   return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
     '<div class="ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea></div>' +
-    '<div class="chips">' + ckPresets().map(function (x) { return '<span class="lk" role="button" data-a="ckpick:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
-    '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="save' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Set') + '</span></div>' +
-    (k.err ? '<p class="ckerr" role="alert">' + esc(k.err) + '</p>' : ''));
+    '<div class="ckrd' + (k.at <= now() ? ' past' : '') + '" role="button" aria-label="Pick date and time" data-a="ckview:toggle">' + ckReadInner(k.at) + '</div>' +
+    (k.view === 'quick' ? '<div class="ckgrid">' + CK_CHIPS.map(function (c, i) { return '<span role="button" aria-label="' + c[0] + ' ' + c[1] + '" data-a="ckchip:' + i + '">' + c[0] + '<small>' + c[1] + '</small></span>'; }).join('') + '</div>' : ckPicker(k)) +
+    '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="ckuse' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Use') + '</span></div>' +
+    (k.err ? '<p class="ckerr" role="alert">' + esc(k.err) + '</p>' : '') +
+    '<span class="save" role="button" data-a="ckset">Set</span>');
 }
 // Makes the custom check-in at atMs (a past time asks at the next reschedule, as due) and ties the chip to it.
 function ckSet(atMs) {
@@ -4968,6 +5021,7 @@ function render() {
   var view = ui.talk ? 'talk' : ui.vm ? 'vm' : name === 'insights' ? 'chat:' + ui.insId : name;
   if (ns && view !== lastView && view.indexOf('chat:') === 0) { ns.scrollTop = ns.scrollHeight; insFollow = true; }
   lastView = view;
+  ckInit();
   markScrolled();
   updObserve();
   ventEmbers();
@@ -4977,6 +5031,7 @@ function render() {
 // Once content scrolls, a solid strip covers the status area so nothing slides under the clock.
 function markScrolled() { var sc = document.querySelector('.scr'), ph = document.querySelector('.phone'); if (sc && ph) ph.classList.toggle('sc', sc.scrollTop > 8); }
 app.addEventListener('scroll', markScrolled, true);
+app.addEventListener('scroll', function (ev) { var e = ev.target; if (e.classList && e.classList.contains('ckwh')) { ckDrum(e); clearTimeout(e._ckt); e._ckt = setTimeout(function () { ckCommit(e); }, 90); } }, true);
 // Keyboard: the page itself never scrolls; the app column shrinks to the visual viewport so the pinned primary pill stays above the keys.
 if (window.visualViewport) {
   var vv = window.visualViewport;
@@ -6244,13 +6299,13 @@ var ACT = {
   // Hand-offs: each opens the existing create screen, prefilled only where the person has not already typed something.
   insck: function (id) {
     var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.checkinOffer && x.checkinOffer.id === id; })[0];
-    ui.sheet = { type: 'ck', offer: id }; ui.d = { ck_q: m.checkinOffer.q }; render();
+    ui.sheet = { type: 'ck', offer: id, at: Math.ceil((now() + 36e5) / 3e5) * 3e5, view: 'quick' }; ui.d = { ck_q: m.checkinOffer.q }; render();
   },
-  ckpick: function (key) {
-    var p = ckPresets().filter(function (x) { return x[0] === key; })[0];
-    if (!p) { ui.sheet.err = 'That time has passed'; return render(); }
-    ckSet(p[2]);
-  },
+  ckchip: function (i) { ckChip(+i); ui.sheet.err = null; render(); },
+  ckview: function (v) { var k = ui.sheet; k.view = v === 'toggle' ? (k.view === 'quick' ? (k.last || 'time') : 'quick') : v; if (k.view !== 'quick') k.last = k.view; if (k.view === 'date') { var d = new Date(k.at); k.mon = d.getFullYear() * 12 + d.getMonth(); } render(); },
+  ckmon: function (n) { ui.sheet.mon += +n; render(); },
+  ckday: function (n) { var k = ui.sheet, d = new Date(k.at); d.setFullYear(Math.floor(k.mon / 12), k.mon % 12, +n); k.at = d.getTime(); k.err = null; render(); },
+  ckset: function () { var k = ui.sheet; if (k.at <= now()) { k.err = 'That time has passed'; return render(); } ckSet(k.at); },
   ckgo: function () {
     var k = ui.sheet, text = (val('ck_when') || '').trim();
     if (k.busy) return;
@@ -6258,7 +6313,7 @@ var ACT = {
     k.busy = true; k.err = null; render();
     return St.ins.call('POST', '/insights/checkin-time', { text: text, now: nowIso() }).then(function (r) {
       if (ui.sheet !== k) return;
-      k.busy = false; ckSet(Date.parse(r.at));
+      k.busy = false; k.at = Date.parse(r.at); k.err = null; ui.d.ck_when = ''; render();
     }, function (e) {
       console.error('cycle check-in time failed:', e); St.logErr('action', e);
       if (ui.sheet !== k) return;

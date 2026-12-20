@@ -556,7 +556,7 @@ async function offerTurn(page) {
   await page.waitForSelector('[data-a="insck:co-1"]');
 }
 
-test('a reply with a check-in offer shows a Schedule check-in chip; the sheet takes an edited question and a preset time, which creates the custom check-in and turns the chip into Check in', async () => {
+test('a reply with a check-in offer shows a Schedule check-in chip; the sheet takes an edited question, Due-style chips and pickers move a pending time with a live readout, and Set creates the custom check-in', async () => {
   const { context, page } = await open({ live: true });
   await offerTurn(page);
   assert.equal(await page.getAttribute('[data-a="insck:co-1"]', 'aria-label'), 'Schedule check-in');
@@ -564,24 +564,61 @@ test('a reply with a check-in offer shows a Schedule check-in chip; the sheet ta
   await page.click('[data-a="insck:co-1"]');
   await page.waitForSelector('.bs.ck');
   assert.equal(await page.inputValue('.bs.ck textarea[data-d="ck_q"]'), 'How did the call with Esme go?');
-  const labels = await page.locator('.bs.ck .lk').allTextContents();
-  assert.ok(labels.includes('In 1 hour') && labels.includes('In 3 hours') && labels.includes('Tomorrow 9am'), labels.join('|'));
+  const chips = await page.locator('.bs.ck .ckgrid span').allTextContents();
+  assert.deepEqual(chips, ['9:30AM', '12:00PM', '6:30PM', '10:00PM', '+10min', '+1hr', '+3hr', '+1day', '-10min', '-1hr', '-3hr', '-1day']);
+  const pending = async () => { const t = await page.textContent('.bs.ck .ckrd'); return t; };
+  const r0 = await pending();
+  assert.match(r0, /^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+ at \d+:\d\d (AM|PM) In /, r0);
+  // a chip moves the pending time at once, with no network
+  await page.click('.bs.ck [data-a="ckchip:6"]');
+  const r1 = await pending(); assert.notEqual(r1, r0);
+  await page.click('.bs.ck [data-a="ckchip:2"]'); // 6:30 PM
+  assert.match(await pending(), /at 6:30 PM/);
+  // the readout opens the Time wheels; a wheel scroll updates the readout live
+  await page.click('.bs.ck .ckrd');
+  await page.waitForSelector('.bs.ck .ckwh');
+  await page.evaluate(() => { document.querySelector('.bs.ck .ckwh[data-w="m"]').scrollTop = (12 + 6) * 34; });
+  await page.waitForFunction(() => /at \d+:30 (AM|PM)/.test(document.querySelector('.bs.ck .ckrd').textContent));
+  await page.evaluate(() => { document.querySelector('.bs.ck .ckwh[data-w="p"]').scrollTop = 0; });
+  await page.waitForFunction(() => /at \d+:30 AM/.test(document.querySelector('.bs.ck .ckrd').textContent));
+  // the Date tab picks a day
+  await page.click('.bs.ck [data-a="ckview:date"]');
+  await page.waitForSelector('.bs.ck .ckdg');
+  const on = Number(await page.textContent('.bs.ck .dy.on'));
+  await page.click('.bs.ck [data-a="ckmon:1"]');
+  await page.click('.bs.ck .dy:text-is("15")');
+  assert.match(await pending(), /[A-Z][a-z]{2} 15(, \d{4})? at \d+:30 AM/);
+  assert.ok(on >= 1);
   await page.fill('.bs.ck textarea[data-d="ck_q"]', 'Did you two agree on a call time?');
+  await page.click('.bs.ck [data-a="ckmon:1"]'); await page.click('.bs.ck .dy:text-is("20")'); // two months ahead
+  assert.equal(await page.locator('.bs.ck .ckrd.past').count(), 0);
   const t0 = Date.now();
-  await page.click('.bs.ck [data-a="ckpick:h3"]');
+  await page.click('.bs.ck [data-a="ckset"]');
   await page.waitForSelector('.bs.ck', { state: 'detached' });
   assert.equal(await page.getAttribute('[data-a^="updetail:"]', 'aria-label'), 'Check in');
-  assert.match(await page.textContent('[data-a^="updetail:"]'), /^Check in \u00b7 .*(am|pm)/);
+  assert.match(await page.textContent('[data-a^="updetail:"]'), /^Check in \u00b7 /);
   const p = await privOf(page), u = p.upsets.find((x) => x.q);
   assert.equal(u.q, 'Did you two agree on a call time?'); assert.equal(u.from, 'chat'); assert.equal(u.quick, true);
-  assert.ok(Math.abs(Date.parse(u.firstAt) - (t0 + 3 * 36e5)) < 15000, 'firstAt = now + 3h');
+  assert.ok(Date.parse(u.firstAt) > t0 + 30 * 864e5, 'firstAt is the picked day, a month ahead');
   assert.equal(p.chatCkOffers['co-1'], u.id);
   await page.click('[data-a^="updetail:"]');
   await page.waitForSelector('[data-a="uppassed"]');
   await context.close();
 });
 
-test('a typed when shows a spinner on Set, an error when it cannot be read, and on success schedules the check-in at the returned time', async () => {
+test('a past pending time cannot be set: Set shows That time has passed and schedules nothing', async () => {
+  const { context, page } = await open({ live: true });
+  await offerTurn(page);
+  await page.click('[data-a="insck:co-1"]');
+  for (let i = 0; i < 2; i++) await page.click('.bs.ck [data-a="ckchip:11"]'); // -1 day twice
+  assert.equal(await page.locator('.bs.ck .ckrd.past').count(), 1, 'readout turns pink when past');
+  await page.click('.bs.ck [data-a="ckset"]');
+  assert.match(await page.textContent('.bs.ck .ckerr'), /passed/);
+  assert.equal(await page.locator('.bs.ck').count(), 1);
+  await context.close();
+});
+
+test('a typed when shows a spinner on Use, an error when it cannot be read, and on success sets the pending time (Set then schedules it)', async () => {
   const { context, page } = await open({ live: true });
   await offerTurn(page);
   await page.click('[data-a="insck:co-1"]');
@@ -597,8 +634,11 @@ test('a typed when shows a spinner on Set, an error when it cannot be read, and 
   box.ckAt = at;
   await page.fill('.bs.ck input[data-d="ck_when"]', 'friday 6pm');
   await page.click('.bs.ck [data-a="ckgo"]');
-  await page.waitForSelector('.bs.ck', { state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('.bs.ck .ckerr') && /In 1 day/.test(document.querySelector('.bs.ck .ckrd').textContent));
+  assert.equal(await page.locator('.bs.ck').count(), 1, 'typing only sets the pending time');
   assert.deepEqual(box.ckReqs, ['whenever', 'friday 6pm']);
+  await page.click('.bs.ck [data-a="ckset"]');
+  await page.waitForSelector('.bs.ck', { state: 'detached' });
   const u = (await privOf(page)).upsets.find((x) => x.q);
   assert.equal(u.firstAt, at); assert.equal(u.q, 'How did the call with Esme go?');
   assert.match(await page.textContent('[data-a^="updetail:"]'), /^Check in \u00b7 /);
