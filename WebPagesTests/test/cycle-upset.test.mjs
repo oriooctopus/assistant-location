@@ -535,7 +535,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.textContent('.upck .x'), 'How much work did Esme get done?');
     assert.match(await page.textContent('.upck .s'), /^Check in · \S+$|^Check in · \w{3} \S+$/, 'the row names only when it was made: the question is the title, so the short label is left out');
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'notify.schedule' && c.args.id === 'upsetchk-up-q2'));
-    const c = await chkCall(page);
+    const c = (await calls(page, 'notify.schedule')).find((x) => x.id === 'upsetchk-' + later); // the first ask, not one of its nags
     assert.equal(c.title, 'Later one?'); assert.equal(c.body, 'later');
     assert.equal(c.category, undefined, 'plain notification, no buttons'); assert.equal(c.next, undefined);
     assert.equal(c.route, 'upset/' + later);
@@ -555,13 +555,46 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
+  test('custom check-in nags every 15 min after its first ask (Due style) until Done: future ask = first + nags, overdue = nags only, Done cancels them all', async () => {
+    const now = Date.UTC(2026, 5, 15, 16, 0); // 12:00 in New York, so no slot in the next two hours is a quiet hour
+    const iso = (min) => new Date(now + min * 60000).toISOString();
+    const schedIds = async (page) => (await calls(page, 'notify.schedule')).filter((c) => c.id.startsWith('upsetchk-'));
+    // Not yet asked: the first ask at +60 and nags at +75..+180.
+    let o = await open({ native: true, now, priv: (p) => { p.upsets = [quickUp('up-n1', { created_at: iso(-5), q: 'Q1?', short: 's', firstAt: iso(60), from: 'chat' })]; } });
+    await o.page.waitForFunction(() => window.__calls.filter((c) => c.cmd === 'notify.schedule' && c.args.id.startsWith('upsetchk-')).length >= 9);
+    let sc = await schedIds(o.page);
+    assert.deepEqual(sc.map((c) => c.id).sort(), ['upsetchk-up-n1', ...[1, 2, 3, 4, 5, 6, 7, 8].map((k) => 'upsetchk-up-n1-n' + k)].sort());
+    const n3 = sc.find((c) => c.id === 'upsetchk-up-n1-n3');
+    assert.equal(n3.at, now + 60 * 60000 + 3 * 15 * 60000, 'k-th nag is first + k*15min');
+    assert.equal(n3.title, 'Q1?'); assert.equal(n3.route, 'upset/up-n1'); assert.equal(n3.category, undefined, 'plain notification');
+    await o.context.close();
+    // Already overdue (asked 10 min ago, never answered): no first notification, nags on the 15-min grid after now.
+    o = await open({ native: true, now, priv: (p) => { p.upsets = [quickUp('up-n2', { created_at: iso(-60), q: 'Q2?', short: 's', firstAt: iso(-10), from: 'chat' })]; } });
+    await o.page.waitForFunction(() => window.__calls.filter((c) => c.cmd === 'notify.schedule' && c.args.id.startsWith('upsetchk-')).length >= 8);
+    sc = await schedIds(o.page);
+    assert.equal(sc.some((c) => c.id === 'upsetchk-up-n2'), false, 'no first notification, it is in the past');
+    assert.deepEqual(sc.map((c) => c.at).sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7].map((i) => now + (5 + i * 15) * 60000), 'next slots after now on the grid');
+    // Done: every nag is cancelled, none is wanted any more.
+    await o.page.click('[data-a="updetail:up-n2"]');
+    await o.page.click('[data-a="uppassed"]');
+    await o.page.waitForSelector('.upan', { state: 'detached' });
+    await o.page.waitForFunction(() => [1, 2, 3, 4, 5, 6, 7, 8].every((k) => window.__calls.some((c) => c.cmd === 'notify.cancel' && JSON.stringify(c.args).includes('upsetchk-up-n2-n' + k))));
+    await o.context.close();
+  });
+
   test('plain still-feeling asks are off by default: no schedule, no notification, no Home row; a custom check-in still asks', async () => {
     const { context, page } = await open({ native: true, stills: false, priv: (p) => { p.upsets = [
       quickUp('up-plain', { created_at: ago(2) }),
       quickUp('up-q', { created_at: ago(0.1), q: 'Custom?', short: 'c', firstAt: new Date(Date.now() + 8 * HOUR).toISOString(), from: 'chat' })]; } });
     await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'notify.schedule' && c.args.id === 'upsetchk-up-q'));
     assert.equal(await page.locator('.upck').count(), 0, 'the overdue plain upset has no check-in row');
-    assert.deepEqual((await calls(page, 'notify.schedule')).filter((c) => c.id.startsWith('upsetchk-')).map((c) => c.id), ['upsetchk-up-q']);
+    // The first ask plus its nags (whichever fall outside quiet hours for the real time of day this runs at).
+    const { default: C } = await import('./cycle-load.mjs');
+    const upQ = { quick: true, q: 'Custom?', firstAt: new Date(Date.now() + 8 * HOUR).toISOString(), checks: [] };
+    const want = ['upsetchk-up-q', ...C.upsetNags(upQ, 'America/New_York', Date.now()).map((n) => 'upsetchk-up-q-n' + n.k)];
+    assert.ok(want.length > 1, 'the nags exist');
+    await page.waitForFunction((n) => window.__calls.filter((c) => c.cmd === 'notify.schedule' && c.args.id.startsWith('upsetchk-')).length >= n, want.length);
+    assert.deepEqual((await calls(page, 'notify.schedule')).filter((c) => c.id.startsWith('upsetchk-')).map((c) => c.id).sort(), want.sort());
     await context.close();
   });
 
@@ -715,4 +748,33 @@ test('upsetNextCheck for a custom check-in: asks once at firstAt, a snooze moves
   globalThis.CYCLE_UP_STILL_ASKS = true; // test-only override of the UP_STILL_ASKS kill switch
   try { assert.equal(C.upsetNextCheck(plain, 'America/New_York'), Date.parse('2026-11-27T19:12:00Z'), 'an upset keeps its +1h when the asks are on'); }
   finally { delete globalThis.CYCLE_UP_STILL_ASKS; }
+});
+
+test('upsetNags: 15-min nags after the first ask, on a stable grid, outside quiet hours, until answered', async () => {
+  const { default: C } = await import('./cycle-load.mjs');
+  const NY = 'America/New_York', MIN = 60000;
+  const mk = (firstAt, extra) => ({ quick: true, q: 'Q?', short: 's', created_at: '2026-12-20T00:00:00Z', firstAt, checks: [], ...extra });
+  const base = Date.parse('2026-12-21T17:00:00Z'); // 12:00 in New York (EST)
+  const u = mk(new Date(base).toISOString());
+  assert.deepEqual(C.upsetNags(u, NY, base - 60 * MIN), [1, 2, 3, 4, 5, 6, 7, 8].map((k) => ({ k, at: base + k * 15 * MIN })), 'future ask: 8 slots at +15..+120');
+  // Overdue by 2h07: the next slots after now on the same grid, k counted from the base so ids stay stable.
+  const late = C.upsetNags(u, NY, base + 127 * MIN);
+  assert.deepEqual(late.map((n) => n.k), [9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.equal(late[0].at, base + 135 * MIN);
+  // Exactly on a slot: that slot is not after now.
+  assert.equal(C.upsetNags(u, NY, base + 30 * MIN)[0].k, 3);
+  // Very overdue (days): computed, same grid.
+  assert.equal(C.upsetNags(u, NY, base + 3 * 24 * 60 * MIN + 1)[0].at, base + (3 * 24 * 4 + 1) * 15 * MIN);
+  // Quiet hours 22:00-08:00 are dropped, not shifted: asked 21:30, nag 21:45, then nothing until 08:00.
+  const late1 = Date.parse('2026-12-22T02:30:00Z'); // 21:30 New York
+  const q = C.upsetNags(mk(new Date(late1).toISOString()), NY, late1 - 60 * MIN);
+  assert.deepEqual(q.map((n) => n.k), [1, 42, 43, 44, 45, 46, 47, 48]);
+  assert.equal(q[0].at, late1 + 15 * MIN); assert.equal(q[1].at, Date.parse('2026-12-22T13:00:00Z'), '08:00 New York');
+  assert.deepEqual(C.upsetNags(u, NY, base - 60 * MIN), C.upsetNags(u, NY, base - 60 * MIN), 'pure');
+  // Done ends it; a snooze anchors the grid on snooze.until; a plain upset and a full-flow upset never nag.
+  assert.deepEqual(C.upsetNags({ ...u, checks: [{ at: '2026-12-21T17:05:00Z', ans: 'passed' }] }, NY, base), []);
+  const until = Date.parse('2026-12-21T19:00:00Z');
+  assert.deepEqual(C.upsetNags({ ...u, snooze: { at: '2026-12-21T17:01:00Z', until: new Date(until).toISOString() } }, NY, until - 60 * MIN).slice(0, 2), [{ k: 1, at: until + 15 * MIN }, { k: 2, at: until + 30 * MIN }]);
+  assert.deepEqual(C.upsetNags({ quick: true, created_at: '2026-12-21T10:00:00Z', checks: [] }, NY, base), []);
+  assert.deepEqual(C.upsetNags({ ...u, quick: false }, NY, base), []);
 });

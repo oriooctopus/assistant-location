@@ -1139,9 +1139,17 @@ var CycleStore = (function () {
     // notification its two buttons and `next` is what the shell schedules by itself when "Still feeling it" is tapped there.
     (S.priv ? S.priv.upsets : []).forEach(function (u) {
       var at = C.upsetNextCheck(u, tzF);
-      if (at == null || at <= now) return;
-      // A custom check-in is a plain notification (its question as the title, no buttons, nothing scheduled after it).
-      if (u.q) { out.push({ id: 'upsetchk-' + u.id, at: at, title: u.q, body: C.upsetCheckBody(u, tzF, 0), route: 'upset/' + u.id }); return; }
+      if (at == null) return;
+      // A custom check-in is a plain notification (its question as the title, no buttons), then C.upsetNags repeats it every 15 min
+      // until answered or snoozed. The nags are wanted even once the first ask is past, which is why this branch sits above the
+      // `at <= now` return.
+      if (u.q) {
+        var qn = { title: u.q, body: C.upsetCheckBody(u, tzF, 0), route: 'upset/' + u.id };
+        if (at > now) out.push(Object.assign({ id: 'upsetchk-' + u.id, at: at }, qn));
+        C.upsetNags(u, tzF, now).forEach(function (n) { out.push(Object.assign({ id: 'upsetchk-' + u.id + '-n' + n.k, at: n.at }, qn)); });
+        return;
+      }
+      if (at <= now) return;
       out.push({ id: 'upsetchk-' + u.id, at: at, title: 'Still feeling this?', body: C.upsetCheckBody(u, tzF, C.upsetStills(u).length), route: 'upset/' + u.id,
         category: 'upsetcheck', upsetId: u.id, next: C.upsetNextPayload(u, tzF) });
     });

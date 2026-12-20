@@ -874,6 +874,25 @@ var CycleCore = (function () {
     // A snooze (u.snooze {at, until}) sets the next ask outright, until an answer newer than the snooze supersedes it.
     return u.snooze && ms(u.snooze.at) >= last ? ms(u.snooze.until) : at;
   }
+  // A custom check-in nags "Due style": after its ask (u.firstAt, or snooze.until) it re-notifies every UP_NAG_MIN minutes, up to
+  // UP_NAG_COUNT times, until it is answered or snoozed. Oliver asked on 2026-12-20 for check-ins to nag like Due; he gave neither
+  // the interval nor the count, so both are a first guess to tune.
+  var UP_NAG_MIN = 15, UP_NAG_COUNT = 8, UP_NAG_SCAN_H = 48;
+  // The nag times as [{k, at}]: slot k is upsetNextCheck + k*15min. k counts from the ask, not from now, so the notification id
+  // 'upsetchk-<id>-n<k>' is the same on every sync (rescheduleNow cancels ids no longer wanted and reschedules the rest).
+  // Slots in quiet hours (22:00-08:00 in tz, the window quietShift uses) are dropped rather than shifted: a shifted nag would
+  // pile several onto 08:00. An overdue ask jumps straight to the first slot after now, so a days-old one costs no loop.
+  function upsetNags(u, tz, now) {
+    var base = u.q ? upsetNextCheck(u, tz) : null;
+    if (base == null) return [];
+    var step = UP_NAG_MIN * 60000, k = Math.max(1, Math.floor((now - base) / step) + 1), end = now + UP_NAG_SCAN_H * UP_H, out = [];
+    var hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', hour: '2-digit' });
+    for (; out.length < UP_NAG_COUNT && base + k * step <= end; k++) {
+      var at = base + k * step, h = +hourFmt.format(at);
+      if (h < 22 && h >= 8) out.push({ k: k, at: at });
+    }
+    return out;
+  }
   // The Due-style snooze grid: a row of times of day, then +/- steps. Each cell is [label, hour, minute] or [label, minutes to add].
   var UP_SNOOZE_GRID = [
     [['9:30am', 9, 30], ['12pm', 12, 0], ['6:30pm', 18, 30], ['10pm', 22, 0]],
@@ -924,7 +943,7 @@ var CycleCore = (function () {
   }
 
   return {
-    upsetStills: upsetStills, upsetPassedAns: upsetPassedAns, upsetNextCheck: upsetNextCheck, upsetSnoozeApply: upsetSnoozeApply, UP_SNOOZE_GRID: UP_SNOOZE_GRID, upsetCheckBody: upsetCheckBody, upsetNextPayload: upsetNextPayload, upsetLasted: upsetLasted, upsetLabel: upsetLabel, upsetMid: upsetMid, upsetMedianLabel: upsetMedianLabel,
+    upsetStills: upsetStills, upsetPassedAns: upsetPassedAns, upsetNextCheck: upsetNextCheck, upsetNags: upsetNags, upsetSnoozeApply: upsetSnoozeApply, UP_SNOOZE_GRID: UP_SNOOZE_GRID, upsetCheckBody: upsetCheckBody, upsetNextPayload: upsetNextPayload, upsetLasted: upsetLasted, upsetLabel: upsetLabel, upsetMid: upsetMid, upsetMedianLabel: upsetMedianLabel,
     timeState: timeState, timeOpen: timeOpen, timeSolo: timeSolo, timeSave: timeSave, timeAgreePatch: timeAgreePatch, timeClearPatch: timeClearPatch, timeNotify: timeNotify,
     localDay: localDay, addDays: addDays, dayDiff: dayDiff, dow: dow, weekStart: weekStart,
     appendSpeech: appendSpeech, dueInfo: dueInfo, holdMinutes: holdMinutes, heldUntil: heldUntil, countdown: countdown, heldLabel: heldLabel, durText: durText, ms: ms,
