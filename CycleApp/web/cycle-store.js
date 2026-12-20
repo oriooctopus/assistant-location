@@ -102,7 +102,10 @@ var CycleStore = (function () {
   }
   // The install url is behind sign-in, so it is fetched while signed in and kept in kv (which survives signOut) for a logged-out phone.
   async function cacheInstallUrl() {
-    var r = await fetch(cfg.boxUrl + '/install', { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+    var go = function () { return fetch(cfg.boxUrl + '/install', { headers: { Authorization: 'Bearer ' + S.session.access_token } }); };
+    var used = S.session.access_token, r = await go();
+    // Tapped right after opening, the token may be expired and not yet refreshed: refresh once and retry, as apiRaw does.
+    if (r.status === 401) { if (S.session.access_token === used) await forceRefresh(); r = await go(); }
     if (!r.ok) throw new Error('Install page unavailable');
     var url = (await r.json()).url;
     await kv.set('installUrl', url);

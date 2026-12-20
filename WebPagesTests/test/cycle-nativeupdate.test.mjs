@@ -171,6 +171,25 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await context.close();
   });
 
+  test('Install with a token the box rejects refreshes the session once and still opens the install url', async () => {
+    const { context, page } = await open({ ...OK, config: 'https://new.test' });
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+    const seen = [];
+    await context.route('https://box.test/cycle/install', (route) => {
+      const tok = route.request().headers().authorization;
+      seen.push(tok);
+      return tok === 'Bearer t2' ? route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify({ url: 'https://box.test/cycle/get/tok/' }) })
+        : route.fulfill({ status: 401, contentType: 'application/json', headers: cors, body: '{"error":"unauthorized"}' });
+    });
+    await context.route('https://x.test/auth/v1/token?grant_type=refresh_token', (route) => route.fulfill({ contentType: 'application/json', headers: cors,
+      body: JSON.stringify({ access_token: 't2', refresh_token: 'r2', expires_in: 3600, user: { id: UID, email: 'me@x.test' } }) }));
+    await page.click('#updreq .ubtn');
+    await page.waitForFunction(() => window.__calls.some((x) => x.cmd === 'app.openURL'), null, { timeout: 3000 });
+    assert.deepEqual(seen, ['Bearer t', 'Bearer t2']);
+    assert.deepEqual(await page.evaluate(() => window.__calls.filter((x) => x.cmd === 'app.openURL').map((x) => x.args)), [{ url: 'https://box.test/cycle/get/tok/' }]);
+    await context.close();
+  });
+
   test('Install while signed in opens the install url and caches it for later logged-out use', async () => {
     const { context, page } = await open({ ...OK, config: 'https://new.test' });
     await page.click('#updreq .ubtn');
