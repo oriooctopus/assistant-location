@@ -130,11 +130,9 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     console.log('streaming: ' + cuts + ' cut points');
   });
 
-  test('Remember chip lists all his Me nudges: the picked one first and marked, the rest in order, no duplicate, deleted and archived left out', async () => {
-    const N = (body, extra = {}) => ({ id: body, body, deleted_at: null, archived_at: null, ...extra });
-    const nudges = [N('She is kind.'), N('She is genuinely funny.'), N('Old one', { deleted_at: 'x' }), N('Archived one', { archived_at: 'x' }), N('She tries.')];
-    const text = 'Hold on a second. <why>Anger narrows memory.</why> Keep her whole. <remember>She is genuinely funny.</remember>';
-    const o = await open({ nudges, convs: conv([{ role: 'assistant', text, mode: 'normal', model: 'opus', at: 'x' }]) });
+  test('Remember chip lists every line of the answer body (server writes all live Me nudges, picked first), whatever this device has in S.priv', async () => {
+    const text = 'Hold on a second. <why>Anger narrows memory.</why> Keep her whole. <remember>She is genuinely funny.\nShe is kind.\nShe tries.</remember>';
+    const o = await open({ nudges: [], convs: conv([{ role: 'assistant', text, mode: 'normal', model: 'opus', at: 'x' }]) });
     await openChat(o);
     assert.deepEqual(await o.page.$$eval('.im.a .xchip', (e) => e.map((x) => x.textContent)), ['Why', 'Remember']);
     assert.equal(await o.page.$('.im.a .xpn.remember'), null, 'collapsed by default');

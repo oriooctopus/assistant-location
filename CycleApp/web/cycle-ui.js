@@ -2738,10 +2738,10 @@ function insXpSplit(text) {
   text = text.replace(/\s*<(example|why|remember|options)(?:\s+label="([^"]*)")?>([\s\S]*?)<\/\1>/g, function (m, kind, label, body) { panels.push({ kind: kind, label: label, body: body.trim() }); return '\u27e6' + (panels.length - 1) + '\u27e7'; }); // no space: the chip's margin is the gap
   return { text: text, panels: panels };
 }
-// The Remember chip's panel: all his Me nudges, the one the model picked first and marked, the rest below in their own order.
-function insRememberList(picked) {
-  var rest = ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(function (b) { return b && b !== picked; });
-  return '<ul class="remlist"><li class="rpick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
+// The Remember chip's panel: one line per affirmation from the answer itself (the server writes his full Me nudges list, the picked one first, marked).
+function insRememberList(body) {
+  var lines = String(body).split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  return '<ul class="remlist">' + lines.map(function (b, i) { return '<li' + (i ? '' : ' class="rpick"') + '>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
 // Every p / li gets one chip row directly under its own text: its Example/Why/Remember/options chips in reading order, then "Source(s)" when
 // a [^n] marker in it has a saved source. Open panels sit below the row in chip order. `key` namespaces the open-state keys (panels nest one level).
