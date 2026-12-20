@@ -1935,7 +1935,7 @@ SCREEN.fightdetail = function () {
     intensityPicker(myRating(mk), 'fightint') + (fightEditable(mk) ? fightForm(mk) : '') +
     (chips ? '<section class="meta2"><div class="rcs">' + chips + '</div></section>' : '') + ttCard(mk) +
     story + gapHtml + qHtml + textsHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
-    '<section><p class="lab">' + (!me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
+    '<section><p class="lab">' + (ui.d.fq ? esc(ui.d.fq) : !me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
     // Save shows only once the note box has text: pinned to the screen bottom, it covered the summary while Oliver read it
     // (2026-11-03), and with no text it only went back. The input handler toggles `hidden` as he types (a re-render would drop the keyboard).
     (nkind === 'vent' ? '' : '<div class="save" data-a="notesave"' + (val('more').trim() ? '' : ' hidden') + '>Save</div>') + pending + del, { sheet: sh || (ui.ttEnd ? ttEndSheet() : ui.ttInfo ? ttInfoSheet() : '') });
@@ -2426,11 +2426,36 @@ function insTherapyWait(id, idx) {
 // The chat heard him describe a fight (answer.fightStart, from a hidden <fight> block): a card that opens the Log fight screen prefilled.
 // Nothing is created until he saves that screen; S.priv.chatFights[start id] then holds the marker, so the card reads Fight logged and opens it.
 function chatFightMarker(id) { var mk = S.rows.fight_markers[S.priv.chatFights[id]]; return mk && !mk.deleted_at ? mk : null; }
+// His stated level: the answer's own, else a "Level N." the summary opens with (cards stored before the level attribute existed).
+function fightLevel(f) { var n = f.level || +((/^level\s*([1-5])\b/i.exec(f.text || '') || [])[1]); return n >= 1 && n <= 5 ? n : 0; }
+// Finished = dismissed, the hit question answered, or he has written a live note (not an analysis) on it.
+function chatFightFinished(f, mk) {
+  return !!(S.priv.chatFightDone[f.id] || mk.hit_self != null || fightNotes(mk.id).some(function (n) { return !n.deleted_at && n.kind !== 'analysis' && n.author_id === St.me(); }));
+}
+// A reply that says to log the fight (log=1 with his level) creates the marker at once: the shared row and his rating only. The summary is
+// never saved as a note (fight notes reach her immediately); the card then reads Finish fight logging. Idempotent through chatFights, and
+// only for a fresh answer (the question was asked in the last 15 minutes), never history.
+function insFightSync(conv) {
+  var made = false;
+  (conv ? conv.messages : []).forEach(function (m, i) {
+    var f = m.fightStart;
+    if (!f || !f.log || !fightLevel(f) || S.priv.chatFights[f.id]) return;
+    var u = conv.messages[i - 1], at = C.ms((u && u.role === 'user' && u.at) || m.at || nowIso());
+    if (Date.now() - at > 15 * 60000) return;
+    var id = St.uuid(), lv = fightLevel(f);
+    St.insert('fight_markers', fightMarkerRow(id, Math.min(at, Date.now()), null));
+    setRating(id, lv);
+    S.priv.fights.push({ id: id, at: Math.min(at, Date.now()), logged_at: Date.now(), intensity: lv });
+    S.priv.chatFights[f.id] = id; made = true;
+  });
+  if (made) St.savePriv();
+}
 function insFightCard(m) {
   var f = m.fightStart; if (!f) return '';
-  var done = chatFightMarker(f.id);
-  return '<div class="inslog up" role="button" aria-label="' + (done ? 'Fight logged' : 'Fight') + '" data-a="insfight:' + f.id + '"><i class="gl"><b class="up">' + ic(done ? 'tck' : 'i-fight') + '</b></i><div>' +
-    '<span>' + (done ? 'Fight logged' : 'Fight') + '</span>' + (done ? '' : '<span class="nt">' + esc(f.text) + '</span>') + '</div>' + ic('chevr', 'chv') + '</div>';
+  var mk = chatFightMarker(f.id), fin = mk && chatFightFinished(f, mk), label = !mk ? 'Log new fight' : fin ? 'Fight logged' : 'Finish fight logging';
+  return '<div class="inslog up" role="button" aria-label="' + label + '" data-a="insfight:' + f.id + '"><i class="gl"><b class="up">' + ic(fin ? 'tck' : 'i-fight') + '</b></i><div>' +
+    '<span>' + label + '</span>' + (fin ? '' : '<span class="nt">' + esc(f.q || f.text) + '</span>') + '</div>' +
+    (mk && !fin ? '<span class="insx" role="button" aria-label="Dismiss" data-a="insfightdone:' + f.id + '">' + ic('i-x') + '</span>' : ic('chevr', 'chv')) + '</div>';
 }
 // The chat suggests a later check-in (answer.checkinOffer, from a hidden <checkin> block): a chip that opens a sheet with the question, preset
 // times and a typed "when". Nothing exists until he picks a time; S.priv.chatCkOffers[offer id] then holds the custom check-in's id (the same
@@ -2914,7 +2939,7 @@ SCREEN.insights = function () {
   // A chat the box lists but this phone never cached (made elsewhere, or reached from the "Research ready" push) is fetched on open; without
   // this it showed the empty-state until a reload. An id not in the list is a brand-new chat and has nothing to fetch.
   var listed = !conv && ui.insId && St.ins.convs().some(function (x) { return x.id === ui.insId; });
-  if (ready && (conv ? !conv.local : listed) && ui.insFor !== ui.insId && navigator.onLine !== false && !busy) { ui.insFor = ui.insId; ui.insDsReq = false; guard(function () { return St.ins.refreshOne(ui.insId).then(function () { insUpsetSync(St.ins.local(ui.insId)); render(); insScroll(); }); })(); }
+  if (ready && (conv ? !conv.local : listed) && ui.insFor !== ui.insId && navigator.onLine !== false && !busy) { ui.insFor = ui.insId; ui.insDsReq = false; guard(function () { return St.ins.refreshOne(ui.insId).then(function () { var lc = St.ins.local(ui.insId); insUpsetSync(lc); insFightSync(lc); render(); insScroll(); }); })(); }
   if (ready && conv) { if (ui.insJobsFor !== ui.insId && !conv.local && navigator.onLine !== false) { ui.insJobsFor = ui.insId; guard(function () { return St.ins.jobs(ui.insId).then(function (r) { insJobsMerge(conv, r.jobs); render(); }); })(); } insJobPoll(); }
   var last = msgs[msgs.length - 1], stuck = !busy && !insFail[ui.insId] && last && last.role === 'user';
   if (ready && stuck && !insAuto[ui.insId] && insAutoDelays().length && navigator.onLine !== false) guard(function () { return insStuckOpen(ui.insId); })(); // opened on a question the box never answered: look once, retry once
@@ -3960,7 +3985,7 @@ async function insGo(id, p, regen) {
         insSpendImages(conv, ev.images);
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
         conv.updated_at = at; conv.model = ev.model; delete conv.local; delete insBusy[id]; delete insStream[id]; delete insAuto[id]; clearInterval(run.tick);
-        insUpsetSync(conv);
+        insUpsetSync(conv); insFightSync(conv);
         if (ev.therapy && !regen) { conv.messages[conv.messages.length - 2].therapy = { state: 'pending' }; insTherapyWait(id, conv.messages.length - 2); }
         St.ins.putLocal(conv).then(function () { render(); insScroll(); insFollowRefresh(); if (!ev.stopped) return insDrain(id); }).catch(function (e) { showErr(plain(e)); });
         ui.insDsReq = false; // fights may have changed: the next block on screen re-fetches the datasets
@@ -5492,16 +5517,17 @@ function todoDone(t, el, note) {
   }
   M.play('todo', el); St.native.haptic('success');
 }
+// The shared fight_markers row. hit: 'yes'/'no'/undefined (null = not answered); hit_count is >= 1 after a Yes, null otherwise (the DB rejects any other combination).
+function fightMarkerRow(id, at, hit, hitN) {
+  return { id: id, couple_id: S.couple.id, logged_by: St.me(), at: new Date(at).toISOString(), repaired_at: null,
+    // Shared on purpose: the partner sees these on the Points ledger's Fight line.
+    hit_self: ynVal(hit), hit_related: null, hit_count: hit === 'yes' ? hitN || 1 : null, text_on: true };
+}
 function logFight() {
   var d = ui.d, id = St.uuid(), at = whenMs('when'), chips = d.chips || {}, el = document.querySelector('.p2.s2 .save'), note = (d.note || '').trim();
   // All-or-nothing: validate and build every row first, insert only at the end. A throw half way (no partner to ask)
   // used to leave the marker and note queued while the screen stayed up, so the retry wrote them a second time.
-  var marker = { id: id, couple_id: S.couple.id, logged_by: St.me(), at: new Date(at).toISOString(), repaired_at: null,
-    // Shared on purpose: the partner sees these on the Points ledger's Fight line. null = not answered;
-    hit_self: ynVal(d.hit), hit_related: null,
-    // How many times, >= 1 after a Yes; null otherwise (the DB rejects any other combination).
-    hit_count: d.hit === 'yes' ? d.hitN || 1 : null,
-    text_on: true };
+  var marker = fightMarkerRow(id, at, d.hit, d.hitN);
   // The first note is shared immediately and deliberately skips the hold; only the asks wait.
   var noteRow = note ? { id: St.uuid(), couple_id: S.couple.id, fight_marker_id: id, author_id: St.me(), body: note, created_at: new Date(at).toISOString() } : null;
   var asks = [['apologize', 'Apologize'], ['custom', (d.customTitle || '').trim()]].filter(function (c) { return chips[c[0]] && c[1]; })
@@ -6357,13 +6383,23 @@ var ACT = {
     });
   },
   insfight: function (id) {
-    if (chatFightMarker(id)) return go('fightdetail', { fightId: S.priv.chatFights[id] });
-    var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.fightStart && x.fightStart.id === id; })[0];
+    var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.fightStart && x.fightStart.id === id; })[0], f = m.fightStart, mk = chatFightMarker(id);
+    if (mk) {
+      go('fightdetail', { fightId: mk.id });
+      if (!chatFightFinished(f, mk)) {
+        if (!(ui.d.more || '').trim()) ui.d.more = f.text;
+        if (f.q) ui.d.fq = f.q;
+        render();
+      }
+      return;
+    }
     go('fight'); chatFightCtx = id;
-    if (!(ui.d.note || '').trim()) ui.d.note = m.fightStart.text;
+    if (!(ui.d.note || '').trim()) ui.d.note = f.text;
+    if (fightLevel(f)) ui.d.int = fightLevel(f);
     if (m.at) { ui.d.whenD = C.localDay(C.ms(m.at), tz()); ui.d.whenT = hmAt(C.ms(m.at)); }
     render();
   },
+  insfightdone: function (id) { S.priv.chatFightDone[id] = true; St.savePriv(); render(); },
   upfight: guard(function () {
     var u = upEnsure(); upCtx = { id: u.id, kind: 'fight' };
     go('fight');

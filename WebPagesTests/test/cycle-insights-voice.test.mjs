@@ -8,6 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+const haveWebkit = !!(process.env.GL_WEBKIT_PW && process.env.GL_WEBKIT_EXEC); // set by ~/.claude/bin/cycle-webkit.sh: the run is then WebKit, as on the phone
+const pw = haveWebkit ? await import(process.env.GL_WEBKIT_PW) : null;
+
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web');
 const URL_ = 'https://app.test/index.html';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
@@ -24,7 +27,7 @@ const seed = () => ({
 });
 
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true }); });
+before(async () => { browser = haveWebkit ? await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }) : await chromium.launch({ headless: true }); });
 after(async () => { await browser.close(); });
 
 // box state, reset per open(): said = what /transcribe returns ('' = 422), tstatus, delay, net (false = the request fails like offline), asks = POST /insights bodies,
@@ -113,6 +116,7 @@ async function open(opts = {}) {
   console.log('PROBE', JSON.stringify(await page.evaluate(() => [window.__h, document.querySelector('.scr').scrollTop, document.querySelector('.scr').scrollHeight, document.querySelector('.scr').clientHeight])));
   return { context, page };
 }
+const SHOTS = process.env.SHOTS || '/tmp';
 const bridge = (page, cmd) => page.evaluate((c) => window.__bridge.filter((x) => x === c).length, cmd);
 const clips = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length);
 const ask = (page) => page.inputValue('[data-d="ins_msg"]');
@@ -461,7 +465,7 @@ test('a fight described in the chat shows a Fight card that opens Log fight pref
   const TXT = 'She snapped about leaving my pax at a party, kept going, then swore again and I left the room';
   await page.evaluate((t) => window.__feed({ t: 'done', conversation_id: 'x', answer: 'That sounds rough. How intense was it, 1 to 5?', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, fightStart: { id: 'fs-1', text: t } }), TXT);
   await page.waitForSelector('[data-a="insfight:fs-1"]');
-  assert.equal(await page.getAttribute('[data-a="insfight:fs-1"]', 'aria-label'), 'Fight');
+  assert.equal(await page.getAttribute('[data-a="insfight:fs-1"]', 'aria-label'), 'Log new fight');
   assert.match(await page.textContent('[data-a="insfight:fs-1"]'), /pax at a party/);
   await page.click('[data-a="insfight:fs-1"]');
   await page.waitForSelector('[data-a="fightsave"]');
@@ -482,6 +486,112 @@ test('a fight described in the chat shows a Fight card that opens Log fight pref
   assert.equal(await page.textContent('.txs .txm.me p'), 'she snapped at me and swore, I left the room');
   await page.click('.txs [data-a^="insopen:"]');
   await page.waitForSelector('[data-a="insfight:fs-1"]');
+  await context.close();
+});
+
+const privNow = async (page) => { await page.waitForTimeout(250); return page.evaluate((uid) => JSON.parse(localStorage.getItem('cycle:priv.' + uid)), UID); };
+const sharedRows = async (page, tbl) => { await page.waitForTimeout(250); return page.evaluate(([t, uid]) => Object.values(JSON.parse(localStorage.getItem('cycle:shared.' + uid)).rows[t]), [tbl, UID]); };
+const fightDone = (page, fs, n = 1) => page.evaluate(([f, n]) => window.__feed({ t: 'done', conversation_id: 'x', answer: 'That sounds rough. Reply ' + n, mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, fightStart: f }), [fs, n]);
+const FS = { id: 'fs-9', text: 'Level 1. Money repayment came up again, she snapped', level: 1, log: true, q: 'Did she hit herself?' };
+async function reload(context, page) { // relaunch on the same storage (the harness's chat list is empty after a boot, so the card is checked through what is saved)
+  const next = await relaunch(context, page);
+  await next.waitForSelector('.tabbar');
+  return next;
+}
+
+test('log=1 with a level: the fight is logged at once (rating 1, no note), the card says Finish fight logging with the question, and a reload logs nothing twice', async () => {
+  const { context, page } = await open({ live: true });
+  await say(page, 'Just had a fight with esme level 1 log it');
+  await fightDone(page, FS);
+  await page.waitForSelector('[data-a="insfight:fs-9"]');
+  assert.equal(await page.getAttribute('[data-a="insfight:fs-9"]', 'aria-label'), 'Finish fight logging');
+  assert.match(await page.textContent('[data-a="insfight:fs-9"]'), /Did she hit herself\?/);
+  assert.equal(await page.locator('[data-a="insfightdone:fs-9"]').count(), 1);
+  const marks = await sharedRows(page, 'fight_markers');
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].hit_self, null);
+  assert.equal((await sharedRows(page, 'fight_notes')).length, 0, 'the summary is never shared as a note');
+  const pv = await privNow(page);
+  assert.equal(pv.chatFights['fs-9'], marks[0].id); assert.equal(pv.fights[0].intensity, 1);
+  assert.equal((await sharedRows(page, 'fight_ratings')).length, 1);
+  assert.equal((await sharedRows(page, 'fight_ratings'))[0].intensity, 1);
+  // Opening it shows the fight with the summary waiting, unsaved, in the add-note box under the question
+  await page.click('[data-a="insfight:fs-9"]');
+  await page.waitForSelector('[data-a="notesave"]');
+  assert.equal(await page.inputValue('textarea[data-d="more"]'), FS.text);
+  assert.match(await page.textContent('section:has(textarea[data-d="more"]) .lab'), /Did she hit herself\?/);
+  assert.equal((await sharedRows(page, 'fight_notes')).length, 0);
+  await page.click('[data-a="back"]');
+  // The same card arriving again (a second answer in the chat re-runs the sync over every message) never logs a second fight
+  await say(page, 'more');
+  await fightDone(page, FS, 2);
+  await page.waitForSelector('text=Reply 2');
+  assert.equal((await sharedRows(page, 'fight_markers')).length, 1, 'the same fightStart id logs once');
+  const next = await reload(context, page);
+  assert.equal((await sharedRows(next, 'fight_markers')).length, 1, 'a reload does not log it a second time');
+  assert.equal((await privNow(next)).chatFights['fs-9'], marks[0].id);
+  await context.close();
+});
+
+test('dismissing Finish fight logging flips the card to Fight logged on that frame and survives a reload', async () => {
+  const { context, page } = await open({ live: true });
+  await say(page, 'fight with esme level 1 log it');
+  await fightDone(page, FS);
+  await page.waitForSelector('[data-a="insfightdone:fs-9"]');
+  const box_ = await page.locator('[data-a="insfightdone:fs-9"]').boundingBox();
+  assert.ok(box_.width >= 32 && box_.height >= 32, 'tap target at least 32px');
+  await page.click('[data-a="insfightdone:fs-9"]');
+  assert.equal(await page.getAttribute('[data-a="insfight:fs-9"]', 'aria-label'), 'Fight logged');
+  assert.equal(await page.locator('[data-a="insfightdone:fs-9"]').count(), 0);
+  assert.equal(await page.locator('[data-a="fightdetail"], [data-a="notesave"]').count(), 0, 'the x did not open the card');
+  await page.waitForFunction(([uid]) => JSON.parse(localStorage.getItem('cycle:priv.' + uid)).chatFightDone['fs-9'] === true, [UID]);
+  const next = await reload(context, page);
+  assert.equal((await privNow(next)).chatFightDone['fs-9'], true, 'the dismissal is saved on the device');
+  assert.equal((await sharedRows(next, 'fight_markers')).length, 1);
+  await context.close();
+});
+
+test('without log=1 the card says Log new fight and opens the form with the intensity from the level, or from a "Level N." opening the text', async () => {
+  const { context, page } = await open({ live: true });
+  await say(page, 'we fought');
+  await fightDone(page, { id: 'fs-9', text: 'Money again', level: 4, q: 'Did she hit herself?' });
+  await page.waitForSelector('[data-a="insfight:fs-9"]');
+  assert.equal(await page.getAttribute('[data-a="insfight:fs-9"]', 'aria-label'), 'Log new fight');
+  assert.match(await page.textContent('[data-a="insfight:fs-9"]'), /Did she hit herself\?/);
+  assert.equal((await sharedRows(page, 'fight_markers')).length, 0);
+  { const r = await page.evaluate(() => { const b = document.querySelector('[data-a="insfight:fs-9"]').getBoundingClientRect(); return { x: 0, y: b.top - 8, width: 390, height: b.height + 16 }; }); await page.screenshot({ path: SHOTS + '/chat-card-log-new.png', clip: r }); }
+  await page.click('[data-a="insfight:fs-9"]');
+  await page.waitForSelector('[data-a="fightsave"]');
+  assert.equal(await page.locator('[data-a="int:4"].sel').count(), 1, 'intensity prefilled from the level');
+  assert.equal(await page.inputValue('textarea[data-d="note"]'), 'Money again');
+  await page.click('[data-a="fightsave"]');
+  await page.waitForSelector('[data-a="fightsave"]', { state: 'detached' });
+  assert.equal((await sharedRows(page, 'fight_ratings'))[0].intensity, 4, 'the form saved the prefilled level');
+  await context.close();
+  const c2 = await open({ live: true });
+  await say(c2.page, 'we fought');
+  await fightDone(c2.page, { id: 'fs-9', text: 'Level 2. Money again' }); // an older card: no level field
+  await c2.page.click('[data-a="insfight:fs-9"]');
+  await c2.page.waitForSelector('[data-a="fightsave"]');
+  await c2.page.click('[data-a="fightsave"]');
+  await c2.page.waitForSelector('[data-a="fightsave"]', { state: 'detached' });
+  assert.equal((await sharedRows(c2.page, 'fight_ratings'))[0].intensity, 2);
+  await c2.context.close();
+});
+
+test('every inslog card starts its text at the same x: a 2-badge log card, the fight card and a check-in card', async () => {
+  const { context, page } = await open({ live: true });
+  await say(page, 'Esme cancelled dinner, we fought');
+  await page.evaluate(() => window.__feed({ t: 'done', conversation_id: 'x', answer: 'That stings.', mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, logged: ['Esme cancelled dinner again.'], noted: ['Dinner was Friday.'], fightStart: { id: 'fs-9', text: 'Level 1. Money again', level: 1, log: true, q: 'Did she hit herself?' }, checkinOffer: { id: 'co-1', q: 'How did the call go?' } }));
+  await page.waitForSelector('[data-a="insfight:fs-9"]');
+  await page.waitForSelector('[data-a="insck:co-1"]');
+  const xs = await page.evaluate(() => [...document.querySelectorAll('.inslog')].map((c) => ({ badges: c.querySelectorAll('.gl b').length, x: c.querySelector(':scope > div').getBoundingClientRect().left })));
+  assert.ok(xs.some((c) => c.badges === 2), 'a 2-badge card is on screen');
+  assert.ok(xs.length >= 3);
+  assert.deepEqual([...new Set(xs.map((c) => c.x))].length, 1, JSON.stringify(xs));
+  assert.equal(await page.getAttribute('[data-a="insfight:fs-9"]', 'aria-label'), 'Finish fight logging');
+  const bs = await page.evaluate(() => { const r = [...document.querySelectorAll('.inslog')].map((c) => c.getBoundingClientRect()); const t = Math.min(...r.map((x) => x.top)), b = Math.max(...r.map((x) => x.bottom)); return { x: 0, y: t - 8, width: 390, height: b - t + 16 }; });
+  await page.screenshot({ path: SHOTS + '/chat-cards-stacked.png', clip: bs });
   await context.close();
 });
 
