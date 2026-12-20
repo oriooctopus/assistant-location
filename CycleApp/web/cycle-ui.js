@@ -4923,7 +4923,7 @@ St.on(function () {
 document.addEventListener('focusout', function (e) {
   var k = e.target.getAttribute && e.target.getAttribute('data-d'); if (!k || k.indexOf('ev:') !== 0) return;
   evFlush(k.split(':')[1]);
-  var m = /:f\.(.+)\.text$/.exec(k); if (m && ui.evEdit === m[1]) setTimeout(function () { if (ui.evEdit === m[1]) { ui.evEdit = null; render(); } }, 150);
+  var m = /:f\.(.+)\.text$/.exec(k); if (m && ui.evEdit === m[1]) setTimeout(function () { var a = document.activeElement; if (ui.evEdit === m[1] && !(a && a.getAttribute && a.getAttribute('data-d') === k)) { ui.evEdit = null; render(); } }, 150); // Chrome also fires focusout when a repaint swaps the box out; render() has already put focus on its twin, so that is not a blur
 });
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'hidden') evFlushAll();

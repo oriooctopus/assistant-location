@@ -29,7 +29,7 @@ function seed(uid, convs) {
 
 describe('evals (webkit)', { skip: !haveWebkit }, () => {
   let browser;
-  before(async () => { browser = await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); });
+  before(async () => { browser = process.env.EV_ENGINE === 'chromium' ? await pw.chromium.launch({ headless: true }) : await pw.webkit.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }); }); // EV_ENGINE=chromium: the desktop-Chrome run
   after(async () => { await browser.close(); });
 
   // box(req) -> {status, body}; held answers: return a promise to keep the request open. Every box call lands in `boxCalls`.
@@ -77,8 +77,8 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   const boxFor = (state) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
     if (req.path === '/insights/evals/derive') return { status: 200, body: state.derive || { picks: 3, needs: 22, run: null, note: '' } };
-    if (req.path.endsWith('/tldr')) { const g = state.list.find((x) => req.path.includes(x.id)); state.tldrCalls = (state.tldrCalls || 0) + 1; g.tldr = 'They argued about money. He felt unheard and wanted a plan.'; g.tldr_stale = false; return { status: 200, body: { scenario: g } }; }
-    if (req.path.endsWith('/gists')) { const g = state.list.find((x) => req.path.includes(x.id)); g.cands.forEach((c, i) => { c.gist = 'Gist ' + 'ABCD'[i]; }); state.gistCalls = (state.gistCalls || 0) + 1; return { status: 200, body: { scenario: g } }; }
+    if (req.path.endsWith('/tldr')) { if (state.tldrHold) await state.tldrHold; const g = state.list.find((x) => req.path.includes(x.id)); state.tldrCalls = (state.tldrCalls || 0) + 1; g.tldr = 'They argued about money. He felt unheard and wanted a plan.'; g.tldr_stale = false; return { status: 200, body: { scenario: g } }; }
+    if (req.path.endsWith('/gists')) { if (state.gistHold) await state.gistHold; const g = state.list.find((x) => req.path.includes(x.id)); g.cands.forEach((c, i) => { c.gist = 'Gist ' + 'ABCD'[i]; }); state.gistCalls = (state.gistCalls || 0) + 1; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/generate')) { const g = state.list.find((x) => req.path.includes(x.id)); g.gen = { status: 'running', done: 1, total: 4 }; state.genCalls = (state.genCalls || 0) + 1; setTimeout(() => { g.gen = { status: 'done', total: 4 }; g.cands = state.newCands; }, 300); return { status: 200, body: { scenario: g } }; }
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
     if (!req.path.startsWith('/insights/evals')) return undefined;
@@ -454,6 +454,34 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(order, true, 'above the message');
     await o.page.fill('.evtldr', 'My own summary.'); await o.page.waitForTimeout(900);
     assert.equal(state.list[1].tldr, 'My own summary.'); assert.equal(state.tldrCalls, 1, 'his edit does not trigger another write');
+    await o.context.close();
+  });
+
+  test('typing in the Good answer field keeps focus, caret and every character while an autosave answer, a gists fetch and a TL;DR fetch resolve mid-typing', async () => {
+    const T = (n) => ({ id: 'cand000' + n, text: 'Answer ' + n });
+    const fld = { id: 'fld0001', label: 'Good answer', text: 'Start.' };
+    const state = { list: [sc(A, 'picked', 'T', 'm', { at: '2026-11-23T15:00:00Z', context: [], fields: [fld], cands: [0, 1, 2, 3].map(T), tldr: '', tldr_stale: true })] };
+    let rel = {}; for (const k of ['gist', 'tldr', 'patch']) state[k === 'patch' ? 'hold' : k + 'Hold'] = new Promise((r) => { rel[k] = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
+    await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.waitForSelector('.evrend'); await o.page.click('.evrend');
+    const SEL = '[data-d="ev:' + A + ':f.fld0001.text"]';
+    await o.page.waitForFunction((s) => document.activeElement === document.querySelector(s), SEL);
+    const active = () => o.page.evaluate((s) => ({ onField: document.activeElement === document.querySelector(s), v: document.querySelector(s) && document.querySelector(s).value, caret: document.querySelector(s) && document.querySelector(s).selectionStart }), SEL);
+    let typed = 'Start.';
+    const type = async (x) => { await o.page.keyboard.type(x, { delay: 25 }); typed += x; };
+    await o.page.keyboard.press('End');
+    await type(' first part'); await o.page.waitForTimeout(900); // past the autosave debounce: a save goes out and is held
+    await type(' second'); rel.patch(); await o.page.waitForTimeout(250); // the save answers mid-typing
+    await type(' third'); rel.gist(); await o.page.waitForTimeout(250); // gists come back mid-typing
+    await type(' fourth'); rel.tldr(); await o.page.waitForTimeout(250); // the TL;DR comes back mid-typing
+    await type(' fifth'); await o.page.waitForTimeout(900);
+    await type(' sixth');
+    const a = await active();
+    assert.deepEqual(a, { onField: true, v: typed, caret: typed.length }, 'focus, full text and caret kept');
+    await o.page.waitForTimeout(900);
+    assert.equal(state.list[0].fields[0].text, typed, 'the box got everything');
+    assert.equal(state.gistCalls, 1); assert.equal(state.tldrCalls, 1);
     await o.context.close();
   });
 });
