@@ -67,30 +67,56 @@ describe('insights select (webkit)', { skip: !haveWebkit }, () => {
     await page.waitForSelector('.tabbar');
     return { context, page, boxCalls };
   }
-  const answer = (text) => ({ sse: [{ t: 'start', mode: 'normal', model: 'opus' }, { t: 'd', text }, { t: 'done', conversation_id: 'x', answer: text, mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0 }] });
+  const answer = (text, extra = {}) => ({ sse: [{ t: 'start', mode: 'normal', model: 'opus' }, { t: 'd', text }, { t: 'done', conversation_id: 'x', answer: text, mode: 'normal', model: 'opus', stopped: false, vers: 1, sel: 0, ...extra }] });
 
-  test('chat bubbles: answer and own message text are user-select:text and a drag selects words', async () => {
+  const hold = async (page, sel, word) => {
+    await page.evaluate(({ sel, word }) => {
+      const root = document.querySelector(sel), w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n, r;
+      while ((n = w.nextNode())) { const k = n.textContent.indexOf(word); if (k >= 0) { r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 2); break; } }
+      const b = r.getBoundingClientRect(), x = b.left + 2, y = b.top + b.height / 2, t = document.createTouch(window, root, 1, x, y, x, y);
+      const ev = new TouchEvent('touchstart', { bubbles: true, cancelable: true }); Object.defineProperty(ev, 'touches', { value: document.createTouchList(t) }); root.dispatchEvent(ev);
+      window.__lift = () => { const e = new TouchEvent('touchend', { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: document.createTouchList() }); document.dispatchEvent(e); };
+    }, { sel, word });
+    await page.waitForTimeout(650);
+  };
+
+  test('own message text is selectable; an answer is not (its long-press is the flag hold)', async () => {
     const o = await open({ box: async (req) => { if (req.method === 'POST' && req.path === '/insights') return answer('Copy this answer sentence please.'); } });
     await o.page.click('[data-a="tab:insights"]');
     await o.page.fill('[data-d="ins_msg"]', 'my own question words');
     await o.page.click('[data-a="inssend"]');
     await o.page.waitForSelector('.im.a');
-    for (const sel of ['.im.a', '.im.u']) {
-      const us = await o.page.$eval(sel, (e) => getComputedStyle(e).webkitUserSelect);
-      assert.equal(us, 'text', sel + ' user-select');
-      const t = await o.page.evaluate((s) => {
-        const el = document.querySelector(s), w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n = w.nextNode();
-        while (n && !n.data.trim()) n = w.nextNode();
-        const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, n.data.length);
-        const g = getSelection(); g.removeAllRanges(); g.addRange(r); return String(g);
-      }, sel);
-      assert.ok(t.trim().length > 5, sel + ' programmatic selection text: ' + JSON.stringify(t));
-      const bb = await o.page.locator(sel).first().boundingBox();
-      await o.page.evaluate(() => getSelection().removeAllRanges());
-      await o.page.mouse.move(bb.x + 3, bb.y + bb.height / 2); await o.page.mouse.down();
-      await o.page.mouse.move(bb.x + bb.width - 3, bb.y + bb.height / 2, { steps: 5 }); await o.page.mouse.up();
-      assert.ok((await o.page.evaluate(() => String(getSelection()))).trim().length > 3, sel + ' drag selects');
-    }
+    assert.equal(await o.page.$eval('.im.u', (e) => getComputedStyle(e).webkitUserSelect), 'text');
+    assert.equal(await o.page.$eval('.im.a', (e) => getComputedStyle(e).webkitUserSelect), 'none', 'a native selection gesture would race the 500ms flag hold on iOS');
+    const bb = await o.page.locator('.im.u').boundingBox();
+    await o.page.mouse.move(bb.x + 3, bb.y + bb.height / 2); await o.page.mouse.down();
+    await o.page.mouse.move(bb.x + bb.width - 3, bb.y + bb.height / 2, { steps: 5 }); await o.page.mouse.up();
+    assert.ok((await o.page.evaluate(() => String(getSelection()))).trim().length > 3, 'drag selects own text');
+    await o.context.close();
+  });
+
+  test('latest answer with a Logged card: hold on a sentence opens the flag sheet, Save stores flags and PATCHes the box', async () => {
+    const o = await open({ box: async (req) => {
+      if (req.method === 'PATCH') return { status: 200, body: {} };
+      if (req.method === 'POST' && req.path === '/insights') return answer('That sounds hard. Give her some space first.', { logged: ['Esme went quiet after the call.'] });
+    } });
+    await o.page.click('[data-a="tab:insights"]');
+    await o.page.fill('[data-d="ins_msg"]', 'she went quiet');
+    await o.page.click('[data-a="inssend"]');
+    await o.page.waitForSelector('.inslog');
+    await hold(o.page, '.im.a', 'Give her some space first.');
+    await o.page.waitForSelector('.bs.flgs .flq');
+    assert.equal(await o.page.textContent('.bs.flgs .flq'), 'Give her some space first.');
+    await o.page.evaluate(() => window.__lift());
+    await o.page.fill('[data-d="flag_reason"]', 'too pushy');
+    await o.page.tap('[data-a="flagsave:0"]');
+    await o.page.waitForSelector('mark.flg');
+    await o.page.waitForFunction(() => document.querySelector('.bs.flgs') === null);
+    await o.page.waitForTimeout(300);
+    const patch = o.boxCalls.filter((c) => c.method === 'PATCH' && c.body.flag).map((c) => c.body.flag);
+    assert.deepEqual(patch, [{ index: 1, quote: 'Give her some space first.', reason: 'too pushy' }]);
+    const stored = await o.page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('cycle:ins.')); return JSON.stringify(JSON.parse(localStorage.getItem(k))); });
+    assert.match(stored, /"flags":\[\{"id":"[^"]+","quote":"Give her some space first\.","reason":"too pushy"/, 'flag persisted on the stored message');
     await o.context.close();
   });
 });
