@@ -12,7 +12,8 @@
 // 1. The original /drop auto-upload: starts the moment the sheet appears,
 //    POSTs the raw bytes of every image/video to the Linux box's location
 //    server. No compose field, nothing to configure.
-// 2. "Start conversation": downsamples just the IMAGE items to JPEG, stashes
+// 2. "Start conversation" (auto-started when photos are shared; the button
+//    is Retry's twin): downsamples just the IMAGE items to JPEG, stashes
 //    each in the shared keychain (no network, so it works offline), then opens
 //    the containing app straight into a new session
 //    (overland://session/text?handoff=<uuid>,<uuid>). The app reads the photos
@@ -162,6 +163,10 @@ static long GLShareFootprintMB(void) {
   [self startConversationWithMode:@"voice"];
 #else
   [self buildUI];
+  // Almost every share goes on to a session (222 of 230 launches in Dec 2026
+  // prepared photos), so photos start a text session without a tap; the
+  // /drop upload still runs from -viewDidAppear: as before.
+  if (self.imageProviders.count > 0) [self startConversationWithMode:@"text"];
 #endif
 }
 
@@ -586,6 +591,22 @@ static long GLShareFootprintMB(void) {
     GLShareDebugLog(@"share-ext: photos prepared");
     if (!self.viewInWindow) {
       self.pendingOpenIDs = handoffIDs;
+      // Some hosts load the extension's view and never put it in a window
+      // (Google Photos' own app row: init + viewDidLoad, then nothing). Don't
+      // wait on them forever: open the app headless if the sheet still has
+      // not appeared shortly after the photos are ready.
+      __weak __typeof(self) weakSelf = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                     dispatch_get_main_queue(), ^{
+        __typeof(self) strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.pendingOpenIDs || strongSelf.viewInWindow) return;
+        GLShareDebugLog(@"share-ext: view never appeared, opening headless");
+        if (!strongSelf.started) {
+          strongSelf.started = YES;
+          [strongSelf startUploads];
+        }
+        [strongSelf openSessionWithHandoffIDs:strongSelf.pendingOpenIDs];
+      });
       return;
     }
     [self openSessionWithHandoffIDs:handoffIDs];
@@ -765,10 +786,22 @@ static long GLShareFootprintMB(void) {
   UIResponder *responder = self;
   while ((responder = responder.nextResponder) != nil) {
     [chain addObject:NSStringFromClass([responder class])];
-    if (![responder isKindOfClass:applicationClass] ||
-        ![responder respondsToSelector:openSelector]) {
-      continue;
+    if ([responder isKindOfClass:applicationClass]) break;
+  }
+  if (!responder) {
+    // Off-window (headless fallback above): the chain ends before
+    // UIApplication, but the process still has one. +sharedApplication is
+    // only compile-time unavailable in extensions, so ask for it by name.
+    SEL sharedSelector = NSSelectorFromString(@"sharedApplication");
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    if ([applicationClass respondsToSelector:sharedSelector]) {
+      responder = [applicationClass performSelector:sharedSelector];
     }
+#pragma clang diagnostic pop
+    [chain addObject:responder ? @"+sharedApplication" : @"+sharedApplication=nil"];
+  }
+  if (responder && [responder respondsToSelector:openSelector]) {
     GLShareDebugLog([NSString stringWithFormat:@"share-open invoking on %@ chain=%@",
                      NSStringFromClass([responder class]),
                      [chain componentsJoinedByString:@">"]]);
