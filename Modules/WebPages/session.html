@@ -154,6 +154,7 @@
   }
   .tray-handle { width: 36px; height: 4px; border-radius: 2px; background: rgba(127,127,127,0.4); margin: 10px auto 6px auto; flex: 0 0 auto; }
   .tray-title { font-size: 15px; font-weight: 600; text-align: center; padding: 2px 16px 12px 16px; flex: 0 0 auto; }
+  .gl-sw-sheet-title { font-size: 15px; font-weight: 600; text-align: center; padding: 2px 16px 12px 16px; flex: 0 0 auto; }
   .tray-search-wrap { margin: 0 16px 12px 16px; position: relative; flex: 0 0 auto; }
   .tray-search-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--gl-text-dim); pointer-events: none; }
   #session-recent-search-wrap { margin: 0 16px 10px 16px; }
@@ -525,6 +526,62 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .gl-msg-tools { margin-bottom: 4px; }
+  /* Session switcher: queue toggle, session cells, Skip, docked above the reply row. */
+  #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -8px 4px -8px; }
+  #detail-switch .gl-sw-toggle {
+    flex: 0 0 auto; min-width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; padding: 0 10px; gap: 5px;
+    border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text-dim);
+    display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
+  }
+  #detail-switch .gl-sw-toggle svg { width: 18px; height: 18px; }
+  #detail-switch .gl-sw-toggle[aria-pressed="true"] { background: rgba(10, 132, 255, 0.18); border-color: var(--gl-accent); color: var(--gl-accent); }
+  body:not(.queue-on) #sw-count, body:not(.queue-on) #sw-skip { display: none; }
+  #sw-skip { flex: 0 0 auto; min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 10px; }
+  .caught-up #sw-skip { display: none; }
+  #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  #sw-cells::-webkit-scrollbar { display: none; }
+  .gl-sw-cell {
+    flex: 0 0 56px; width: 56px; box-sizing: border-box; padding: 5px 0 2px 0; border: 0; background: none; color: var(--gl-text-dim);
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .gl-sw-cell.dim { opacity: 0.4; }
+  .gl-sw-avwrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
+  .gl-av { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; }
+  .gl-sw-cell.cur .gl-av { box-shadow: 0 0 0 2px var(--gl-bg), 0 0 0 4px var(--gl-accent); }
+  .gl-sw-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--gl-bg); background: var(--gl-text-dim); }
+  .gl-sw-dot.blocked { background: #E8915A; }
+  .gl-sw-dot.done { background: #6FBF8E; }
+  .gl-sw-dot.working, .gl-sw-dot.busy { background: var(--gl-accent); }
+  .gl-sw-label { max-width: 100%; font-size: 11px; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gl-sw-cell.cur .gl-sw-label { color: var(--gl-accent); font-weight: 700; }
+  body.queue-on #detail-send::after { content: '\00a0\203A'; }
+  #detail-avatar { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; margin: 4px 0 0 0; border: 0; background: none; border-radius: 50%; display: flex; }
+  .gl-detail-title-row .gl-detail-name { align-self: center; }
+  .gl-detail-title-row #detail-pin, .gl-detail-title-row #detail-notify { margin-top: 4px; align-self: center; }
+  .gl-sw-loading { display: flex; justify-content: center; padding: 24px 0; }
+  #sw-sent { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 0 4px 0 14px; min-height: 44px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); }
+  #sw-sent.gl-hidden { display: none; }
+  #sw-sent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sw-sent-back { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
+  .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent) { display: none; }
+  .caught-up #detail-avatar, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
+  .gl-caught { padding: 8px 0; }
+  .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
+  .gl-caught-check svg { width: 26px; height: 26px; }
+  .gl-caught-title { font-size: 20px; font-weight: 600; text-align: center; margin: 20px 0; }
+  #sw-menu-backdrop { position: fixed; inset: 0; z-index: 12; }
+  #sw-menu-backdrop[hidden] { display: none; }
+  #sw-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
+  #sw-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
+  #sw-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  #sw-rename .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; }
+  #sw-rename-row { display: flex; gap: 8px; }
+  #sw-rename-input {
+    flex: 1 1 auto; min-width: 0; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid rgba(127, 127, 127, 0.3); background: var(--gl-surface); color: var(--gl-text);
+  }
+  #sw-rename-save { flex: 0 0 auto; min-height: 44px; }
   #detail-composer { flex: 0 0 auto; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)) 16px; border-top: 1px solid rgba(127, 127, 127, 0.18); background: var(--gl-bg); }
   .kb #detail-composer { padding-bottom: 8px; }
   /* Keyboard up: the transcript needs the room more than the meta row and Open in Claude. */
@@ -771,6 +828,7 @@
 <div id="gl-detail" class="gl-hidden">
   <div class="gl-detail-head">
     <div class="gl-detail-title-row">
+      <button id="detail-avatar" type="button" aria-label="Session menu"></button>
       <div class="gl-detail-name" id="detail-name"></div>
       <button id="detail-notify" type="button" aria-label="Notify each reply" aria-pressed="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -784,10 +842,16 @@
   </div>
   <div id="detail-scroll"></div>
   <div id="detail-composer">
+    <div id="sw-sent" class="gl-hidden"><span id="sw-sent-text"></span><button id="sw-sent-back" type="button">Back</button></div>
     <div id="detail-hint" class="gl-hidden"></div>
     <div id="detail-record-status" class="gl-hidden"></div>
     <input id="detail-attach-input" type="file" accept="image/*" multiple class="gl-hidden">
     <div id="detail-thumbs" class="gl-thumb-row"></div>
+    <div id="detail-switch">
+      <button id="sw-toggle" class="gl-sw-toggle" type="button" aria-label="Queue mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h11M3 12h8M3 18h5"/><path d="M15 13l3 3 3-3" transform="rotate(-90 18 15)"/><path d="M14 15h7"/></svg><span id="sw-count"></span></button>
+      <div id="sw-cells"></div>
+      <button id="sw-skip" type="button">Skip</button>
+    </div>
     <div class="gl-reply-row">
       <button id="detail-attach-btn" class="gl-icon-btn" type="button" aria-label="Add screenshot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
@@ -801,6 +865,18 @@
       </div>
       <textarea id="detail-reply" rows="1" placeholder="Reply…"></textarea>
       <button id="detail-send" class="gl-btn" type="button">Send</button>
+    </div>
+  </div>
+</div>
+
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button></div></div>
+<div class="tray-backdrop" id="sw-rename" hidden>
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
+    <div class="tray-handle"></div>
+    <div class="gl-sw-sheet-title">Rename label</div>
+    <div id="sw-rename-row">
+      <input id="sw-rename-input" type="text" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      <button id="sw-rename-save" class="gl-btn" type="button">Save</button>
     </div>
   </div>
 </div>
@@ -1999,6 +2075,7 @@
       deliver: deliverReplyLaunch,
       fail: failReplyLaunch
     });
+    if (live && queueMode) advanceQueue('send'); else markReplied(d.info);
   }
 
   /** The transcript exists: queue "typed + transcript" (+ screenshots) as a reply to the dictating session. */
@@ -2492,7 +2569,7 @@
   // Oliver looking at the old session), and a launcher scrolled down to the recent list goes back up.
   // The launcher scrolls the document itself (html/body height: auto), hence window, not an element.
   function showNewSessionTop() {
-    if (detail) closeDetail();
+    if (detail || caughtUp) closeDetail();
     window.scrollTo(0, 0);
   }
 
@@ -4632,6 +4709,8 @@
   function renderDetailHeader() {
     var info = detail.info;
     detailNameEl.textContent = info.name || '(untitled)';
+    detailAvatarEl.innerHTML = '';
+    detailAvatarEl.appendChild(sessionAvatarEl(info, 36));
     var st = info.state || 'unknown';
     detailStateEl.className = 'gl-state-pill ' + st;
     detailStateEl.textContent = stateLabel(st);
@@ -4651,6 +4730,7 @@
       openClaudeEl.classList.add('gl-hidden');
     }
     updateComposer();
+    renderSwitcher();
   }
 
   function updateComposer() {
@@ -4768,10 +4848,14 @@
       if (detail !== d) return;
       if (Date.now() < (resumeGapUntil[d.sessionId] || 0)) return; // respawn gap, see RESUME_GAP_MS
       showFail("Couldn't load", err, 'transcript');
-    }).then(function () { if (detail === d) schedulePoll(); });
+    }).then(function () { if (detail === d) { schedulePoll(); refreshSwitcher(); } });
   }
 
   function openDetail(s) {
+    caughtUp = false;
+    detailEl.classList.remove('caught-up');
+    clearTimeout(swPollTimer);
+    hideSentBar();
     detail = {
       sessionId: s.sessionId || s.id,
       info: s, messages: [], truncated: false, local: [], loaded: false,
@@ -4799,8 +4883,335 @@
     renderDetailHeader();
     var cached = transcriptCache[detail.sessionId];
     if (cached) applyTranscript(detail, cached, 0, false);
+    else detailScrollEl.innerHTML = '<div class="gl-sw-loading"><span class="gl-related-spin"></span></div>';
     fetchTranscript();
   }
+
+  // --- session switcher + queue mode ---------------------------------------
+  // The row above the reply box lists the sessions that can be answered (blocked, done) and the busy ones.
+  // Queue mode turns Send into send-and-advance through the ready ones.
+  var LABELS_KEY = 'gl-session-labels-v1';
+  var QUEUE_MODE_KEY = 'gl-session-queue-mode-v1';
+  var CLEARED_KEY = 'gl-session-queue-cleared-v1';
+  var CLEARED_SHOW_MS = 24 * 3600 * 1000; // a cleared done session stays in the row (dimmed) this long
+  var SENT_BAR_MS = 5000;
+  var SWITCH_HOLD_MS = 500;
+  var CAUGHT_POLL_MS = 15000;
+  var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
+  var LABEL_STOPWORDS = ' a an the of for to in on and did we do is it my with session design fix add update ';
+  var swCellsEl = document.getElementById('sw-cells');
+  var swToggleEl = document.getElementById('sw-toggle');
+  var swCountEl = document.getElementById('sw-count');
+  var swSkipEl = document.getElementById('sw-skip');
+  var swSentEl = document.getElementById('sw-sent');
+  var swSentTextEl = document.getElementById('sw-sent-text');
+  var swMenuBackdropEl = document.getElementById('sw-menu-backdrop');
+  var swMenuEl = document.getElementById('sw-menu');
+  var swRenameEl = document.getElementById('sw-rename');
+  var swRenameInputEl = document.getElementById('sw-rename-input');
+  var detailAvatarEl = document.getElementById('detail-avatar');
+  var queueMode = localStorage.getItem(QUEUE_MODE_KEY) === '1';
+  var caughtUp = false; // the "All caught up" view is showing and no session is open
+  var repliedAt = {}; // sessionId -> activityAt when replied: the row shows it working until the box says otherwise
+  var swSig = ''; // what the row last painted, so a poll that changes nothing leaves the cells (and a press on one) alone
+  var swSentTimer = null, swPollTimer = null, swMenuOpenedAt = 0, swRenameId = null;
+
+  function readMap(key) { return JSON.parse(localStorage.getItem(key) || '{}'); }
+  function writeMap(key, map) { localStorage.setItem(key, JSON.stringify(map)); }
+  function listEntry(id) { return lastSessions.filter(function (s) { return rowSessionId(s) === id; })[0]; }
+
+  function projectOf(s) {
+    var name = s.name || '';
+    var i = name.indexOf(' - ');
+    return i === -1 ? '' : name.slice(0, i).trim().toLowerCase();
+  }
+  /** The one place a session's picture is built; every avatar on the page comes from here. */
+  function sessionAvatarEl(s, size) {
+    var project = projectOf(s);
+    var hash = 0;
+    for (var i = 0; i < project.length; i++) hash = (hash * 31 + project.charCodeAt(i)) >>> 0;
+    var el = document.createElement('span');
+    el.className = 'gl-av';
+    el.style.width = el.style.height = size + 'px';
+    el.style.fontSize = Math.round(size * 0.42) + 'px';
+    el.style.background = project ? AVATAR_COLORS[hash % AVATAR_COLORS.length] : '#4b5160';
+    el.textContent = (project || (s.name || '').trim()).charAt(0).toUpperCase();
+    return el;
+  }
+  function sessionLabel(s) {
+    var override = readMap(LABELS_KEY)[rowSessionId(s)];
+    if (override) return override;
+    if (s.label) return s.label;
+    var name = s.name || '';
+    var i = name.indexOf(' - ');
+    var words = (i === -1 ? name : name.slice(i + 3)).toLowerCase().split(/\s+/).filter(Boolean);
+    var kept = words.filter(function (w) { return LABEL_STOPWORDS.indexOf(' ' + w + ' ') === -1; });
+    return (kept[0] || words[0] || '').slice(0, 10);
+  }
+
+  /** The state the row shows: a session replied to is working at once, until the box reports busy or a newer turn. */
+  function effState(s) {
+    var id = rowSessionId(s);
+    if (repliedAt[id] !== undefined) {
+      if (isBusyState(s.state) || (s.activityAt || 0) > repliedAt[id]) delete repliedAt[id];
+      else return 'working';
+    }
+    return s.state;
+  }
+  function markReplied(info) {
+    var id = rowSessionId(info);
+    var entry = listEntry(id) || {};
+    repliedAt[id] = Math.max(info.activityAt || 0, entry.activityAt || 0);
+  }
+
+  /** The row's cells in queue order: blocked, then done (oldest first), then working/busy and cleared done, dimmed. */
+  function switcherModel() {
+    var now = Date.now();
+    var cleared = readMap(CLEARED_KEY);
+    var curId = detail ? detail.sessionId : null;
+    var list = lastSessions.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive'; });
+    if (detail) {
+      var merged = Object.assign({}, listEntry(curId) || {}, detail.info);
+      list = list.filter(function (s) { return rowSessionId(s) !== curId; }).concat(merged);
+    }
+    var cells = [];
+    list.forEach(function (s) {
+      var id = rowSessionId(s);
+      var st = effState(s);
+      var cur = id === curId;
+      var at = s.activityAt || s.startedAt || 0;
+      if (!cur && ['blocked', 'done', 'working', 'busy'].indexOf(st) === -1) return;
+      var ready = st === 'blocked' || (st === 'done' && !(cleared[id] !== undefined && at <= cleared[id]));
+      if (st === 'done' && !ready && !cur && now - at > CLEARED_SHOW_MS) return;
+      cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, group: st === 'blocked' ? 0 : ready ? 1 : 2 });
+    });
+    cells.sort(function (a, b) { return a.group - b.group || a.at - b.at; });
+    return { cells: cells, ready: cells.filter(function (c) { return c.ready; }) };
+  }
+  /** The ready session after `curId` in queue order, wrapping; null when there is none besides it. */
+  function nextReady(model, curId) {
+    var i = model.ready.map(function (c) { return c.id; }).indexOf(curId);
+    if (i === -1) return model.ready[0] || null;
+    var next = model.ready[(i + 1) % model.ready.length];
+    return next.id === curId ? null : next;
+  }
+  function pruneCleared(sessions) {
+    var cleared = readMap(CLEARED_KEY);
+    var ids = sessions.map(rowSessionId);
+    Object.keys(cleared).forEach(function (id) { if (ids.indexOf(id) === -1) delete cleared[id]; });
+    writeMap(CLEARED_KEY, cleared);
+  }
+  function clearIfDone(c) {
+    if (!c || c.st !== 'done') return;
+    var cleared = readMap(CLEARED_KEY);
+    cleared[c.id] = c.at;
+    writeMap(CLEARED_KEY, cleared);
+  }
+
+  function renderSwitcher() {
+    document.body.classList.toggle('queue-on', queueMode);
+    swToggleEl.setAttribute('aria-pressed', String(queueMode));
+    var model = switcherModel();
+    var curIdx = model.ready.map(function (c) { return c.id; }).indexOf(detail ? detail.sessionId : null);
+    swCountEl.textContent = (curIdx + 1) + '/' + model.ready.length;
+    var labels = readMap(LABELS_KEY);
+    var sig = JSON.stringify(model.cells.map(function (c) {
+      return [c.id, c.st, c.ready, c.cur, labels[c.id] || c.s.label || c.s.name];
+    }));
+    if (sig === swSig) return;
+    swSig = sig;
+    var left = swCellsEl.scrollLeft;
+    swCellsEl.innerHTML = '';
+    model.cells.forEach(function (c) { swCellsEl.appendChild(switcherCellEl(c)); });
+    swCellsEl.scrollLeft = left;
+  }
+
+  function switcherCellEl(c) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.ready ? '' : ' dim');
+    b.dataset.sessionId = c.id;
+    var label = sessionLabel(c.s);
+    b.setAttribute('aria-label', c.s.name || label);
+    var wrap = document.createElement('span');
+    wrap.className = 'gl-sw-avwrap';
+    wrap.appendChild(sessionAvatarEl(c.s, 40));
+    var dot = document.createElement('span');
+    dot.className = 'gl-sw-dot ' + c.st;
+    wrap.appendChild(dot);
+    var lab = document.createElement('span');
+    lab.className = 'gl-sw-label';
+    lab.textContent = label;
+    b.appendChild(wrap);
+    b.appendChild(lab);
+    var timer = null, held = false, sx = 0, sy = 0;
+    function stop() { clearTimeout(timer); timer = null; }
+    b.addEventListener('pointerdown', function (e) {
+      held = false; sx = e.clientX; sy = e.clientY;
+      stop();
+      timer = setTimeout(function () { timer = null; held = true; openSwitchMenu(c.s, b, true); }, SWITCH_HOLD_MS);
+    });
+    b.addEventListener('pointermove', function (e) { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) stop(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, stop); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () {
+      if (held) { held = false; return; }
+      if (c.cur) return;
+      if (queueMode) clearIfDone(switcherModel().cells.filter(function (x) { return x.cur; })[0]);
+      switchTo(c.s);
+    });
+    return b;
+  }
+
+  /** Keeps the current cell fully visible without moving the row when it already is. */
+  function scrollSwitcherToCurrent() {
+    var cell = swCellsEl.querySelector('.gl-sw-cell.cur');
+    if (!cell) return;
+    if (cell.offsetLeft < swCellsEl.scrollLeft) swCellsEl.scrollLeft = cell.offsetLeft;
+    else if (cell.offsetLeft + cell.offsetWidth > swCellsEl.scrollLeft + swCellsEl.clientWidth) swCellsEl.scrollLeft = cell.offsetLeft + cell.offsetWidth - swCellsEl.clientWidth;
+  }
+
+  function leaveDetail() {
+    if (!detail) return;
+    clearTimeout(detail.timer);
+    // Unsent screenshots are not kept: drop their blobs rather than leak them.
+    detail.attachments.slice().forEach(function (a) { removeReplyAttachment(a.localId); });
+  }
+  /** Opens another session in place: no launcher flash, the old one's draft is already saved per session. */
+  function switchTo(s) {
+    leaveDetail();
+    clearError('transcript');
+    clearError('reply');
+    openDetail(s);
+    scrollSwitcherToCurrent();
+  }
+
+  function hideSentBar() { clearTimeout(swSentTimer); swSentEl.classList.add('gl-hidden'); }
+  function showSentBar(c) {
+    clearTimeout(swSentTimer);
+    swSentTextEl.textContent = 'Sent to ' + sessionLabel(c.s);
+    swSentEl.classList.remove('gl-hidden');
+    swSentEl.onSentBack = function () { hideSentBar(); switchTo(c.s); };
+    swSentTimer = setTimeout(hideSentBar, SENT_BAR_MS);
+  }
+  document.getElementById('sw-sent-back').addEventListener('click', function () { swSentEl.onSentBack(); });
+
+  /** Leave the open session for the next ready one: after a send (it is replied to) or a Skip. */
+  function advanceQueue(kind) {
+    var model = switcherModel();
+    var cur = model.cells.filter(function (c) { return c.cur; })[0];
+    var next = nextReady(model, cur.id);
+    clearIfDone(cur);
+    if (kind === 'send') markReplied(detail.info);
+    if (next) switchTo(next.s); else showCaughtUp();
+    if (kind === 'send') showSentBar(cur);
+  }
+
+  function renderCaughtBody() {
+    var el = detailScrollEl;
+    el.innerHTML = '';
+    var box = document.createElement('div');
+    box.className = 'gl-caught';
+    box.innerHTML = '<div class="gl-caught-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></div><div class="gl-caught-title">All caught up</div>';
+    var working = switcherModel().cells.filter(function (c) { return isBusyState(c.st); });
+    if (working.length) {
+      var label = document.createElement('div');
+      label.className = 'gl-recent-group-label';
+      label.textContent = 'Working';
+      var card = document.createElement('div');
+      card.className = 'gl-card';
+      working.forEach(function (c) { card.appendChild(renderRecentRow(c.s)); });
+      box.appendChild(label);
+      box.appendChild(card);
+    }
+    el.appendChild(box);
+  }
+  function pollCaught() {
+    clearTimeout(swPollTimer);
+    swPollTimer = setTimeout(function () {
+      if (!caughtUp || document.hidden) return;
+      refreshSwitcher().then(pollCaught);
+    }, CAUGHT_POLL_MS);
+  }
+  function showCaughtUp() {
+    leaveDetail();
+    detail = null;
+    caughtUp = true;
+    clearError('transcript');
+    clearError('reply');
+    detailEl.classList.add('caught-up');
+    detailNameEl.textContent = 'Sessions';
+    renderCaughtBody();
+    renderSwitcher();
+    pollCaught();
+  }
+
+  /** Re-reads the session list so the row follows the box; runs with each transcript poll. */
+  function refreshSwitcher() {
+    return authedFetch('/sessions/recent').then(function (res) {
+      if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
+      return res.json();
+    }).then(function (json) {
+      lastSessions = Array.isArray(json.sessions) ? json.sessions : [];
+      localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: lastSessions }));
+      pruneCleared(lastSessions);
+      renderSwitcher();
+      if (caughtUp) renderCaughtBody();
+      clearError('recent');
+    }).catch(function (err) { showFail("Couldn't load", err, 'recent'); });
+  }
+
+  swToggleEl.addEventListener('click', function () {
+    queueMode = !queueMode;
+    localStorage.setItem(QUEUE_MODE_KEY, queueMode ? '1' : '0');
+    renderSwitcher();
+  });
+  swSkipEl.addEventListener('click', function () { if (detail) advanceQueue('skip'); });
+
+  // --- hold menu + label rename
+  function closeSwitchMenu() { swMenuBackdropEl.hidden = true; }
+  function openSwitchMenu(s, anchor, above) {
+    var r = anchor.getBoundingClientRect();
+    var pinBtn = document.getElementById('sw-menu-pin');
+    pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
+    swMenuBackdropEl.hidden = false;
+    swMenuOpenedAt = Date.now();
+    swMenuEl.style.left = Math.max(8, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 8)) + 'px';
+    if (above) { swMenuEl.style.top = 'auto'; swMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
+    else { swMenuEl.style.bottom = 'auto'; swMenuEl.style.top = (r.bottom + 6) + 'px'; }
+    swMenuBackdropEl.onMenuPin = function () {
+      closeSwitchMenu();
+      togglePin(s);
+      if (detail) renderDetailHeader();
+      rerenderRecent();
+    };
+    swMenuBackdropEl.onMenuRename = function () { closeSwitchMenu(); openRename(s); };
+  }
+  swMenuBackdropEl.addEventListener('click', function (e) {
+    if (e.target === swMenuBackdropEl && Date.now() - swMenuOpenedAt > 350) closeSwitchMenu();
+  });
+  document.getElementById('sw-menu-pin').addEventListener('click', function () { swMenuBackdropEl.onMenuPin(); });
+  document.getElementById('sw-menu-rename').addEventListener('click', function () { swMenuBackdropEl.onMenuRename(); });
+  detailAvatarEl.addEventListener('click', function () { openSwitchMenu(detail.info, detailAvatarEl, false); });
+
+  function openRename(s) {
+    swRenameId = rowSessionId(s);
+    swRenameInputEl.value = sessionLabel(s);
+    swRenameEl.hidden = false;
+    swRenameInputEl.focus();
+    swRenameInputEl.select();
+  }
+  function saveRename() {
+    var labels = readMap(LABELS_KEY);
+    var word = swRenameInputEl.value.trim();
+    if (word) labels[swRenameId] = word; else delete labels[swRenameId];
+    writeMap(LABELS_KEY, labels);
+    swRenameEl.hidden = true;
+    renderSwitcher();
+  }
+  document.getElementById('sw-rename-save').addEventListener('click', saveRename);
+  swRenameInputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRename(); });
+  swRenameEl.addEventListener('click', function (e) { if (e.target === swRenameEl) swRenameEl.hidden = true; });
 
   // Native calls this when a notify push is tapped: open that session's chat from the live list.
   window.openSessionChat = function (arg) {
@@ -4818,12 +5229,12 @@
   };
 
   function closeDetail() {
-    if (detail) {
-      clearTimeout(detail.timer);
-      // Unsent screenshots are not kept: drop their blobs rather than leak them.
-      detail.attachments.slice().forEach(function (a) { removeReplyAttachment(a.localId); });
-    }
+    leaveDetail();
     detail = null;
+    caughtUp = false;
+    detailEl.classList.remove('caught-up');
+    clearTimeout(swPollTimer);
+    hideSentBar();
     clearError('transcript');
     clearError('reply');
     document.body.classList.remove('detail-mode');
@@ -4922,7 +5333,7 @@
     flushReplies();
   }
 
-  function sendReply(entry) {
+  function sendReply(entry, advance) {
     var d = detail;
     if (!d) return;
     if (entry) {
@@ -4947,6 +5358,8 @@
       shots.forEach(function (a) { if (a.objectUrl) { try { URL.revokeObjectURL(a.objectUrl); } catch (e) { /* ignore */ } } });
       renderReplyThumbs();
       queueReply(d, entry);
+      if (entry.status === 'failed') return;
+      if (advance) advanceQueue('send'); else markReplied(d.info);
     }
     if (!shots.length) { commit(); return; }
     // The blobs must be on disk before the queued reply can refer to them.
@@ -4960,7 +5373,7 @@
     });
   }
 
-  sendBtn.addEventListener('click', function () { sendReply(null); });
+  sendBtn.addEventListener('click', function () { sendReply(null, queueMode); });
   detailAttachBtn.addEventListener('click', function () { detailAttachInput.click(); });
   detailAttachInput.addEventListener('change', function () {
     var files = Array.prototype.slice.call(detailAttachInput.files || []);
@@ -4996,7 +5409,7 @@
   // Sessions is a tab root (no navigation stack to pop), so Back only exists
   // in the detail view; CSS hides it on the list via body.detail-mode.
   backBtn.addEventListener('click', function () {
-    if (detail) closeDetail();
+    if (detail || caughtUp) closeDetail();
   });
 
   if (window.visualViewport) {
