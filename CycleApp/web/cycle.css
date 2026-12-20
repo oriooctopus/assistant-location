@@ -1751,3 +1751,5 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .simev{margin:2px 0 6px 4px}
 .evp .insbar textarea{box-sizing:border-box;min-width:0}
 .evp .simt{font-size:20px}
+.evp .insta{flex:1 1 0;min-width:0}
+.insp .hd h2.simt{font-size:18px}
