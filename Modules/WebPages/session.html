@@ -4138,15 +4138,14 @@
 
   var stateDisplayFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-  // Same grouping, order and glyphs as the terminal agents view. Interactive
-  // terminal sessions (not shown there) go last, since they can't be replied to here.
+  // Match order (first match wins). Working is drawn last, at the bottom of the list (`last`).
   var RECENT_GROUPS = [
     { label: 'Failed to send', failed: true, match: function (s) { return s.kind === 'pending' && s.failed; } },
     { label: 'Voice notes', match: function (s) { return s.kind === 'pending' && s.held; } },
     { label: 'Sending', match: function (s) { return s.kind === 'pending'; } },
     { label: 'Needs input', match: function (s) { return s.state === 'blocked'; } }, // includes the box's unanswered skill questions
     { label: 'Not started', match: function (s) { return s.kind === 'submission' && s.state !== 'starting'; } },
-    { label: 'Working', match: function (s) { return s.kind === 'submission' ? s.state === 'starting' : (s.kind !== 'interactive' && isBusyState(s.state)); } },
+    { label: 'Working', last: true, match: function (s) { return s.kind === 'submission' ? s.state === 'starting' : (s.kind !== 'interactive' && isBusyState(s.state)); } },
     { label: 'Completed', match: function (s) { return s.kind !== 'interactive'; } },
     { label: 'Terminal', match: function () { return true; } },
   ];
@@ -4546,6 +4545,7 @@
       }
     }
     var left = sessions.slice().sort(function (a, b) { return (b.activityAt || b.startedAt || 0) - (a.activityAt || a.startedAt || 0); });
+    var lastGroupEl = null;
     [{ label: 'Pinned', match: isPinned }].concat(RECENT_GROUPS).forEach(function (g) {
       var members = left.filter(g.match);
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
@@ -4553,8 +4553,9 @@
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
       var built = recentGroupEl(g.label, members, !q);
       if (g.failed) built.label.classList.add('failed');
-      recentListEl.appendChild(built.group);
+      if (g.last) lastGroupEl = built.group; else recentListEl.appendChild(built.group);
     });
+    if (lastGroupEl) recentListEl.appendChild(lastGroupEl);
     if (q && (relatedShown.length || relatedPending)) {
       shown = shown.concat(relatedShown);
       var rbuilt = recentGroupEl('Related', relatedShown, false);

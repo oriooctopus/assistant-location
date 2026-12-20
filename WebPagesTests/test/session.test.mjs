@@ -756,7 +756,7 @@ test('a Start that hit a network failure is replayed with the SAME idempotencyKe
   await context.close();
 });
 
-test('the recent-sessions list groups like the agents view: Needs input, Working, Completed, Terminal, with summary and short age', async () => {
+test('the recent-sessions list groups Needs input, Completed, Terminal, then Working at the bottom, with summary and short age', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
@@ -784,9 +784,9 @@ test('the recent-sessions list groups like the agents view: Needs input, Working
   })));
   assert.deepEqual(groups, [
     { label: 'Needs input', rows: [['✻', 'Ship it', 'approve Bash: rm -rf', '1m']] },
-    { label: 'Working', rows: [['●', 'Fix the bug', 'building the fix', '2m']] },
     { label: 'Completed', rows: [['✻', 'New done', '', '1h'], ['✻', 'Old done', 'It is live', '2d']] },
     { label: 'Terminal', rows: [['·', 'assistant-72', '', '30s']] },
+    { label: 'Working', rows: [['●', 'Fix the bug', 'building the fix', '2m']] },
   ]);
   await context.close();
 });
