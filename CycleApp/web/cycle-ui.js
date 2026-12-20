@@ -2408,6 +2408,30 @@ function insLogCard(m) {
   return '<div class="inslog' + (up ? ' up' : '') + '" aria-label="' + kinds.map(function (k) { return names[k]; }).join(', ') + '"' + (tap ? ' role="button" data-a="updetail:' + uid + '"' : '') + '><i class="gl">' + badges + '</i><div>' +
     lines.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + nt.map(function (t) { return '<span class="nt">' + esc(t) + '</span>'; }).join('') + '</div>' + (tap ? ic('chevr', 'chv') : '') + '</div>';
 }
+// Under a message where he asked to discuss something with his therapist: the box (therapy.mjs) sets m.therapy = {state: pending|added|none, brief, item, title}.
+// Pending shows the spinner until the brief is built; added opens the Therapy screen; none says plainly it did not make the brief.
+function insTherapyCard(m) {
+  var t = m.therapy; if (!t) return '';
+  if (t.state === 'pending') return '<div class="inslog up" aria-label="Adding to therapy"><i class="gl"><i class="spin"></i></i><div><span>Adding to therapy\u2026</span></div></div>';
+  if (t.state === 'none') return '<div class="inslog" aria-label="Not added to therapy"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>Not added to therapy</span></div></div>';
+  var d = t.brief;
+  return '<div class="inslog up" role="button" aria-label="Added to therapy" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1] + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
+}
+// The box builds the brief after the answer (a model call); poll the chat until the message's card resolves, so the spinner never hangs.
+function insTherapyWait(id, idx) {
+  var end = Date.now() + 150000;
+  (async function () {
+    var t = { state: 'none' };
+    while (Date.now() < end) {
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      var c; try { c = await St.ins.peek(id); } catch (e) { if (e instanceof TypeError || e.offline) continue; throw e; }
+      var bt = c && c.messages[idx] && c.messages[idx].therapy;
+      if (bt && bt.state !== 'pending') { t = bt; break; }
+    }
+    var conv = St.ins.local(id); if (!conv || !conv.messages[idx]) return;
+    conv.messages[idx].therapy = t; await St.ins.putLocal(conv); render();
+  })().catch(function (e) { showErr(plain(e)); });
+}
 // The chat heard him describe a fight (answer.fightStart, from a hidden <fight> block): a card that opens the Log fight screen prefilled.
 // Nothing is created until he saves that screen; S.priv.chatFights[start id] then holds the marker, so the card reads Fight logged and opens it.
 function chatFightMarker(id) { var mk = S.rows.fight_markers[S.priv.chatFights[id]]; return mk && !mk.deleted_at ? mk : null; }
@@ -2507,7 +2531,7 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     var ths = insBubbleThumbs(m, i);
     if (ui.insEdit === i) return '<div class="im u ed">' + ths + '<textarea data-d="ins_edit" rows="2" aria-label="Edit">' + esc(val('ins_edit', m.text)) + '</textarea><div class="ia"><span class="txtbtn" data-a="insedit:-1">Cancel</span><span class="txtbtn" data-a="inseditsend:' + i + '">Send</span></div></div>';
     var nx = msgs[i + 1], lg = nx && ((nx.logged && nx.logged.length) || nx.upsetStart);
-    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, false) + jrnlBtn(i, true) : '') + '</div>');
+    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, false) + jrnlBtn(i, true) : '') + '</div>') + insTherapyCard(m);
   }
   var last = i === msgs.length - 1;
   if (busy && regen && last) return ''; // its replacement is streaming in below; the old text comes back as version 1/2 when it finishes
@@ -3816,6 +3840,7 @@ async function insGo(id, p, regen) {
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
         conv.updated_at = at; conv.model = ev.model; delete conv.local; delete insBusy[id]; delete insStream[id]; delete insAuto[id]; clearInterval(run.tick);
         insUpsetSync(conv);
+        if (ev.therapy && !regen) { conv.messages[conv.messages.length - 2].therapy = { state: 'pending' }; insTherapyWait(id, conv.messages.length - 2); }
         St.ins.putLocal(conv).then(function () { render(); insScroll(); insFollowRefresh(); if (!ev.stopped) return insDrain(id); }).catch(function (e) { showErr(plain(e)); });
         ui.insDsReq = false; // fights may have changed: the next block on screen re-fetches the datasets
         return;
