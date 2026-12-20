@@ -3234,11 +3234,12 @@ function evTyped(k, v) {
   var cm = /^c\.(.+)\.(text|from|to)$/.exec(p[2]);
   if (m) { var f = s.fields.filter(function (x) { return x.id === m[1]; })[0]; if (!f) return; f[m[2]] = v; if (m[2] === 'text') ui.evEdit = f.id; evMark(s, 'fields'); }
   else if (cm) { var c = evCtx(s).filter(function (x) { return x.id === cm[1]; })[0]; if (!c) return; c[cm[2]] = cm[2] === 'text' ? v : evIso(v); evMark(s, 'context'); }
-  else if (p[2] === 'why' || /^wrong\./.test(p[2])) {
-    var nt = s.notes = s.notes || { why: '', wrong: {} }; nt.wrong = nt.wrong || {};
-    if (p[2] === 'why') nt.why = v; else nt.wrong[p[2].slice(6)] = v;
+  else if (/^(good|wrong)\./.test(p[2])) {
+    var nt = s.notes = s.notes || { good: {}, wrong: {} }, kind = p[2].split('.')[0]; nt[kind] = nt[kind] || {};
+    nt[kind][p[2].slice(kind.length + 1)] = v;
     evMark(s, 'notes');
   }
+  else if (p[2] === 'tldr') { s.tldr = v; s.tldr_stale = false; evMark(s, 'tldr'); }
   else if (p[2] === 'at') { s.at = evIso(v); evMark(s, 'at'); }
   else { s[p[2]] = v; evMark(s, p[2]); }
   evSchedule(s.id, 600);
@@ -3327,13 +3328,32 @@ function evGen(id) {
     }, function (e) { s.gen = null; render(); throw e; });
   });
 }
-// The tap shows its result at once (selection, status, reference); the box answer only reconciles.
-function evPick(id, cid) {
+// The tap shows its result at once (rating, tab label, status, reason box); the box answer only reconciles. Tapping the same rating again clears it.
+function evRate(id, cid, r) {
   var s = evById(id); if (!s) return;
-  var c = (s.cands || []).filter(function (x) { return x.id === cid; })[0], was = s.pick && s.pick.id !== 'none';
-  s.pick = { id: cid }; evMark(s, 'pick'); s.reference = c ? c.text : '';
-  if (c) s.status = 'picked'; else if (was && s.status === 'picked') s.status = 'seed';
-  render(); return evFlush(id);
+  var rt = s.ratings = s.ratings || {}, had = Object.keys(rt).length > 0;
+  if (rt[cid] === r) delete rt[cid]; else rt[cid] = r;
+  evMark(s, 'ratings');
+  var has = Object.keys(rt).length > 0;
+  if (has) s.status = 'picked'; else if (had && s.status === 'picked') s.status = 'seed';
+  render();
+  if (rt[cid] === 'bad') { var el = document.querySelector('[data-d="ev:' + id + ':wrong.' + cid + '"]'); if (el) el.focus(); }
+  return evFlush(id);
+}
+// TL;DR: the box writes it lazily (one call when its inputs changed); his own edit stays.
+function evTldr(id) {
+  ui.evTl = ui.evTl || {}; if (ui.evTl[id]) return; ui.evTl[id] = 1;
+  return insTry('Couldn’t write the TL;DR', function () {
+    return St.ins.call('POST', '/insights/evals/' + id + '/tldr', {}).then(function (r) {
+      var s = evById(id); if (!s) return;
+      if ((s._d || []).indexOf('tldr') < 0) { s.tldr = r.scenario.tldr; s.tldr_stale = r.scenario.tldr_stale; }
+      delete ui.evTl[id]; return St.ins.setX('evals', evList()).then(render);
+    }, function (e) { ui.evTl[id] = 'failed'; render(); throw e; }); // stays set: no retry loop until the screen is reopened
+  });
+}
+function evTldrBlock(s) {
+  if (s.tldr_stale && !(s._d || []).some(function (k) { return k === 'tldr'; })) setTimeout(function () { evTldr(s.id); }, 0);
+  return '<p class="evl">TL;DR</p>' + (s.tldr_stale && !s.tldr && (ui.evTl || {})[s.id] === 1 ? '<div class="im a ld"><i class="spin"></i></div>' : '<textarea class="inp evtldr" data-d="ev:' + s.id + ':tldr" rows="3" maxlength="2000" aria-label="TL;DR">' + esc(s.tldr || '') + '</textarea>');
 }
 function evGists(id) {
   return insTry('Couldn’t label the answers', function () {
@@ -3345,24 +3365,24 @@ function evGists(id) {
   });
 }
 function evCards(s) {
-  var g = s.gen, c = s.cands || [], nt = s.notes || { why: '', wrong: {} }, pk = s.pick && s.pick.id, real = pk && pk !== 'none', dk = function (w) { return 'ev:' + s.id + ':' + w; };
+  var g = s.gen, c = s.cands || [], nt = s.notes || { good: {}, wrong: {} }, rt = s.ratings || {}, dk = function (w) { return 'ev:' + s.id + ':' + w; };
   var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
     (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (s.stale && !evRunning(s) ? '<small class="evstale">Earlier answer changed, regenerate</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
   if (!c.length) return h;
-  var ti = ui.evTab && ui.evTab[s.id] != null ? ui.evTab[s.id] : Math.max(0, c.findIndex(function (x) { return x.id === pk; }));
+  var ti = ui.evTab && ui.evTab[s.id] != null ? ui.evTab[s.id] : Math.max(0, c.findIndex(function (x) { return rt[x.id] === 'good'; }));
   if (ti >= c.length) ti = 0;
   if (c.some(function (x) { return !x.gist; }) && !(ui.evGist || (ui.evGist = {}))[s.id]) { ui.evGist[s.id] = 1; setTimeout(function () { evGists(s.id); }, 0); }
   h += '<div class="evtabs" role="tablist">' + c.map(function (x, i) {
-    return '<span class="evtab' + (i === ti ? ' act' : '') + (pk === x.id ? ' picked' : '') + '" data-a="evtab:' + s.id + '|' + i + '" role="tab" aria-selected="' + (i === ti) + '"><b>' + EV_LET[i] + '</b><small>' + esc(x.gist || '') + '</small></span>';
+    var r = rt[x.id];
+    return '<span class="evtab' + (i === ti ? ' act' : '') + (r ? ' ' + r : '') + '" data-a="evtab:' + s.id + '|' + i + '" role="tab" aria-selected="' + (i === ti) + '"><b>' + EV_LET[i] + (r ? ' <i class="evm" aria-label="' + r + '">' + (r === 'good' ? '✓' : '✗') + '</i>' : '') + '</b><small>' + esc(x.gist || '') + '</small></span>';
   }).join('') + '</div>';
   h += '<div class="evcands">' + c.map(function (x, i) {
     if (i !== ti) return '';
-    var on = pk === x.id;
-    return '<div class="evcw"><div class="evcand' + (on ? ' on' : '') + '" data-a="evpick:' + s.id + '|' + x.id + '" role="button" aria-pressed="' + on + '"><div class="evch"><b>' + EV_LET[i] + '</b><span class="evrad"></span></div><div class="evcb" data-fl="' + s.id + '|' + x.id + '">' + insBody(x.text, -10 - i, 0, null, false) + '</div></div>' + flgList(s, x.id) +
-      (pk && !on ? '<input class="inp evwrong" data-d="' + dk('wrong.' + x.id) + '" value="' + esc((nt.wrong || {})[x.id] || '') + '" maxlength="8000" placeholder="What’s wrong with this one" aria-label="What’s wrong with ' + EV_LET[i] + '">' : '') + '</div>';
+    var r = rt[x.id], rb = function (w, label) { return '<span class="evrb ' + w + (r === w ? ' on' : '') + '" data-a="evrate:' + s.id + '|' + x.id + '|' + w + '" role="button" aria-pressed="' + (r === w) + '">' + label + '</span>'; };
+    return '<div class="evcw"><div class="evcand' + (r ? ' ' + r : '') + '"><div class="evch"><b>' + EV_LET[i] + '</b><span class="evrbs">' + rb('good', 'Good') + rb('bad', 'Bad') + '</span></div><div class="evcb" data-fl="' + s.id + '|' + x.id + '">' + insBody(x.text, -10 - i, 0, null, false) + '</div></div>' + flgList(s, x.id) +
+      (r === 'bad' ? '<input class="inp evwrong" data-d="' + dk('wrong.' + x.id) + '" value="' + esc((nt.wrong || {})[x.id] || '') + '" maxlength="8000" placeholder="What’s wrong with this one" aria-label="What’s wrong with ' + EV_LET[i] + '">' : '') +
+      (r === 'good' ? '<input class="inp evwrong" data-d="' + dk('good.' + x.id) + '" value="' + esc((nt.good || {})[x.id] || '') + '" maxlength="8000" placeholder="Why good (optional)" aria-label="Why ' + EV_LET[i] + ' is good">' : '') + '</div>';
   }).join('') + '</div>';
-  h += '<span class="evnone' + (pk === 'none' ? ' on' : '') + '" data-a="evpick:' + s.id + '|none" role="button" aria-pressed="' + (pk === 'none') + '">None are good</span>';
-  if (real) h += '<p class="evl">Why this one</p><textarea class="inp" data-d="' + dk('why') + '" rows="3" maxlength="8000" aria-label="Why this one">' + esc(nt.why) + '</textarea>';
   return h;
 }
 // ---- Flag a span ("Didn't like this"): long-press a sentence of a rendered answer. Chat keeps it as message.flags (the box turns it into a lesson);
@@ -3459,20 +3479,20 @@ document.addEventListener('click', function (e) { if (flgHold) { flgHold = false
 document.addEventListener('contextmenu', function (e) { var g = e.target.closest && !ui.sheet && flgTarget(e.target); if (g) { e.preventDefault(); guard(function () { flgOpen(g, e.clientX, e.clientY); })(); } });
 function evDerivePanel() {
   var d = ui.evDerive; if (!d) return '';
-  var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more picks</small>' : '') + '</div>';
+  var run = d.run, h = '<div class="evder"><div class="evgen"><span class="mdl evimp" data-a="evderive" role="button">' + (ui.evDeriving || (run && run.status === 'running') ? '<i class="spin"></i>' : '') + 'Derive rules</span>' + (d.needs > 0 ? '<small>Needs ' + d.needs + ' more rated</small>' : '') + '</div>';
   if (run && run.status === 'failed') h += '<p class="evfail">' + esc(run.error) + '</p>';
   if (run && run.status === 'done') {
-    h += '<p class="evl">Matched ' + run.items.filter(function (i) { return i.match; }).length + ' of ' + run.items.length + ' held-out picks (' + Math.round(run.match_rate * 100) + '%)</p>' +
+    h += '<p class="evl">Agreed on ' + Math.round(run.agreement * 100) + '% of ' + run.rated_candidates + ' rated answers' + (run.top_rate == null ? '' : '; its top choice was one of your Goods ' + Math.round(run.top_rate * 100) + '%') + '</p>' +
       '<p class="evl">' + (run.alongside ? 'Saved as ' + esc(run.rulebook_file) + '; your edited note was left as it is' : 'Saved as ' + esc(run.rulebook_file)) + '</p>' +
-      run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b><p>Your reason: ' + esc(m.why || '-') + '</p><p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
+      run.misses.map(function (m) { return '<div class="evmiss" data-a="evopen:' + m.id + '"><b>' + esc(m.title || 'Untitled') + '</b>' + m.wrong_labels.map(function (w) { return '<p>You: ' + w.human + ', grader: ' + w.grader + (w.why ? ' (' + esc(w.why) + ')' : '') + '</p>'; }).join('') + (m.top_ok === false ? '<p>Its top choice was not one of your Goods</p>' : '') + '<p>Grader: ' + esc(m.rationale) + '</p></div>'; }).join('') +
       (d.note ? '<span class="txtbtn" data-a="evnotetog">' + (ui.evNote ? 'Hide rulebook' : 'Show rulebook') + '</span>' + (ui.evNote ? '<div class="evnote">' + C.mdToHtml(d.note) + '</div>' : '') : '');
   }
   return h + '</div>';
 }
 function evRow(s) {
-  var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status;
+  var prev = (s.message || '').replace(/\s+/g, ' ').trim(), st = s.status, rv = Object.keys(s.ratings || {}).map(function (k) { return s.ratings[k]; }), ng = rv.filter(function (x) { return x === 'good'; }).length, nb = rv.length - ng;
   var btn = function (to, label) { return '<span class="evt" data-a="evstatus:' + s.id + '|' + to + '" role="button">' + label + '</span>'; };
-  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + '<small>' + esc(prev) + '</small></span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
+  return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length ? '<small class="evrc">' + ng + ' good · ' + nb + ' bad</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
     (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
 }
 SCREEN.evals = function () {
@@ -3569,7 +3589,7 @@ SCREEN.evaldetail = function () {
   var ctxBtns = '<div class="insmenu evchips"><span data-a="evcadd:texts">+ Texts</span><span data-a="evcadd:ee">+ ee group</span><span data-a="evcfights">+ Fight' + (fl === 'load' ? spin : '') + '</span><span data-a="evcadd:turns">+ Earlier turns</span></div>' +
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
-    '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg +
+    '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg + (loaded ? evTldrBlock(s) : '') +
     (hasIdeal ? ta('message', 'Message', s.message) + ideal : '') +
     (loaded ? (evPoll(), evCards(s)) : '') + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (hasIdeal ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
@@ -5446,7 +5466,7 @@ var ACT = {
   evedit: function (id) { ui.evEdit = id; render(); var el = document.querySelector('[data-f="' + id + '"] textarea'); if (el) { el.focus(); evFit(el); } },
   flagsave: function (a) { return flgSave(a === '1'); },
   evflgdel: function (a) { var p = a.split('|'), s = evById(p[0]); if (!s) return; s.critiques = (s.critiques || []).filter(function (k) { return k.id !== p[1]; }); evMark(s, 'critiques'); render(); evSchedule(s.id, 0); },
-  evpick: function (a) { var p = a.split('|'); return evPick(p[0], p[1]); },
+  evrate: function (a) { var p = a.split('|'); return evRate(p[0], p[1], p[2]); },
   evnotetog: function () { ui.evNote = !ui.evNote; render(); },
   evderive: function () {
     if (ui.evDeriving) return;

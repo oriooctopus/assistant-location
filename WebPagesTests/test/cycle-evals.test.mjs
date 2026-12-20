@@ -77,6 +77,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
   const boxFor = (state) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: state.list } };
     if (req.path === '/insights/evals/derive') return { status: 200, body: state.derive || { picks: 3, needs: 22, run: null, note: '' } };
+    if (req.path.endsWith('/tldr')) { const g = state.list.find((x) => req.path.includes(x.id)); state.tldrCalls = (state.tldrCalls || 0) + 1; g.tldr = 'They argued about money. He felt unheard and wanted a plan.'; g.tldr_stale = false; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/gists')) { const g = state.list.find((x) => req.path.includes(x.id)); g.cands.forEach((c, i) => { c.gist = 'Gist ' + 'ABCD'[i]; }); state.gistCalls = (state.gistCalls || 0) + 1; return { status: 200, body: { scenario: g } }; }
     if (req.path.endsWith('/generate')) { const g = state.list.find((x) => req.path.includes(x.id)); g.gen = { status: 'running', done: 1, total: 4 }; state.genCalls = (state.genCalls || 0) + 1; setTimeout(() => { g.gen = { status: 'done', total: 4 }; g.cands = state.newCands; }, 300); return { status: 200, body: { scenario: g } }; }
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup', '/insights/therapy': 'therapy' }[req.path]; return k ? { status: 200, body: { [k]: k === 'followup' ? null : [] } } : undefined; }
@@ -287,7 +288,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('best of 4: Generate 4 spins then shows 4 cards; the pick is instant even while the box refuses; notes and None save', async () => {
+  test('best of 4: Generate 4 spins then shows 4 cards; ratings show instantly even while the box refuses; Bad opens its reason; several Good; reasons save', async () => {
     const T = (n) => ({ id: 'cand000' + n, text: 'Answer ' + 'ABCD'[n] + ' <example>ex' + n + '</example>' });
     const state = { newCands: [0, 1, 2, 3].map(T), list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands: [], gen: null }] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
@@ -313,21 +314,33 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.click('.evcand .xchip'); assert.equal(await o.page.locator('.evcand .xchip.on').count(), 1);
     await o.page.click('.evtab >> nth=1');
     state.fail = true; // the box refuses: the tap still shows
-    await o.page.click('.evcand');
-    assert.equal(await o.page.locator('.evcand.on').count(), 1); assert.equal(await o.page.locator('.evtab.picked').count(), 1);
-    assert.match(await o.page.textContent('.evcand.on'), /Answer B/);
-    assert.equal(await o.page.locator('.evwrong').count(), 0);
+    // ratings: each tap shows on the same frame (card, tab label, reason box) before any box answer
+    const rated = () => o.page.evaluate(() => ({ cls: document.querySelector('.evcand').className, tab: [...document.querySelectorAll('.evtab')].map((e) => e.querySelector('b').textContent.trim()), reason: !!document.querySelector('.evwrong'), focused: document.activeElement && document.activeElement.className }));
+    assert.deepEqual(await rated(), { cls: 'evcand', tab: ['A', 'B', 'C', 'D'], reason: false, focused: '' }, 'unrated by default');
+    await o.page.evaluate(() => document.querySelector('.evrb.good').click()); // B Good: read in the same task as the tap, before any await
+    const g = await rated();
+    assert.equal(g.cls, 'evcand good'); assert.deepEqual(g.tab, ['A', 'B ✓', 'C', 'D']); assert.equal(g.reason, true); assert.match(await o.page.getAttribute('.evwrong', 'placeholder'), /Why good/);
+    assert.equal(await o.page.locator('.evtab.good').count(), 1); assert.equal(await o.page.locator('.evrb.good.on').count(), 1);
     await o.page.click('.evtab >> nth=0');
-    assert.equal(await o.page.locator('.evwrong').count(), 1);
+    await o.page.evaluate(() => document.querySelector('.evrb.bad').click());
+    const b = await rated();
+    assert.equal(b.cls, 'evcand bad'); assert.deepEqual(b.tab, ['A ✗', 'B ✓', 'C', 'D']); assert.match(b.focused, /evwrong/, 'Bad opens its reason with focus');
+    assert.match(await o.page.getAttribute('.evwrong', 'placeholder'), /What’s wrong/);
     await o.page.fill('.evwrong', 'too cold');
-    await o.page.fill('[data-d$=":why"]', 'warm opener');
+    await o.page.click('.evtab >> nth=1'); await o.page.fill('.evwrong', 'warm opener');
+    await o.page.click('.evtab >> nth=2'); await o.page.click('.evrb.good'); // several Good together
+    assert.deepEqual((await rated()).tab, ['A ✗', 'B ✓', 'C ✓', 'D']);
+    await o.page.click('.evrb.good'); // same rating again clears it
+    assert.deepEqual((await rated()).tab, ['A ✗', 'B ✓', 'C', 'D']);
+    await o.page.click('.evrb.good');
     state.fail = false;
     await o.page.waitForTimeout(900);
-    await o.page.click('.evnone');
+    await o.page.click('.evtab >> nth=3'); await o.page.click('.evrb.bad');
     await o.page.waitForFunction(() => !document.querySelector('.im.err'));
-    assert.equal(await o.page.locator('.evcand.on').count(), 0); assert.equal(await o.page.locator('.evnone.on').count(), 1);
+    assert.equal(await o.page.locator('.evnone').count(), 0, 'None are good is gone'); assert.equal(await o.page.locator('textarea[aria-label="Why this one"]').count(), 0);
     const sent = state.list[0];
-    assert.equal(sent.pick.id, 'none'); assert.equal(sent.notes.why, 'warm opener'); assert.equal(sent.notes.wrong.cand0000, 'too cold');
+    assert.deepEqual(sent.ratings, { cand0000: 'bad', cand0001: 'good', cand0002: 'good', cand0003: 'bad' });
+    assert.equal(sent.notes.good.cand0001, 'warm opener'); assert.equal(sent.notes.wrong.cand0000, 'too cold');
     await o.context.close();
   });
 
@@ -380,7 +393,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.page.tap('[data-a="flagsave:0"]');
     await o.page.waitForSelector('mark.flg');
     assert.equal(await o.page.textContent('mark.flg'), 'Give her space with the door open.', 'marked on the same frame, offline');
-    assert.equal(await o.page.locator('.evcand.on').count(), 0, 'the long-press did not pick the card');
+    assert.equal(await o.page.locator('.evcand.good, .evcand.bad').count(), 0, 'the long-press did not rate the card');
     await o.page.waitForSelector('.im.err');
     await o.context.setOffline(false);
     await o.page.click('.im.err');
@@ -406,12 +419,41 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('Derive rules panel: plain "needs more picks" state', async () => {
+  test('Derive rules panel: plain "needs more rated" state', async () => {
     const state = { list: [sc(A, 'picked', 'T', 'm')] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openEvals(o);
     await o.page.waitForSelector('.evder');
-    assert.match(await o.page.textContent('.evder'), /Derive rules\s*Needs 22 more picks/);
+    assert.match(await o.page.textContent('.evder'), /Derive rules\s*Needs 22 more rated/);
+    await o.context.close();
+  });
+
+  test('list row shows the rated count; a finished derive run shows per-answer agreement and the top-choice rate', async () => {
+    const state = { list: [sc(A, 'picked', 'T', 'm', { ratings: { c1: 'good', c2: 'good', c3: 'bad' } }), sc(B, 'seed', 'U', 'n')],
+      derive: { picks: 30, needs: 0, note: '', run: { status: 'done', agreement: 0.75, rated_candidates: 40, top_rate: 0.6, rulebook_file: 'R.md', alongside: false, items: [],
+        misses: [{ id: A, title: 'T', wrong_labels: [{ text: 'x', human: 'good', grader: 'bad', why: 'warm' }], top_ok: false, rationale: 'short' }] } } };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.waitForSelector('.evder .evmiss');
+    assert.equal(await o.page.textContent('.evrow .evrc'), '2 good · 1 bad'); assert.equal(await o.page.locator('.evrow .evrc').count(), 1, 'only the rated scenario');
+    const d = await o.page.textContent('.evder');
+    assert.match(d, /Agreed on 75% of 40 rated answers/); assert.match(d, /Goods 60%/); assert.match(d, /You: good, grader: bad \(warm\)/); assert.match(d, /top choice was not one of your Goods/);
+    await o.context.close();
+  });
+
+  test('TL;DR: the list row shows its first sentence; the detail page writes a missing one once, shows it above the message, and an edit autosaves', async () => {
+    const state = { list: [sc(A, 'picked', 'Has one', 'm1', { tldr: 'Late again, again. He was hurt.', tldr_stale: false }), sc(B, 'picked', 'Needs one', 'm2', { tldr: '', tldr_stale: true })] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openEvals(o);
+    await o.page.waitForSelector('.evrow .evtl');
+    assert.deepEqual(await o.page.locator('.evrow .evtl').allTextContents(), ['Late again, again.'], 'one line, first sentence, only where it exists');
+    await o.page.click('.evrow >> nth=1 >> .grow');
+    await o.page.waitForFunction(() => document.querySelector('.evtldr') && document.querySelector('.evtldr').value.startsWith('They argued about money.'));
+    assert.equal(state.tldrCalls, 1);
+    const order = await o.page.evaluate(() => { const t = document.querySelector('.evtldr'), m = document.querySelector('[data-d$=":message"]'); return !!(t.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING); });
+    assert.equal(order, true, 'above the message');
+    await o.page.fill('.evtldr', 'My own summary.'); await o.page.waitForTimeout(900);
+    assert.equal(state.list[1].tldr, 'My own summary.'); assert.equal(state.tldrCalls, 1, 'his edit does not trigger another write');
     await o.context.close();
   });
 });
