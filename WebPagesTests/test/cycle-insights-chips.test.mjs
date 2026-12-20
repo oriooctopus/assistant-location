@@ -121,12 +121,13 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     const m = await o.page.evaluate(() => {
       const a = document.querySelector('.chipb .xlink'), r = a.getBoundingClientRect(), lis = [...document.querySelectorAll('.chipb li')].map((l) => l.getBoundingClientRect().top);
       const hit = (y) => document.elementFromPoint(r.left + 20, y);
-      const tag = (y) => { const e = hit(y); return e ? e.tagName + '.' + e.className : null; }; return { tags: [tag(r.top + 1), tag(r.bottom - 1), tag(r.top + 20)], h: r.height, hitTop: hit(r.top + 1) === a, up: hit(r.top - 11) === a ? 1 : 0, ...{ pitch: lis.slice(1).map((t, i) => Math.round(t - lis[i])) }, ay: scrollY, top: r.top };
+      const tag = (y) => { const e = hit(y); return e ? e.tagName + '.' + e.className : null; }; return { tags: [tag(r.top + 1), tag(r.bottom - 1), tag(r.top + 20)], h: r.height, hitTop: hit(r.top + 1) === a, up: hit(r.top - 12) === a, down: hit(r.bottom + 12) === a, ...{ pitch: lis.slice(1).map((t, i) => Math.round(t - lis[i])) }, ay: scrollY, top: r.top };
     });
-    assert.ok(m.h >= 44, 'link hit height ' + m.h);
+    assert.ok(m.up && m.down && m.h + 24 >= 43, 'link hit area reaches 12px above and below its line: ' + JSON.stringify(m));
     assert.deepEqual(m.tags.map((t) => t.split('.')[0] + (t.includes('xlink') ? '.xlink' : '')), ['SPAN.xlink', 'SPAN.xlink', 'SPAN.xlink'], 'top, bottom and middle of the link box all hit the link: ' + m.tags);
     assert.ok(m.pitch.every((p) => p === m.pitch[0]), 'uniform bullet pitch ' + m.pitch);
     console.log('METRICS closed', JSON.stringify(m));
+    assert.match(await o.page.$eval('.chipb .subli', (l) => getComputedStyle(l).display), /list-item/, 'the link row keeps its bullet marker');
     await o.page.click('.chipb .xlink');
     const after = await o.page.evaluate(() => ({ ay: scrollY, top: document.querySelector('.chipb .xlink').getBoundingClientRect().top, ruleX: document.querySelector('.chipsub').getBoundingClientRect().left, textX: document.querySelector('.chipb .xlink').getBoundingClientRect().left }));
     console.log('METRICS open', JSON.stringify(after));
