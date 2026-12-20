@@ -141,8 +141,9 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.context.setOffline(true);
     await o.page.tap('.im.a .xchip >> nth=1');
     assert.deepEqual(await o.page.$$eval('.im.a .xpn.remember li', (e) => e.map((x) => x.textContent)), ['She is genuinely funny.', 'She is kind.', 'She tries.']);
-    assert.deepEqual(await o.page.$$eval('.im.a .xpn.remember li', (e) => e.map((x) => x.classList.contains('pick'))), [true, false, false]);
-    assert.ok(await o.page.$eval('.im.a .xpn.remember li.pick', (e) => +getComputedStyle(e).fontWeight >= 700), 'the picked one is bold');
+    assert.deepEqual(await o.page.$$eval('.im.a .xpn.remember li', (e) => e.map((x) => x.classList.contains('rpick'))), [true, false, false]);
+    assert.ok(await o.page.$eval('.im.a .xpn.remember li.rpick', (e) => +getComputedStyle(e).fontWeight >= 700), 'the picked one is bold');
+    assert.ok(await o.page.$eval('.im.a .xpn.remember li.rpick', (e) => { const c = getComputedStyle(e); return c.textTransform === 'none' && c.borderTopWidth === '0px'; }), 'the picked one is plain text, not a global .pick pill');
     await o.context.close();
   });
   test('Remember chip with no Me nudges loaded still shows the picked one', async () => {

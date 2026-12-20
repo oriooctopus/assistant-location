@@ -2639,7 +2639,7 @@ function insXpSplit(text) {
 // The Remember chip's panel: all his Me nudges, the one the model picked first and marked, the rest below in their own order.
 function insRememberList(picked) {
   var rest = ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(function (b) { return b && b !== picked; });
-  return '<ul class="remlist"><li class="pick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
+  return '<ul class="remlist"><li class="rpick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
 function insXpJoin(html, panels, mi) {
   for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
