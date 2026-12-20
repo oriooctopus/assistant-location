@@ -1753,3 +1753,4 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .simt{font-size:20px}
 .evp .insta{flex:1 1 0;min-width:0}
 .insp .hd h2.simt{font-size:18px}
+.evp p.simt{margin:0 0 8px;font:700 16px "Space Grotesk",sans-serif;color:#fff}
