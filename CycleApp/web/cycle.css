@@ -1721,6 +1721,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .inslb .lbx{position:absolute;top:12px;right:12px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
 .inslb .lbx .ic{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:2.4}
 .sheetlayer .bs.ck{height:auto!important;min-height:0;gap:14px}
+.bs.ck .bsh{gap:10px}.bs.ck .bsh h3{flex:1;min-width:0}.bs.ck .ckq,.bs.ck .chips,.bs.ck .ckw{align-self:stretch;width:100%;box-sizing:border-box}
 .bs.ck .ckq{border:1px solid #333;border-radius:16px;background:#0a0a0a;padding:10px 14px}.bs.ck .ckq:focus-within{border-color:var(--pk)}
 .bs.ck .ckq textarea{width:100%;min-height:2lh;background:none;border:0;outline:0;color:#fff;font:500 16px/1.35 "Space Grotesk",sans-serif;resize:none}
 .bs.ck .ckw{display:flex;gap:12px;align-items:center}.bs.ck .ckw .inp{flex:1;min-width:0}.bs.ck .ckw .save{flex:none;margin:0;min-width:72px;display:grid;place-items:center}.bs.ck .ckw .save.busy{pointer-events:none}
