@@ -74,6 +74,7 @@ const PAGES = {
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['p1'] }) }));
       await context.route(`${API}/sessions/recent*`, (route) => respond(route, opts, {
         sessions: labels.map((t) => ({ name: t, project: 'p1', state: 'done', startedAt: '2026-01-01T00:00:00Z' })),
+        live: [],
       }));
     },
     painted: (page) => page.locator('#session-recent-list:visible .gl-row-label').allTextContents(),

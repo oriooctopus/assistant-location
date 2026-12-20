@@ -3912,6 +3912,13 @@
     if (pins[id]) delete pins[id]; else pins[id] = s;
     writePins(pins);
   }
+  // A session closed on the box drops out of its live list; its pin goes with it.
+  function prunePins(live) {
+    var pins = readPins();
+    var kept = {};
+    Object.keys(pins).forEach(function (id) { if (live.indexOf(id) !== -1) kept[id] = pins[id]; });
+    if (Object.keys(kept).length !== Object.keys(pins).length) writePins(kept);
+  }
   var RECENT_GLYPHS = { blocked: '✻', working: '●', busy: '●', done: '✻', failed: '✕', sending: '●', starting: '●', interrupted: '✕' };
   var lastSessions = []; // the last server list, so the queue can re-render Recent without a fetch
   var startsOffline = false; // the last Start flush hit a network error
@@ -4272,6 +4279,7 @@
       return res.json();
     }).then(function (json) {
       var sessions = Array.isArray(json.sessions) ? json.sessions : [];
+      prunePins(json.live);
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: sessions }));
       recentSavedEl.classList.add('gl-hidden');
       recentShown = true;

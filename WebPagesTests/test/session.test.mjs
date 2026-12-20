@@ -69,10 +69,13 @@ async function routeProjects(context, projects = projectNames(7)) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects }) }));
 }
 
+/** The `live` field of GET /sessions/recent: every id and sessionId the box still has (loadRecent prunes pins to it). */
+const liveOf = (sessions) => sessions.flatMap((s) => [s.id, s.sessionId]).filter(Boolean);
+
 /** Routes GET /sessions/recent to a fixed sessions list. */
 async function routeRecent(context, sessions = []) {
   await context.route(`${API_BASE}/sessions/recent*`, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live: liveOf(sessions) }) }));
 }
 
 /**
@@ -797,8 +800,9 @@ test('a session pinned from its detail header shows first under Pinned, stays af
     { id: 'aaa11111', sessionId: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 60000 },
     { id: 'ccc33333', sessionId: 'ccc33333', name: 'Old done', project: 'p', state: 'done', kind: 'background', startedAt: now - 86400000 },
   ];
+  const live = liveOf(sessions); // the box still has both after Recent drops one
   await context.route(`${API_BASE}/sessions/recent*`, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) }));
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live }) }));
   await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
   const page = await newSessionPage(context);
@@ -827,13 +831,45 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   await context.close();
 });
 
+test('a pin is dropped once the box no longer lists its session as live', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const now = Date.now();
+  const sessions = [
+    { id: 'aaa11111', sessionId: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 60000 },
+    { id: 'ccc33333', sessionId: 'ccc33333', name: 'Old done', project: 'p', state: 'done', kind: 'background', startedAt: now - 86400000 },
+  ];
+  let live = liveOf(sessions);
+  await context.route(`${API_BASE}/sessions/recent*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live }) }));
+  await context.route(`${API_BASE}/sessions/*/transcript*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ messages: [], truncated: false }) }));
+  const page = await newSessionPage(context);
+  const labels = () => page.$$eval('.gl-recent-group-label', (els) => els.map((e) => e.textContent));
+  await page.waitForSelector('.gl-recent-group');
+  await page.click('.gl-row-label:text("Old done")');
+  await page.click('#detail-pin');
+  await page.click('#gl-back-btn');
+  assert.ok((await labels()).includes('Pinned'));
+  assert.ok(await page.evaluate(() => 'ccc33333' in JSON.parse(localStorage.getItem('gl-session-pins-v1'))));
+
+  live = ['aaa11111']; // the session was closed on the box
+  await page.reload();
+  await page.waitForResponse((r) => r.url().includes('/sessions/recent'));
+  await page.waitForFunction(() => !JSON.parse(localStorage.getItem('gl-session-pins-v1') || '{}').ccc33333);
+  assert.ok(!(await labels()).includes('Pinned'));
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pins-v1') || '{}')), {});
+  await context.close();
+});
+
 test("loadProjects()/loadRecent() clear a stale error banner on the NEXT successful load -- regression for the review round's clearError fix", async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   let recentShouldFail = true;
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     if (recentShouldFail) return route.fulfill({ status: 401, body: 'unauthorized' });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   await routeProjects(context);
   const page = await newSessionPage(context);
@@ -3186,7 +3222,7 @@ test('the projects response is cached and a later offline launch shows the same 
   await context.route(`${API_BASE}/sessions/**`, (route) => {
     if (!online) return route.abort('internetdisconnected');
     if (route.request().url().includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha', 'beta'], skills: [{ name: 'alpha', description: 'a' }, { name: 'beta', description: 'b' }] }) });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   const page = await newSessionPage(context);
   online = false;
@@ -3275,7 +3311,7 @@ test('OFFLINE Start with an attachment: queued, survives a reload, then upload a
     if (url.includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha'], skills: [] }) });
     if (url.includes('/sessions/upload')) { counts.uploadOk++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-000000000001.png' }) }); }
     if (url.includes('/sessions/start')) { counts.startOk++; startBody = JSON.parse(route.request().postData()); return OK_START(route); }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   const page = await context.newPage();
   await page.goto(SESSION_URL);
@@ -3316,7 +3352,7 @@ test('OFFLINE attachment picked and the app closed before Start: the blob is res
     if (!online) return route.abort('internetdisconnected');
     if (url.includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha'], skills: [] }) });
     if (url.includes('/sessions/upload')) { uploadOk++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-000000000002.png' }) }); }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   const page = await context.newPage();
   await page.goto(SESSION_URL);
@@ -3343,7 +3379,7 @@ test('OFFLINE queued Start whose upload is rejected (415): kept as a Failed row 
     if (url.includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha'], skills: [] }) });
     if (url.includes('/sessions/upload')) return route.fulfill({ status: 415, contentType: 'application/json', body: JSON.stringify({ error: 'unsupported image type' }) });
     if (url.includes('/sessions/start')) { startCalls++; return OK_START(route); }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   const page = await context.newPage();
   await page.goto(SESSION_URL);
@@ -3391,7 +3427,7 @@ test('OFFLINE Start pressed before the attachment\'s IndexedDB write finishes wa
     if (url.includes('/sessions/projects')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['alpha'], skills: [] }) });
     if (url.includes('/sessions/upload')) { counts.uploadOk++; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-4000-8000-000000000003.png' }) }); }
     if (url.includes('/sessions/start')) { counts.startOk++; startBody = JSON.parse(route.request().postData()); return OK_START(route); }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [], live: [] }) });
   });
   const page = await context.newPage();
   await page.goto(SESSION_URL);
@@ -3587,7 +3623,7 @@ async function askedRowPage({ holdStart = false, portuguese = false } = {}) {
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context, projectNames(3));
   let sessions = [{ id: null, key: 'askk1', name: 'make it remember', prompt: 'make it remember', summary: 'Which skill?', state: 'blocked', kind: 'submission', askSkill: ['project-01', 'project-02'], attachments: [], portuguese, sessionId: null, startedAt: Date.now(), activityAt: Date.now() }];
-  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions }));
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions, live: liveOf(sessions) }));
   const bodies = [], dismissed = [];
   await context.route(`${API_BASE}/sessions/start`, (route) => {
     const b = JSON.parse(route.request().postData());
@@ -4293,7 +4329,7 @@ test('Recent shows a Start the box has not answered, from the tap, and swaps it 
   const gate = new Promise((r) => { release = r; });
   const { context, page } = await startPageWithStartRoute(async (route) => { await gate; return OK_START(route); });
   let sessions = [];
-  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions }));
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions, live: liveOf(sessions) }));
   await page.fill('#session-prompt', 'refactor the launcher');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
@@ -4326,7 +4362,7 @@ test('a failed submission row from the box restores its prompt into the composer
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
   let sessions = [{ id: null, key: 'subk1', name: 'lost words', prompt: 'lost words that must not vanish', summary: 'Not started: boom', state: 'failed', kind: 'submission', sessionId: null, startedAt: Date.now(), activityAt: Date.now() }];
-  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions }));
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions, live: liveOf(sessions) }));
   const dismissed = [];
   await context.route(`${API_BASE}/sessions/submissions/*/dismiss`, (route) => {
     dismissed.push(route.request().url());
@@ -5221,7 +5257,7 @@ test('box unreachable at the network level for 15s shows "Not on Tailscale" (a s
   let down = true;
   await context.route(`${API_BASE}/sessions/**`, (route) => down
     ? route.abort('addressunreachable')
-    : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [] }) }));
+    : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [], live: [] }) }));
   await context.addInitScript(() => {
     const realNow = Date.now;
     window.__skew = 0;
@@ -5250,7 +5286,7 @@ test('box unreachable at the network level for 15s shows "Not on Tailscale" (a s
 test('the session detail has no per-reply model picker', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
-  await context.route(`${API_BASE}/sessions/**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [] }) }));
+  await context.route(`${API_BASE}/sessions/**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [], live: [] }) }));
   const page = await newSessionPage(context);
   assert.equal(await page.locator('#detail-model-select').count(), 0);
   assert.equal(await page.getByText('Model for this reply').count(), 0);
@@ -5690,7 +5726,7 @@ test('Search: typing filters Recent at once, an older session the box finds join
   const gate = new Promise((r) => { release = r; });
   await context.route(`${API_BASE}/sessions/recent*`, async (route) => {
     const q = new URL(route.request().url()).searchParams.get('q');
-    if (!q) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: recent }) });
+    if (!q) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: recent, live: liveOf(recent) }) });
     searches.push(q);
     await gate;
     const older = q.toLowerCase() === 'football' ? [SESS({ sessionId: 's9', name: 'Football ticket alerts', startedAt: Date.now() - 9 * 86400000 })] : [];
@@ -5737,7 +5773,7 @@ test('Search: a transcript match shows its snippet; Related spins, then lists th
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     const q = new URL(route.request().url()).searchParams.get('q');
     const sessions = q ? [SESS({ sessionId: 's9', name: 'Weekly planning', startedAt: Date.now() - 9 * 86400000, snippet: '\u2026we should try the Qwen model next\u2026' })] : recent;
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) });
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live: liveOf(sessions) }) });
   });
   await context.route(`${API_BASE}/sessions/search/related*`, async (route) => {
     relatedQs.push(new URL(route.request().url()).searchParams.get('q'));
@@ -5768,7 +5804,7 @@ test('Search: a failed Related fetch shows the search error; nothing anywhere re
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
-  await context.route(`${API_BASE}/sessions/recent*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: new URL(route.request().url()).searchParams.get('q') ? [] : [SESS({ sessionId: 's1', name: 'Alpha' })] }) }));
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: new URL(route.request().url()).searchParams.get('q') ? [] : [SESS({ sessionId: 's1', name: 'Alpha' })], live: ['s1'] }) }));
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' }));
   const page = await newSessionPage(context);
   await page.waitForSelector('#session-recent-list .gl-row');
@@ -5785,7 +5821,7 @@ test('Search offline: the loaded rows still filter and the failed box search sho
   await routeProjects(context);
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     if (new URL(route.request().url()).searchParams.get('q')) return route.abort('internetdisconnected');
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' }), SESS({ sessionId: 's2', name: 'Beta' })] }) });
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' }), SESS({ sessionId: 's2', name: 'Beta' })], live: ['s1', 's2'] }) });
   });
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.abort('internetdisconnected'));
   const page = await newSessionPage(context);
@@ -5968,7 +6004,7 @@ async function searchPage(serverRows) {
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     const q = new URL(route.request().url()).searchParams.get('q');
     const sessions = q ? serverRows : [SESS({ sessionId: 's1', name: 'Alpha' })];
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions }) });
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions, live: liveOf(sessions) }) });
   });
   const page = await newSessionPage(context);
   await page.waitForSelector('#session-recent-list .gl-row');
@@ -6001,7 +6037,7 @@ test('Search: local rows use the same fold and all-words rule while the box has 
   await routeProjects(context);
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     if (new URL(route.request().url()).searchParams.get('q')) return route.abort('internetdisconnected');
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Café résumé planning' }), SESS({ sessionId: 's2', name: 'Other thing' })] }) });
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Café résumé planning' }), SESS({ sessionId: 's2', name: 'Other thing' })], live: ['s1', 's2'] }) });
   });
   const page = await newSessionPage(context);
   await page.waitForSelector('#session-recent-list .gl-row');
@@ -6020,7 +6056,7 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
   let mode = 'abort';
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     if (new URL(route.request().url()).searchParams.get('q')) return mode === 'abort' ? route.abort('internetdisconnected') : route.fulfill({ status: 500, body: 'internal ENOENT /x' });
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' })] }) });
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' })], live: ['s1'] }) });
   });
   const page = await newSessionPage(context);
   await page.waitForSelector('#session-recent-list .gl-row');
