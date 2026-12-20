@@ -397,6 +397,23 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o2.context.close();
   });
 
+  test('Conversation panel bubbles sit exactly where the Insights chat screen puts them: his on the right edge, the advisor on the left, no tick badge', async () => {
+    const msgs = [{ role: 'user', text: 'I feel overwhelmed', at: '2026-11-23T10:00:00Z' }, { role: 'assistant', text: 'Breathe first.', mode: 'normal', model: 'opus', at: '2026-11-23T10:00:05Z', logged: [{ id: 'l1' }] }, { role: 'user', text: 'I had to take a beta blocker', at: '2026-11-23T10:05:00Z' }];
+    const base = seedX(undefined);
+    const geo = (sel) => { const c = document.querySelector(sel), cs = getComputedStyle(c), r = c.getBoundingClientRect(), cr = r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth), cl = r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth); const u = document.querySelector(sel + ' .im.u'), a = document.querySelector(sel + ' .im.a'); const ub = u.getBoundingClientRect(), ab = a.getBoundingClientRect(); return { uRight: Math.round(cr - ub.right), aLeft: Math.round(ab.left - cl), uSelf: getComputedStyle(u).alignSelf, aSelf: getComputedStyle(a).alignSelf, parent: getComputedStyle(u.parentElement.classList.contains('evcm') ? u.parentElement.parentElement : u.parentElement).flexDirection, badge: !![...document.querySelectorAll(sel + ' .lgbadge')].some((b) => b.getBoundingClientRect().width) }; };
+    const oc = await open({ convs: { convs: [{ id: 'c1', title: 'T', updated_at: '2026-11-24T10:00:00Z' }], byId: { c1: { id: 'c1', title: 'T', created_at: '2026-11-24T10:00:00Z', updated_at: '2026-11-24T10:00:00Z', model: 'opus', messages: msgs } }, x: base.x }, box: boxFor({ list: [] }) });
+    await oc.page.click('[data-a="tab:insights"]'); await oc.page.click('[data-a="go:inslist"]'); await oc.page.click('[data-a="insopen:c1"]'); await oc.page.waitForSelector('.im.a');
+    const chat = await oc.page.evaluate(geo, '.ins');
+    await oc.context.close();
+    const o = await open({ convs: base, box: boxFor({ list: [{ ...sc(A, 'seed', 'Linked', 'I had to take a beta blocker'), origin: { conv: 'x', index: 2 }, conv: msgs }] }) });
+    await openEvals(o); await o.page.click('.evrow .grow'); await o.page.waitForSelector('.evconv .im.a');
+    const panel = await o.page.evaluate(geo, '.evconv');
+    await o.context.close();
+    assert.equal(chat.uRight, 0, 'chat: his bubble on the right edge'); assert.equal(panel.uRight, chat.uRight, 'panel: same right edge as the chat');
+    assert.equal(panel.aLeft, chat.aLeft); assert.equal(panel.uSelf, chat.uSelf); assert.equal(panel.aSelf, chat.aSelf); assert.equal(panel.uSelf, 'flex-end');
+    assert.equal(panel.parent, chat.parent); assert.equal(panel.badge, false, 'no tick badge leaking in');
+  });
+
   test('a fight the box marks late shows "logged after your message"; one that is not, does not', async () => {
     const f = (late) => ({ id: late ? 'ctx0000L' : 'ctx0000E', kind: 'fight', label: 'Fight Nov 23, 9:59am', from: '', to: '', text: '# Fight 2026-11-23 09:59\nid: x\nbody', ...(late ? { late: true } : {}) });
     const state = { list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', context: [f(false), f(true)] }] };

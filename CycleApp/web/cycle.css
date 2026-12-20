@@ -1698,13 +1698,13 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .seg.evmode{margin:14px 0 10px}.evp .seg.evmode span{font-size:13px}
 .evp .evfilt{margin:6px 0 12px}.evp .evfeelrow{margin:4px 0 10px}
 .xpn.options .xlink{display:inline-flex;align-items:center;gap:2px;color:#ff4f9a;font-weight:600;cursor:pointer}
-/* Eval detail: the source chat up to the scenario's message, in the Insights chat's own bubbles, read-only. */
-.evconv{max-height:45vh;overflow-y:auto;box-sizing:border-box;padding:10px 12px;background:#0e0e0e;border:1px solid #333;border-radius:12px;margin-bottom:8px;-webkit-overflow-scrolling:touch}
+/* Eval detail: the source chat up to the scenario's message, in the Insights chat's own bubbles (same .ins column), read-only. */
+.evconv{max-height:45vh;overflow-y:auto;box-sizing:border-box;padding:10px 6px;background:#0e0e0e;border:1px solid #333;border-radius:12px;margin-bottom:8px;-webkit-overflow-scrolling:touch}
 @media (min-width:760px){.evconv{max-height:50vh}}
-.evconv.ins{gap:10px;flex:none}
-.evconv .ia,.evconv .more{display:none}
+.evconv.ins{flex:none}
+.evconv .lgbadge{display:none}
 .evconv [data-a]{pointer-events:none}
-.evconv .evcm{position:relative}
-.evconv .evcm.evat{border-left:3px solid #8a8a8a;padding-left:8px}
-.evconv .evcm.evpkd::before{content:"your pick";display:block;font:600 11px "Space Grotesk",sans-serif;color:#8a8a8a;margin-bottom:2px}
+.evconv .evcm{display:contents}
+.evconv .evcm.evat .im.u{box-shadow:0 0 0 2px #fff}
+.evconv .evcm.evpkd::before{content:"your pick";align-self:flex-start;font:600 11px "Space Grotesk",sans-serif;color:#8a8a8a;margin-bottom:-8px}
 .insgh .evpk{font-weight:600;color:#8a8a8a}
