@@ -545,9 +545,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -600,11 +600,11 @@ function tabTap(id) {
 // reload keeps the exact parent chain; a bare hash (a link, a fresh load) falls back to the route's parent. Every distinct screen is one
 // history entry: browser back = in-app back.
 var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, tododetail: { t: 'todoId' }, challenge: { c: 'chId' }, insights: { i: 'insId', g: 'insGem' },
-  viewpage: { v: 'viewId' }, evaldetail: { e: 'evId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
+  viewpage: { v: 'viewId' }, evaldetail: { e: 'evId' }, simdetail: { s: 'simId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -3093,7 +3093,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks(lead) { return '<div class="insmenu">' + (lead ? '<span class="hotb" data-a="insto:hot" role="button" aria-label="Hot">' + ic('i-flame') + '</span>' : '') + '<span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
+function insLinks(lead) { return '<div class="insmenu">' + (lead ? '<span class="hotb" data-a="insto:hot" role="button" aria-label="Hot">' + ic('i-flame') + '</span>' : '') + '<span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:sims">Sim</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
   (ui.insLinksOpen ? '<div class="insmenu"><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>' : ''); }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
@@ -5157,6 +5157,7 @@ app.addEventListener('input', function (e) {
   var k = e.target.getAttribute('data-d'); if (!k) return;
   if (k.indexOf('sg:') === 0) { var q = k.split(':'); MR.sug.filter(function (x) { return x.id === q[1]; })[0][q[2]] = e.target.value; evFit(e.target); return; }
   if (k.indexOf('mr:') === 0 || k.indexOf('rb:') === 0) { mrTyped(k, e.target); return; }
+  if (k.indexOf('sim:') === 0) { simTyped(k, e.target); return; }
   if (k.indexOf('ev:') === 0) { evTyped(k, e.target.value); if (e.target.tagName === 'TEXTAREA') evFit(e.target); return; } // eval text lives in the cached scenario, not in ui.d or a draft
   ui.d[k] = e.target.value;
   saveDraft(draftKey());
@@ -6923,6 +6924,116 @@ async function setHold(kind, min) {
   await St.api('PATCH', 'couples?id=eq.' + S.couple.id, (function (o) { o[field] = min; return o; })({}), { Prefer: 'return=minimal' });
   S.couple[field] = min; await St.persistNow(); St.emit();
 }
+// ---- Chat simulator: Sim list (seed -> Generate / Options), and a sim chat that runs the real advisor prompt over an invented situation ----
+// Own state, like MR: the sim lives on the box (/insights/sims), this is only the copy on screen. Typing never renders (it would drop the keyboard).
+var SIM = { list: null, listSeen: null, seed: '', opts: null, busy: null, cur: null, curSeen: null, msg: '', msgFor: null, err: null, evBusy: {}, delAsk: false, pollT: null, saveT: null, openSit: false };
+function simCall(m, p, b) { return St.ins.call(m, '/insights/sims' + p, b); }
+function simLoadList() {
+  if (SIM.listSeen === ui.route || navigator.onLine === false) return;
+  SIM.listSeen = ui.route;
+  guard(function () { return simCall('GET', '').then(function (r) { SIM.list = r.sims; render(); }); })();
+}
+// Open or create: make() builds the sim on the box; the tapped control shows a spinner (SIM.busy) from the first frame.
+function simMake(opt, tag) {
+  SIM.busy = tag; SIM.err = null; render();
+  return simCall('POST', '', { title: opt.title, situation: opt.situation, opener: opt.opener, seed: SIM.seed }).then(function (r) {
+    SIM.busy = null; SIM.list = null; SIM.listSeen = null; SIM.cur = r.sim; SIM.curSeen = r.sim.id; SIM.msg = r.sim.opener; SIM.msgFor = r.sim.id;
+    go('simdetail', { simId: r.sim.id });
+  }, function (e) { SIM.busy = null; SIM.err = plain(e); render(); });
+}
+function simGen(count, tag) {
+  if (SIM.busy || !SIM.seed.trim()) return;
+  SIM.busy = tag; SIM.err = null; if (count === 3) SIM.opts = null; render();
+  return simCall('POST', '/generate', { seed: SIM.seed, count: count }).then(function (r) {
+    if (count === 1) { SIM.busy = null; return simMake(r.options[0], 'gen'); }
+    SIM.busy = null; SIM.opts = r.options; render();
+  }, function (e) { SIM.busy = null; SIM.err = plain(e); render(); });
+}
+SCREEN.sims = function () {
+  var ready = insBoot(); if (ready) simLoadList();
+  var b = SIM.busy, spin = '<i class="spin"></i>';
+  var h = '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Sim</h2></div></header>' +
+    '<textarea class="inp" data-d="sim:seed" rows="3" placeholder="Seed" aria-label="Seed">' + esc(SIM.seed) + '</textarea>' +
+    '<div class="evgen"><span class="mdl evimp' + (SIM.seed.trim() ? '' : ' dis') + '" data-a="simgen:1" role="button">' + (b === 'gen' ? spin : '') + 'Generate</span>' +
+    '<span class="mdl evimp' + (SIM.seed.trim() ? '' : ' dis') + '" data-a="simgen:3" role="button">' + (b === 'opts' ? spin : '') + 'Options</span></div>' +
+    (SIM.err ? '<p class="evfail">' + esc(SIM.err) + '</p>' : '');
+  if (SIM.opts) h += SIM.opts.map(function (o, i) {
+    return '<div class="simopt" data-a="simpick:' + i + '" role="button"><b>' + (b === 'pick' + i ? spin : '') + esc(o.title) + '</b><p>' + esc(o.situation.slice(0, 160)) + '\u2026</p></div>'; }).join('');
+  if (SIM.list) h += '<div class="evl">Past</div>' + SIM.list.map(function (s) {
+    return '<div class="simrow" data-a="simopen:' + s.id + '" role="button"><span>' + esc(s.title) + '</span><small>' + s.n + (s.pending ? ' \u00b7 running' : '') + '</small>' + ic('chevr', 'chv') + '</div>'; }).join('');
+  else if (ready) h += '<div class="im a ld"><i class="spin"></i></div>';
+  return phone('p2 insp evp', h);
+};
+function simLoadCur() {
+  if (SIM.curSeen === ui.simId || navigator.onLine === false) return;
+  SIM.curSeen = ui.simId;
+  guard(function () { return simCall('GET', '/' + ui.simId).then(function (r) { SIM.cur = r.sim; if (SIM.msgFor !== r.sim.id) { SIM.msg = r.sim.messages.length ? '' : r.sim.opener; SIM.msgFor = r.sim.id; } render(); }); })();
+}
+// While the advisor runs on the box, ask every 2s; the answer (or its error) arrives on the sim.
+function simPoll() {
+  var s = SIM.cur; if (!s || !s.pending || SIM.pollT || ui.route !== 'simdetail') return;
+  SIM.pollT = setTimeout(function () {
+    SIM.pollT = null;
+    guard(function () { return simCall('GET', '/' + s.id).then(function (r) { if (SIM.cur && SIM.cur.id === r.sim.id) SIM.cur = r.sim; render(); }); })();
+  }, 2000);
+}
+SCREEN.simdetail = function () {
+  var ready = insBoot(); if (ready) simLoadCur();
+  var s = SIM.cur && SIM.cur.id === ui.simId ? SIM.cur : null;
+  if (!s) return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Sim</h2></div></header><div class="im a ld"><i class="spin"></i></div>');
+  simPoll();
+  var body = s.messages.map(function (m, i) {
+    if (m.role === 'user') return '<div class="im u"><div class="tx">' + esc(m.text) + '</div></div>';
+    var id = s.evals[i], busy = SIM.evBusy[i];
+    return '<div class="aiw"><div class="im a">' + insBody(m.text, -100 - i, 0, null, false) + '</div>' +
+      '<span class="mdl simev" data-a="' + (id ? 'simev:' + id : 'simeval:' + i) + '" role="button">' + (busy ? '<i class="spin"></i>' : '') + (id ? 'Saved' : 'Eval') + '</span></div>';
+  }).join('');
+  if (s.pending) body += '<div class="im a ld"><i class="spin"></i></div>';
+  if (s.error && !s.pending) body += '<div class="im err" data-a="simretry" role="button"><span>' + esc(s.error) + '</span><span class="txtbtn">Retry</span></div>';
+  var can = !s.pending && SIM.msg.trim() && !(s.error && s.messages.length && s.messages[s.messages.length - 1].role === 'user');
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>' + esc(s.title) + '</h2></div></header>' +
+    '<div class="insmenu"><span class="' + (SIM.openSit ? 'on' : '') + '" data-a="simsit">Situation</span></div>' +
+    (SIM.openSit ? '<textarea class="inp" data-d="sim:situation" aria-label="Situation">' + esc(s.situation) + '</textarea>' : '') +
+    '<div class="ins">' + body + '</div>' +
+    '<div class="insbar"><div class="insta"><textarea data-d="sim:msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(SIM.msg) + '</textarea></div>' +
+    '<span class="insgo' + (can ? '' : ' dis') + '" data-a="simsend" role="button" aria-label="Send">' + ic('i-send') + '</span></div>' +
+    '<span class="txtbtn evdel" data-a="simdel">' + (SIM.delAsk ? 'Confirm delete' : 'Delete') + '</span>');
+};
+// oninput for the sim fields: no render, the situation autosaves 600 ms after the last key.
+function simTyped(k, el) {
+  var f = k.slice(4);
+  if (f === 'seed') { SIM.seed = el.value; ['simgen:1', 'simgen:3'].forEach(function (a) { var x = document.querySelector('[data-a="' + a + '"]'); if (x) x.classList.toggle('dis', !el.value.trim()); }); return; }
+  if (f === 'msg') { SIM.msg = el.value; var g = document.querySelector('[data-a="simsend"]'); if (g) g.classList.toggle('dis', !el.value.trim() || !!SIM.cur.pending); return; }
+  var id = SIM.cur.id; SIM.cur.situation = el.value; evFit(el); clearTimeout(SIM.saveT);
+  SIM.saveT = setTimeout(function () { guard(function () { return simCall('PATCH', '/' + id, { situation: el.value }); })(); }, 600);
+}
+function simSend(retry) {
+  var s = SIM.cur; if (!s || s.pending) return;
+  var text = SIM.msg.trim(); if (!retry && !text) return;
+  if (!retry) { s.messages.push({ role: 'user', text: text, at: new Date().toISOString() }); SIM.msg = ''; }
+  s.pending = true; s.error = null; render();
+  return simCall('POST', '/' + s.id + '/send', retry ? { retry: true } : { text: text }).then(function (r) { SIM.cur = r.sim; render(); }, function (e) { s.pending = false; s.error = plain(e); render(); });
+}
+ACT.simgen = function (n) { return simGen(+n, +n === 1 ? 'gen' : 'opts'); };
+ACT.simpick = function (i) { if (!SIM.busy) return simMake(SIM.opts[+i], 'pick' + i); };
+ACT.simopen = function (id) { SIM.curSeen = null; go('simdetail', { simId: id }); };
+ACT.simsit = function () { SIM.openSit = !SIM.openSit; render(); };
+ACT.simsend = function () { return simSend(false); };
+ACT.simretry = function () { return simSend(true); };
+ACT.simeval = function (i) {
+  var s = SIM.cur; if (SIM.evBusy[i]) return;
+  SIM.evBusy[i] = 1; render();
+  return simCall('POST', '/' + s.id + '/eval', { index: +i }).then(function (r) {
+    delete SIM.evBusy[i]; SIM.cur = r.sim;
+    var l = St.ins.x('evals'); if (l) return St.ins.setX('evals', l.filter(function (x) { return x.id !== r.scenario.id; }).concat([r.scenario])); // so Saved opens it at once
+  }).then(render, function (e) { delete SIM.evBusy[i]; render(); throw e; });
+};
+ACT.simev = function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); };
+ACT.simdel = function () {
+  if (!SIM.delAsk) { SIM.delAsk = true; render(); return; }
+  var id = SIM.cur.id; SIM.delAsk = false; SIM.cur = null; SIM.list = null; SIM.listSeen = null; back();
+  return simCall('DELETE', '/' + id);
+};
 ['truth', 'ask'].forEach(function (k) { ACT['hold' + k] = guard(function (m) { return setHold(k, +m); }); });
 
 // Tapping a non-field control keeps the focused field (and keyboard), as on iOS.

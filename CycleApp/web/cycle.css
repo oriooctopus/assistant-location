@@ -1737,3 +1737,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .bs.ck .ckdg{grid-auto-rows:40px;align-items:center;justify-items:center}.bs.ck .ckdg .dy{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:17px;cursor:pointer}.bs.ck .ckdg .dy.on{background:var(--pk);color:#0a0a0a;font-weight:700}
 .bs.ck .ckerr{margin:0;color:#ff2e88;font-size:14px}
 .bs.ck>.save{align-self:stretch;margin:0!important}
+/* Sim screens: option cards and past-sim rows share the Evals look; the Eval chip sits under its answer. */
+.evp .simopt{padding:12px 14px;margin:8px 0;background:#141414;border:1px solid #333;border-radius:12px;cursor:pointer}
+.evp .simopt b{display:flex;align-items:center;gap:8px;font:700 16px "Space Grotesk",sans-serif;color:#fff}
+.evp .simopt p{margin:6px 0 0;color:#aaa;font:500 14px/1.35 "Space Grotesk",sans-serif}
+.evp .simrow{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #222;cursor:pointer;font:600 16px "Space Grotesk",sans-serif;color:#fff}
+.evp .simrow span{flex:1;min-width:0}
+.evp .simrow small{color:#888;font-size:12px}
+.evp .mdl.dis{opacity:.4;pointer-events:none}
+.evp .simev{display:inline-flex;align-items:center;gap:6px;margin:4px 0 6px}
