@@ -2642,15 +2642,23 @@ function insRememberList(picked) {
   return '<ul class="remlist"><li class="rpick">' + esc(picked) + '</li>' + rest.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
 function insXpJoin(html, panels, mi) {
+  var optAt = {}; panels.forEach(function (p, j) { if (p.kind === 'options' && p.label) optAt[p.label.trim().toLowerCase()] = j; });
   for (var k = panels.length - 1; k >= 0; k--) { // last first: two panels after one paragraph then end up in reading order
     var p = panels[k], tok = '\u27e6' + k + '\u27e7', at = html.indexOf(tok); if (at < 0) return;
     var on = !!(ui.insXp || {})[mi + ':' + k], label = p.kind === 'why' ? 'Why' : p.kind === 'remember' ? 'Remember' : p.kind === 'options' ? esc(p.label || 'Options') : 'Example';
     var chip = '<span class="xchip' + (on ? ' on' : '') + '" role="button" aria-expanded="' + on + '" data-a="xp:' + mi + ':' + k + '">' + label + ic('chev', 'sm') + '</span>';
-    var panel = on ? '<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : C.mdToHtml(p.body)) + '</div>' : '';
+    var panel = on ? '<div class="xpn ' + p.kind + '">' + (p.kind === 'remember' ? insRememberList(p.body) : p.kind === 'options' ? insOptLinks(C.mdToHtml(p.body), optAt, k, mi) : C.mdToHtml(p.body)) + '</div>' : '';
     var rest = html.slice(at + tok.length), end = rest.search(/<\/(p|li)>/), cut = end < 0 ? rest.length : end + rest.slice(end).indexOf('>') + 1;
     html = html.slice(0, at) + chip + rest.slice(0, cut) + panel + rest.slice(cut);
   }
   return html;
+}
+// A bullet in an options panel that names another options chip of the same answer ("Make her feel better") opens that chip.
+function insOptLinks(html, optAt, self, mi) {
+  return html.replace(/<li>([^<]+)<\/li>/g, function (m, t) {
+    var j = optAt[t.trim().toLowerCase()];
+    return j == null || j === self ? m : '<li><span class="xlink" role="button" data-a="xpgo:' + mi + ':' + j + '">' + t + ic('chev', 'sm') + '</span></li>';
+  });
 }
 // [^n] footnote markers: a tappable pink dot (no number) when the saved answer has that source (opens the sheet from the stored data, no network),
 // a plain superscript while it streams, nothing when no source came with it.
@@ -5674,6 +5682,7 @@ var ACT = {
     var row = St.ins.convs().filter(function (x) { return x.id === id; })[0], np = !row.pinned, c = St.ins.local(id);
     return St.ins.setLocal(id, 'pinned', np).then(function () { render(); if (!(c && c.local)) return insTry('Couldn\u2019t ' + (np ? 'pin' : 'unpin'), function () { return St.ins.pin(id, np); }); });
   },
+  xpgo: function (a) { ui.insXp = ui.insXp || {}; ui.insXp[a] = true; render(); var el = document.querySelector('[data-a="xp:' + a + '"]'); if (el) el.scrollIntoView({ block: 'center' }); },
   xp: function (a) { var k = a.replace(/^-?\d+:/, ''), mi = a.slice(0, a.length - k.length - 1); ui.insXp = ui.insXp || {}; ui.insXp[mi + ':' + k] = !ui.insXp[mi + ':' + k]; if (mi === '-1' && insStream[ui.insId]) insPaint(ui.insId); else render(); },
   cite: function (a) { var p = a.split(':'); ui.sheet = { type: 'cite', mi: +p[0], n: +p[1] }; render(); },
   insver: function (a) {

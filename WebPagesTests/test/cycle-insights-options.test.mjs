@@ -88,6 +88,21 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('a bullet naming another options chip opens that chip', async () => {
+    const T2 = 'Calm yourself first. <options label="Calm down">A few minutes for you.\n- Set a check-in\n- Make yourself tea\n- Make her feel better</options> ' + TEXT;
+    const o = await open({ convs: conv([{ role: 'assistant', text: T2, mode: 'normal', model: 'opus', at: 'x' }]) });
+    await openChat(o);
+    await o.context.setOffline(true);
+    await o.page.tap('.im.a .xchip >> text=Calm down');
+    assert.equal(await o.page.$$eval('.im.a .xpn.options', (e) => e.length), 1);
+    await o.page.tap('.im.a .xpn.options .xlink');
+    const open2 = await o.page.$$eval('.im.a .xpn.options', (e) => e.map((x) => x.textContent));
+    assert.equal(open2.length, 2);
+    assert.match(open2[1], /Kiss her/);
+    assert.equal(await o.page.$eval('.im.a .xchip >> nth=1', (e) => e.getAttribute('aria-expanded')), 'true');
+    await o.context.close();
+  });
+
   test('options chip streaming: cut at every character, the tag, its attribute and the bullets never show before the chip is complete', async () => {
     const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
     await o.page.click('[data-a="tab:insights"]');
