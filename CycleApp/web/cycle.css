@@ -1691,3 +1691,4 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 
 .evp .evtl{display:block;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .evp .evtldr{margin-bottom:6px}
+.evp .seg.evmode{margin:14px 0 10px}.evp .seg.evmode span{font-size:13px}

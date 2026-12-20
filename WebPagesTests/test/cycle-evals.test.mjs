@@ -233,7 +233,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(y.msg < y.ideal && y.ideal < y.at, JSON.stringify(y));
     assert.equal(await o.page.inputValue('[data-d$=":message"]'), 'what do I do');
     assert.equal(await o.page.locator('textarea[aria-label="Good answer"]').count(), 1, 'one Good answer box on an imported scenario');
-    assert.equal(await o.page.locator('.insgh:has-text("Your answer")').count(), 1, 'one Your answer heading');
+    assert.deepEqual(await o.page.locator('.evmode span').allTextContents(), ['Write answer', 'Pick from 4'], 'one answer block with the two tabs');
     assert.equal(await o.page.locator('.evideal .evfh').count(), 0, 'no second label row');
     await o.context.close();
   });
@@ -297,6 +297,7 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     const state = { newCands: [0, 1, 2, 3].map(T), list: [{ ...sc(A, 'seed', 'T', 'm'), at: '2026-11-23T15:00:00Z', cands: [], gen: null }] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openEvals(o); await o.page.click('.evrow .grow');
+    await o.page.click('[data-a^="evmode:"][data-a$="|p"]'); // empty Good answer, no candidates: opens on Write, Generate 4 is on Pick
     await o.page.click('[data-a^="evgen:"]');
     await o.page.waitForSelector('.evgen .spin');
     await o.page.waitForFunction(() => document.querySelectorAll('.evtab').length === 4, null, { timeout: 8000 });
@@ -489,20 +490,51 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
-  test('written Good answer: the row says Written (with ratings when both), "Your answer" sits above the Answers area, and Generate 4 is folded until tapped', async () => {
+  test('answer block: the default tab follows the rules, switching shows/hides the right content and keeps text, tabs carry markers, the choice sticks per scenario', async () => {
+    const fld = (id, text) => ({ id, label: 'Good answer', text });
+    const cands = [{ id: 'c1', text: 'a', gist: 'g1' }, { id: 'c2', text: 'b', gist: 'g2' }, { id: 'c3', text: 'c', gist: 'g3' }, { id: 'c4', text: 'd', gist: 'g4' }];
+    const mk = (id, title, o) => sc(id, 'picked', title, 'm', { at: '2026-11-23T15:00:00Z', ...o });
+    const state = { list: [
+      mk(A, 'Rated', { fields: [fld('fa', 'Normalizes shutdown.')], cands, ratings: { c1: 'good', c2: 'good', c3: 'bad' } }),
+      mk(B, 'Written', { fields: [fld('fb', 'Normalizes shutdown.')], cands }),
+      mk(C, 'Cands only', { fields: [fld('fc', '')], cands }),
+      mk(D, 'Empty', { fields: [fld('fd', '')] }),
+    ] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
+    await openEvals(o);
+    const tab = () => o.page.evaluate(() => ({ on: document.querySelector('.evmode span.on').textContent, labels: [...document.querySelectorAll('.evmode span')].map((e) => e.textContent), mode: document.querySelector('.evmw').dataset.mode, good: !!document.querySelector('textarea[aria-label="Good answer"], .evideal .evrend'), pick: !!document.querySelector('.evcands') || !!document.querySelector('[data-a^="evgen:"]') }));
+    const openEv = async (id) => { await o.page.click('[data-ev="' + id + '"] .grow'); await o.page.waitForSelector('.evmode'); };
+    await openEv(A); let s = await tab();
+    assert.deepEqual([s.mode, s.labels], ['p', ['Write answer ✓', 'Pick from 4 · 2 good']], 'anything rated: Pick, both markers');
+    assert.ok(s.pick && !s.good);
+    await o.page.click('[data-a="evmode:' + A + '|w"]'); s = await tab(); // changes the view on that frame
+    assert.ok(s.good && !s.pick && s.mode === 'w');
+    await o.page.click('[data-a="evmode:' + A + '|p"]'); await o.page.waitForSelector('.evcands');
+    assert.equal(await o.page.locator('.evtab.good').count(), 2, 'ratings kept on the hidden tab');
+    await o.page.click('[data-a="evmode:' + A + '|w"]'); await o.page.click('.evrend'); // opens the raw box
+    assert.equal(await o.page.inputValue('textarea[aria-label="Good answer"]'), 'Normalizes shutdown.', 'text kept across tabs');
+    await o.page.evaluate(() => document.activeElement.blur());
+    await o.page.click('[data-a="back"]'); await openEv(A); s = await tab();
+    assert.equal(s.mode, 'w', 'his choice sticks for this scenario');
+    await o.page.click('[data-a="back"]'); await openEv(B); s = await tab();
+    assert.deepEqual([s.mode, s.labels], ['w', ['Write answer ✓', 'Pick from 4']], 'written, nothing rated: Write; no Pick marker');
+    await o.page.click('[data-a="back"]'); await openEv(C); s = await tab();
+    assert.deepEqual([s.mode, s.labels], ['p', ['Write answer', 'Pick from 4']], 'candidates only: Pick, no markers');
+    await o.page.click('[data-a="back"]'); await openEv(D); s = await tab();
+    assert.deepEqual([s.mode, s.labels], ['w', ['Write answer', 'Pick from 4']], 'nothing: Write');
+    await o.page.click('[data-a="evmode:' + D + '|p"]');
+    assert.equal(await o.page.locator('[data-a="evgen:' + D + '"]').count(), 1, 'Generate 4 lives on the Pick tab; no fold');
+    assert.equal(await o.page.locator('[data-a^="evg4tog:"]').count(), 0);
+    await o.context.close();
+  });
+
+  test('written Good answer: the row says Written (with ratings when both)', async () => {
     const fld = { id: 'fld0009', label: 'Good answer', text: 'Normalizes shutdown; one step for tonight.' };
-    const state = { list: [sc(A, 'picked', 'Written one', 'm', { at: '2026-11-23T15:00:00Z', fields: [fld], tldr: 'x', tldr_stale: false }), sc(B, 'picked', 'Both', 'm2', { at: '2026-11-23T15:00:00Z', fields: [fld], cands: [{ id: 'c1', text: 'a', gist: 'g' }, { id: 'c2', text: 'b', gist: 'h' }], ratings: { c1: 'good', c2: 'bad' }, tldr: 'x', tldr_stale: false })] };
+    const state = { list: [sc(A, 'picked', 'Written one', 'm', { at: '2026-11-23T15:00:00Z', fields: [fld], tldr: 'x', tldr_stale: false }), sc(B, 'picked', 'Both', 'm2', { at: '2026-11-23T15:00:00Z', fields: [fld], cands: [{ id: 'c1', text: 'a', gist: 'g' }, { id: 'c2', text: 'b', gist: 'g' }], ratings: { c1: 'good', c2: 'bad' }, tldr: 'x', tldr_stale: false })] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state), wide: true });
     await openEvals(o);
     const small = await o.page.evaluate(() => [...document.querySelectorAll('.evrow')].map((r) => r.querySelector('.evrc') && r.querySelector('.evrc').textContent));
     assert.deepEqual(small, ['Written', 'Written · 1 good · 1 bad']);
-    await o.page.click('[data-ev="' + A + '"] .grow');
-    await o.page.waitForSelector('.evrend');
-    const order = await o.page.evaluate(() => { const h = [...document.querySelectorAll('.evp h3.insgh')].map((e) => e.textContent.trim()); return { h, mine: h.indexOf('Your answer') }; });
-    assert.ok(order.mine >= 0 && order.h.indexOf('Generate 4 +') > order.mine, JSON.stringify(order)); assert.ok(!order.h.includes('Answers'));
-    assert.equal(await o.page.locator('[data-a="evgen:' + A + '"]').count(), 0, 'no Generate 4 button while folded');
-    await o.page.click('[data-a="evg4tog:' + A + '"]');
-    assert.equal(await o.page.locator('[data-a="evgen:' + A + '"]').count(), 1, 'one tap opens it');
     await o.context.close();
   });
 });

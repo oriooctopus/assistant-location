@@ -3371,11 +3371,10 @@ function evGists(id) {
     }, function (e) { delete ui.evGist[id]; throw e; });
   });
 }
+// The Pick from 4 tab: Generate/Regenerate, candidate tabs A-D, Good/Bad and the why fields.
 function evCards(s) {
   var g = s.gen, c = s.cands || [], nt = s.notes || { good: {}, wrong: {} }, rt = s.ratings || {}, dk = function (w) { return 'ev:' + s.id + ':' + w; };
-  // Written Good answer and nothing rated yet: Generate 4 stays one tap away but is folded, no nudge to make candidates.
-  if (evWritten(s) && !Object.keys(rt).length && !c.length && !evRunning(s) && !(ui.evG4 || {})[s.id]) return '<h3 class="insgh" data-a="evg4tog:' + s.id + '">Generate 4 +</h3>';
-  var h = '<h3 class="insgh">Answers</h3><div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
+  var h = '<div class="evgen"><span class="mdl evimp" data-a="evgen:' + s.id + '" role="button">' + (evRunning(s) ? '<i class="spin"></i>' : '') + 'Generate 4</span>' +
     (evRunning(s) ? '<small>' + (g.done || 0) + '/' + (g.total || 4) + '</small>' : '') + (s.stale && !evRunning(s) ? '<small class="evstale">Earlier answer changed, regenerate</small>' : '') + (g && g.status === 'failed' ? '<small class="evfail">' + esc(g.error) + '</small>' : '') + '</div>';
   if (!c.length) return h;
   var ti = ui.evTab && ui.evTab[s.id] != null ? ui.evTab[s.id] : Math.max(0, c.findIndex(function (x) { return rt[x.id] === 'good'; }));
@@ -3393,6 +3392,20 @@ function evCards(s) {
       (r === 'good' ? '<input class="inp evwrong" data-d="' + dk('good.' + x.id) + '" value="' + esc((nt.good || {})[x.id] || '') + '" maxlength="8000" placeholder="Why good (optional)" aria-label="Why ' + EV_LET[i] + ' is good">' : '') + '</div>';
   }).join('') + '</div>';
   return h;
+}
+// The one answer block: Write answer | Pick from 4. The tab he picks sticks per scenario; both still count as done and the hidden tab keeps its data.
+function evMode(s) {
+  var m = (ui.evMode || {})[s.id] || localStorage.getItem('cycle.evmode.' + s.id);
+  if (m === 'w' || m === 'p') return m;
+  if (Object.keys(s.ratings || {}).length) return 'p';
+  if (evWritten(s)) return 'w';
+  return (s.cands || []).length ? 'p' : 'w';
+}
+function evAnswer(s, goodHtml) {
+  var m = evMode(s), rt = s.ratings || {}, nG = Object.keys(rt).filter(function (k) { return rt[k] === 'good'; }).length, nB = Object.keys(rt).filter(function (k) { return rt[k] === 'bad'; }).length;
+  var pk = evCards(s), wl = 'Write answer' + (evWritten(s) ? ' ✓' : ''), pl = 'Pick from 4' + (nG ? ' · ' + nG + ' good' : nB ? ' · ' + nB + ' bad' : '');
+  return '<div class="seg evmode" role="tablist">' + [['w', wl], ['p', pl]].map(function (x) { return '<span class="' + (m === x[0] ? 'on' : '') + '" data-a="evmode:' + s.id + '|' + x[0] + '" role="tab" aria-selected="' + (m === x[0]) + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+    '<div class="evmw" data-mode="' + m + '">' + (m === 'w' ? goodHtml : pk) + '</div>';
 }
 // ---- Flag a span ("Didn't like this"): long-press a sentence of a rendered answer. Chat keeps it as message.flags (the box turns it into a lesson);
 // evals keep it as scenario.critiques (the autosave path). The struck-through marker is painted from state after every render, so it shows offline.
@@ -3589,7 +3602,7 @@ SCREEN.evaldetail = function () {
       '<textarea class="inp" data-d="' + dk('f.' + f.id + '.text') + '" rows="2" maxlength="8000" aria-label="' + esc(f.label || 'Text') + '">' + esc(f.text) + '</textarea></div>';
   };
   // One Your answer section with the one Good answer box: after Message on an imported chat scenario (the one thing left to write), near the top otherwise.
-  var mine = s.fields.filter(function (f) { return f.label === 'Good answer'; }), mineHtml = mine.length ? '<h3 class="insgh">Your answer</h3>' + mine.map(fieldHtml).join('') : '';
+  var mine = s.fields.filter(function (f) { return f.label === 'Good answer'; }), mineHtml = mine.map(fieldHtml).join('');
   var fields = s.fields.filter(function (f) { return f.label !== 'Good answer'; }).map(fieldHtml).join(''), imported = !!s.origin;
   var seg = '<div class="seg">' + EV_STATUS.map(function (x) { return '<span class="' + (s.status === x[0] ? 'on' : '') + '" data-a="evstatus:' + s.id + '|' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>';
   var chips = '<div class="insmenu evchips">' + EV_CHIPS.map(function (c) { return '<span data-a="evfadd:' + c + '">' + c + '</span>'; }).join('') + '<span data-a="evfadd:">Custom</span></div>';
@@ -3604,8 +3617,8 @@ SCREEN.evaldetail = function () {
     (Array.isArray(fl) ? (fl.length ? '<div class="insmenu evchips">' + fl.map(function (f) { return '<span data-a="evcfight:' + f.file + '">' + esc(f.label) + '</span>'; }).join('') + '</div>' : '<p class="empty">None</p>') : '');
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Eval</h2></div></header>' + insRedoHtml() +
     '<input class="inp" data-d="' + dk('title') + '" value="' + esc(s.title) + '" maxlength="200" placeholder="Title" aria-label="Title">' + seg + (loaded ? evTldrBlock(s) : '') +
-    (imported ? ta('message', 'Message', s.message) : '') + mineHtml +
-    (loaded ? (evPoll(), evCards(s)) : '') + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
+    (imported ? ta('message', 'Message', s.message) : '') +
+    (loaded ? (evPoll(), evAnswer(s, mineHtml)) : mineHtml) + '<p class="evl">At</p><input type="datetime-local" class="inp" data-d="' + dk('at') + '" value="' + evLocal(s.at) + '" aria-label="At">' +
     ta('situation', 'Situation', s.situation) + (imported ? '' : ta('message', 'Message', s.message)) + fields + '<p class="evl">Add field</p>' + chips +
     '<h3 class="insgh">Context</h3>' + ctx + ctxBtns +
     '<h3 class="insgh">History</h3><div class="list">' + (s.history || []).slice().reverse().map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; ' + esc(h.change) + '</span></div>'; }).join('') + '</div>' +
@@ -5476,7 +5489,7 @@ var ACT = {
   },
   evopen: function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); },
   evgen: function (id) { return evGen(id); },
-  evg4tog: function (id) { ui.evG4 = ui.evG4 || {}; ui.evG4[id] = !ui.evG4[id]; render(); },
+  evmode: function (a) { var p = a.split('|'); (ui.evMode || (ui.evMode = {}))[p[0]] = p[1]; localStorage.setItem('cycle.evmode.' + p[0], p[1]); render(); },
   evtab: function (a) { var p = a.split('|'); (ui.evTab || (ui.evTab = {}))[p[0]] = +p[1]; render(); },
   evedit: function (id) { ui.evEdit = id; render(); var el = document.querySelector('[data-f="' + id + '"] textarea'); if (el) { el.focus(); evFit(el); } },
   flagsave: function (a) { return flgSave(a === '1'); },
