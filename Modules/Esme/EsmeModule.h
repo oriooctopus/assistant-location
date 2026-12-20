@@ -6,11 +6,19 @@
 // to open the web app's check-in flow.
 
 #import <Foundation/Foundation.h>
+#import <UserNotifications/UserNotifications.h>
 #import "GLModule.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
+extern NSString *const EsmeCategorySessionChat;
+extern NSString *const EsmeActionStopNotify;
+
 @interface EsmeModule : NSObject <GLModule>
+/// The SESSION_CHAT category (one "Stop notifying" background action) the notify-session push carries.
++ (UNNotificationCategory *)sessionChatCategory;
+/// Queues POST /sessions/<id>/notify {on:false} in the durable outbox and flushes it.
++ (void)stopNotifyingSession:(NSString *)sessionId;
 
 /// True from an overland://esme/... URL until the page has run esmeOpenCheckin
 /// (the cold-launch handoff; see EsmeViewController).

@@ -1,6 +1,7 @@
 #import "EsmeModule.h"
 
 #import "EsmeViewController.h"
+#import "GLDurableOutboxShared.h"
 #import "GLEsmeReminderScheduling.h"
 #import "GLModuleRegistry.h"
 #import "SessionsModule.h"
@@ -62,7 +63,12 @@ static BOOL sPendingCheckin;
     // Notify-session push (location-server/bin/session-reply-push.mjs): open that session's chat.
     id sessionChat = response.notification.request.content.userInfo[@"sessionChat"];
     if ([sessionChat isKindOfClass:[NSString class]]) {
-        [SessionsModule openSessionChat:sessionChat];
+        if ([response.actionIdentifier isEqualToString:EsmeActionStopNotify]) {
+            // "Stop notifying" long-press action: bell off on the box, chat stays closed.
+            [EsmeModule stopNotifyingSession:sessionChat];
+        } else {
+            [SessionsModule openSessionChat:sessionChat];
+        }
     }
     completionHandler();
 }
@@ -107,11 +113,43 @@ static BOOL sPendingCheckin;
 // just never fire, with no error anywhere).
 static EsmeNotificationDelegate *sNotificationDelegate;
 
+// Category the notify-session push carries (aps.category, location-server/bin/session-reply-push.mjs).
+NSString *const EsmeCategorySessionChat = @"SESSION_CHAT";
+NSString *const EsmeActionStopNotify = @"STOP_NOTIFY";
+
++ (UNNotificationCategory *)sessionChatCategory {
+    // No UNNotificationActionOptionForeground: the action runs in the background and the app does not open.
+    UNNotificationAction *stop = [UNNotificationAction actionWithIdentifier:EsmeActionStopNotify
+                                                                      title:@"Stop notifying"
+                                                                    options:UNNotificationActionOptionNone];
+    return [UNNotificationCategory categoryWithIdentifier:EsmeCategorySessionChat actions:@[stop]
+                                        intentIdentifiers:@[] options:UNNotificationCategoryOptionNone];
+}
+
+// Durable: queued on disk before the request is sent, retried until the box answers 2xx.
++ (void)stopNotifyingSession:(NSString *)sessionId {
+    NSString *encoded = [sessionId stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet];
+    NSError *error = nil;
+    NSString *itemID = [[GLDurableOutbox shared] enqueueKind:@"session-notify-off"
+                                                        path:[NSString stringWithFormat:@"/sessions/%@/notify", encoded]
+                                                     headers:@{@"Content-Type": @"application/json"}
+                                                        body:[NSJSONSerialization dataWithJSONObject:@{@"on": @NO} options:0 error:nil]
+                                                        meta:nil
+                                                  keepResult:NO
+                                            acceptedStatuses:nil
+                                              retryTransient:YES
+                                                       error:&error];
+    NSAssert(itemID, @"stop-notify enqueue failed: %@", error);
+    [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:0];
+}
+
 // See GLModule.h / MODULES.md's "Optional hooks" section -- called once from
 // application:didFinishLaunchingWithOptions:, before any tab is installed.
 + (void)moduleDidFinishLaunchingWithOptions:(nullable NSDictionary *)launchOptions {
     sNotificationDelegate = [EsmeNotificationDelegate new];
     [UNUserNotificationCenter currentNotificationCenter].delegate = sNotificationDelegate;
+    // Nothing else in the Superapp registers categories; this call replaces the whole set, so merge here if one is ever added.
+    [[UNUserNotificationCenter currentNotificationCenter] setNotificationCategories:[NSSet setWithObject:[self sessionChatCategory]]];
 
     // The daily check-in is now a Due reminder (overland://esme/checkin); drop
     // the local ones earlier builds scheduled.
