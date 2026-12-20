@@ -429,9 +429,27 @@
     border: 2px solid rgba(127, 127, 127, 0.35); border-top-color: var(--gl-accent); border-radius: 50%;
     animation: glmicspin 0.8s linear infinite;
   }
-  .gl-recent-group-label { padding: 0 20px 6px 20px; font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
-  #session-recent-list .gl-row { align-items: flex-start; gap: 10px; }
-  .gl-recent-glyph { flex: 0 0 auto; width: 14px; text-align: center; font-size: 15px; line-height: 20px; color: var(--gl-text-dim); }
+  /* Group header: the whole line toggles its card, like the Claude app's sidebar sections. */
+  .gl-recent-group-head {
+    display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 44px; margin: -8px 0 -2px 0;
+    padding: 0 16px; border: 0; background: none; font-family: inherit; text-align: left; color: var(--gl-text-dim);
+  }
+  .gl-recent-group-head:active { opacity: 0.6; }
+  .gl-recent-group-head > svg { flex: 0 0 auto; width: 10px; height: 10px; transition: transform 0.15s; transform: rotate(90deg); }
+  .gl-recent-group.collapsed .gl-recent-group-head > svg { transform: none; }
+  .gl-recent-group.collapsed > .gl-card { display: none; }
+  /* A folded header has no card under it, so the usual 14px gap reads as a hole. */
+  .gl-recent-group.collapsed + .gl-recent-group { margin-top: 10px; } /* 10 = the headers' -8/-2 margins, so two folded 44px headers never overlap */
+  /* Search results and Related never fold: no chevron, and the header takes no taps. */
+  .gl-recent-group-head.static { pointer-events: none; }
+  /* A row with only a title centres on its avatar; taller rows stay top-aligned. */
+  #session-recent-list .gl-row.gl-row-single { align-items: center; }
+  .gl-recent-group-label { font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
+  .gl-recent-group-count { font-size: 13px; font-weight: 400; color: var(--gl-text-dim); opacity: 0.7; }
+  #session-recent-list .gl-row { align-items: flex-start; gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  #session-recent-list .gl-row > .gl-av { align-self: center; }
+  .gl-recent-glyph { flex: 0 0 auto; margin-left: auto; width: 14px; text-align: center; font-size: 13px; line-height: 20px; color: var(--gl-text-dim); }
+  .gl-recent-glyph.idle { font-size: 24px; font-weight: 700; } /* the terminal rows' middle dot is a speck at 13px */
   .gl-recent-glyph.blocked { color: #E8915A; }
   .gl-recent-glyph.working, .gl-recent-glyph.busy, .gl-recent-glyph.sending, .gl-recent-glyph.starting { color: var(--gl-accent); }
   .gl-recent-glyph.done { color: #6FBF8E; }
@@ -443,7 +461,7 @@
     font-size: 13px; color: var(--gl-text-dim); margin-top: 2px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .gl-recent-age { flex: 0 0 auto; margin-left: auto; font-size: 13px; color: var(--gl-text-dim); line-height: 20px; }
+  .gl-recent-age { flex: 0 0 auto; margin-left: -4px; min-width: 28px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--gl-text-dim); line-height: 20px; }
   #session-recent-list .gl-row { cursor: pointer; }
   #session-recent-list .gl-row:active { background: rgba(127, 127, 127, 0.12); }
 
@@ -571,7 +589,7 @@
   .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent):not(#icon-bar-detail) { display: none; }
   .caught-up .gl-detail-title-row, .caught-up #detail-avatar, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
   .gl-caught .gl-card { margin-left: 0; margin-right: 0; }
-  .gl-caught .gl-recent-group-label { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+  .gl-caught .gl-recent-group-label { display: block; padding-bottom: 6px; }
   .gl-caught { padding: 8px 0; }
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
   .gl-caught-check svg { width: 26px; height: 26px; }
@@ -4108,6 +4126,9 @@
   ];
   // Pinned sessions live on this phone only: sessionId -> the row as last seen,
   // so a pin outlives the box's 30-row recent list.
+  var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
+  var ICONS_KEY = 'gl-session-icons-v1';
+  var iconData = JSON.parse(localStorage.getItem(ICONS_KEY) || 'null') || { projects: {}, saved: [], jobs: [] };
   var PINS_KEY = 'gl-session-pins-v1';
   function readPins() { return JSON.parse(localStorage.getItem(PINS_KEY) || '{}'); }
   function writePins(pins) { localStorage.setItem(PINS_KEY, JSON.stringify(pins)); }
@@ -4358,6 +4379,7 @@
 
     var body = document.createElement('div');
     body.style.minWidth = '0';
+    body.style.flex = '1 1 auto';
     var name = document.createElement('div');
     name.className = 'gl-row-label';
     name.textContent = s.name || '(untitled)'; // textContent only -- server strings are never markup
@@ -4393,8 +4415,10 @@
       });
       body.appendChild(acts);
     }
-    row.appendChild(glyph);
+    row.appendChild(sessionAvatarEl(s, 28));
+    if (body.children.length === 1) row.classList.add('gl-row-single');
     row.appendChild(body);
+    row.appendChild(glyph);
     row.appendChild(age);
     if (s.kind === 'submission' && s.askSkill) return row; // answered by its chips, not by tapping the row
     row.setAttribute('role', 'button');
@@ -4405,6 +4429,47 @@
       else openDetail(s);
     });
     return row;
+  }
+
+  // Collapsed groups live on this phone only: label -> 1.
+  var COLLAPSED_KEY = 'gl-session-collapsed-v1';
+  /** One list section: a header that folds its card (when `foldable`; search results always show). */
+  function recentGroupEl(labelText, members, foldable) {
+    var group = document.createElement('div');
+    group.className = 'gl-recent-group';
+    var head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'gl-recent-group-head';
+    if (foldable) head.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    else head.classList.add('static');
+    var label = document.createElement('span');
+    label.className = 'gl-recent-group-label';
+    label.textContent = labelText;
+    head.appendChild(label);
+    group.appendChild(head);
+    if (members.length) {
+      var count = document.createElement('span');
+      count.className = 'gl-recent-group-count';
+      count.textContent = String(members.length);
+      head.appendChild(count);
+      var card = document.createElement('div');
+      card.className = 'gl-card';
+      members.forEach(function (s) { card.appendChild(renderRecentRow(s)); });
+      group.appendChild(card);
+    }
+    if (foldable) {
+      var folded = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '{}')[labelText] === 1;
+      group.classList.toggle('collapsed', folded);
+      head.setAttribute('aria-expanded', String(!folded));
+      head.addEventListener('click', function () {
+        var map = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '{}');
+        if (map[labelText]) delete map[labelText]; else map[labelText] = 1;
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(map));
+        group.classList.toggle('collapsed', map[labelText] === 1);
+        head.setAttribute('aria-expanded', String(map[labelText] !== 1));
+      });
+    }
+    return { group: group, label: label };
   }
 
   /** Renders the grouped list; returns the sessions in on-screen order. */
@@ -4460,39 +4525,19 @@
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
-      var group = document.createElement('div');
-      group.className = 'gl-recent-group';
-      var label = document.createElement('div');
-      label.className = 'gl-recent-group-label';
-      label.textContent = g.label;
-      if (g.failed) label.classList.add('failed');
-      var card = document.createElement('div');
-      card.className = 'gl-card';
-      members.forEach(function (s) { card.appendChild(renderRecentRow(s)); });
-      group.appendChild(label);
-      group.appendChild(card);
-      recentListEl.appendChild(group);
+      var built = recentGroupEl(g.label, members, !q);
+      if (g.failed) built.label.classList.add('failed');
+      recentListEl.appendChild(built.group);
     });
     if (q && (relatedShown.length || relatedPending)) {
       shown = shown.concat(relatedShown);
-      var rgroup = document.createElement('div');
-      rgroup.className = 'gl-recent-group';
-      var rlabel = document.createElement('div');
-      rlabel.className = 'gl-recent-group-label';
-      rlabel.textContent = 'Related';
+      var rbuilt = recentGroupEl('Related', relatedShown, false);
       if (relatedPending) {
         var spin = document.createElement('span');
         spin.className = 'gl-related-spin';
-        rlabel.appendChild(spin);
+        rbuilt.label.appendChild(spin);
       }
-      rgroup.appendChild(rlabel);
-      if (relatedShown.length) {
-        var rcard = document.createElement('div');
-        rcard.className = 'gl-card';
-        relatedShown.forEach(function (s) { rcard.appendChild(renderRecentRow(s)); });
-        rgroup.appendChild(rcard);
-      }
-      recentListEl.appendChild(rgroup);
+      recentListEl.appendChild(rbuilt.group);
     }
     return shown;
   }
@@ -5012,7 +5057,6 @@
   var SENT_BAR_MS = 5000;
   var SWITCH_HOLD_MS = 500;
   var CAUGHT_POLL_MS = 15000;
-  var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
   var LABEL_STOPWORDS = ' a an the of for to in on and did we do is it my with session design fix add update actually just really can you this that are was how why what i me be not up out new ';
   var swCellsEl = document.getElementById('sw-cells');
   var swToggleEl = document.getElementById('sw-toggle');
@@ -5025,13 +5069,11 @@
   var swRenameEl = document.getElementById('sw-rename');
   var swRenameInputEl = document.getElementById('sw-rename-input');
   var detailAvatarEl = document.getElementById('detail-avatar');
-  var ICONS_KEY = 'gl-session-icons-v1';
   var ICON_OPS_KEY = 'gl-session-icon-ops-v1';
   var LABEL_DRAFT_PREFIX = 'gl-session-label-draft-v1:';
   var ICON_PROMPT_DRAFT_PREFIX = 'gl-session-iconprompt-draft-v1:';
   var ICON_CHANGE_DRAFT_PREFIX = 'gl-session-iconchange-draft-v1:';
   var ICON_POLL_MS = 4000;
-  var iconData = JSON.parse(localStorage.getItem(ICONS_KEY) || 'null') || { projects: {}, saved: [], jobs: [] };
   var queueMode = localStorage.getItem(QUEUE_MODE_KEY) === '1';
   var caughtUp = false; // the "All caught up" view is showing and no session is open
   var repliedAt = {}; // sessionId -> activityAt when replied: the row shows it working until the box says otherwise

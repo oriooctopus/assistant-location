@@ -791,6 +791,43 @@ test('the recent-sessions list groups like the agents view: Needs input, Working
   await context.close();
 });
 
+test('recent-sessions group headers show a count and fold; the fold persists, and a search shows matches anyway', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const now = Date.now();
+  await routeRecent(context, [
+    { id: 'aaa11111', name: 'Fix the bug', project: 'p', state: 'working', kind: 'background', startedAt: now - 7200000, activityAt: now - 120000 },
+    { id: 'bbb22222', name: 'Ship it', project: 'p', state: 'blocked', kind: 'background', startedAt: now - 60000 },
+    { id: 'ccc33333', name: 'Old done', project: 'p', state: 'done', kind: 'background', startedAt: now - 3 * 86400000, activityAt: now - 2 * 86400000 },
+    { id: 'ddd44444', name: 'New done', project: 'p', state: 'done', kind: 'background', startedAt: now - 7200000, activityAt: now - 3600000 },
+  ]);
+  const page = await newSessionPage(context);
+  await page.waitForSelector('.gl-recent-group');
+  const group = (label) => page.locator('.gl-recent-group', { has: page.locator('.gl-recent-group-label', { hasText: new RegExp(`^${label}$`) }) });
+  const head = group('Completed').locator('.gl-recent-group-head');
+  assert.equal(await head.locator('.gl-recent-group-count').textContent(), '2');
+  assert.equal(await head.getAttribute('aria-expanded'), 'true');
+  await head.click();
+  assert.equal(await head.getAttribute('aria-expanded'), 'false');
+  assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
+  assert.equal(await group('Working').locator('.gl-card').isVisible(), true);
+  assert.equal(await group('Needs input').locator('.gl-card').isVisible(), true);
+
+  await page.reload();
+  await page.waitForSelector('.gl-recent-group');
+  assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
+
+  await page.fill('#session-recent-search', 'Old done');
+  await page.waitForSelector('.gl-row-label:text("Old done")');
+  assert.equal(await page.locator('.gl-row-label', { hasText: 'Old done' }).isVisible(), true);
+  await page.fill('#session-recent-search', '');
+  assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
+  await group('Completed').locator('.gl-recent-group-head').click();
+  assert.equal(await group('Completed').locator('.gl-card').isVisible(), true);
+  await context.close();
+});
+
 test('a session pinned from its detail header shows first under Pinned, stays after the box drops it from Recent, and unpins', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
