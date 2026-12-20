@@ -84,7 +84,7 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     }
     if (req.path === '/insights/sims/' + SID + '/eval') { st.sim.evals[req.body.index] = EID; st.evalBody = req.body; return { status: 200, body: { scenario: { id: EID, status: 'seed', title: st.sim.title, situation: st.sim.situation, message: 'm', fields: [{ id: 'g1', label: 'Good answer', text: '' }, { id: 'a1', label: 'Actual answer', text: 'Real advice here.' }], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }, sim: st.sim } }; }
     if (req.method === 'GET' && req.path === '/insights/sims/' + SID) return { status: 200, body: { sim: st.sim } };
-    if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: st.sim && st.sim.evals[1] ? [{ id: EID, status: 'seed', title: st.sim.title, situation: '', message: 'm', fields: [], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }] : [] } };
+    if (req.method === 'GET' && req.path === '/insights/evals') return { status: 200, body: { scenarios: st.sim && st.sim.evals[1] ? [{ id: EID, status: 'seed', title: st.sim.title, situation: '', message: 'm', fields: [{ id: 'g1', label: 'Good answer', text: '' }, { id: 'a1', label: 'Actual answer', text: 'Real advice here.' }], source: 'Simulator', sim: SID, created_at: '2026-11-23T15:00:00Z', updated_at: '2026-11-23T15:00:00Z', history: [], context: [] }] : [] } };
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup' }[req.path]; return { status: 200, body: { [k]: [] } }; }
     return undefined;
   };
@@ -132,6 +132,9 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     await o.page.waitForSelector('.evp textarea[aria-label="Good answer"]');
     assert.equal((await o.page.locator('.evp h2').innerText()).toLowerCase(), 'eval');
     assert.deepEqual(st.evalBody, { index: 1 });
+    assert.equal(await o.page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Good answer', 'lands focused on the box');
+    const r = await o.page.$eval('.evp textarea[aria-label="Good answer"]', (el) => { const b = el.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
+    assert.ok(r, 'box is on screen');
     await o.context.close();
   });
 });

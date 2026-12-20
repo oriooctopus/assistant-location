@@ -5011,6 +5011,11 @@ function render() {
   var view = ui.talk ? 'talk' : ui.vm ? 'vm' : name === 'insights' ? 'chat:' + ui.insId : name;
   if (ns && view !== lastView && view.indexOf('chat:') === 0) { ns.scrollTop = ns.scrollHeight; insFollow = true; }
   lastView = view;
+  // Correct on a sim answer: the eval's Good answer box is below the fold, so land him on it ready to type. One-shot, applied on the first
+  // render that has the box (the eval may still be loading on the render right after the tap).
+  var gb = ui.evFocusGood && name === 'evaldetail' && document.querySelector('.evp textarea[aria-label="Good answer"]');
+  if (gb) { ui.evFocusGood = false; gb.scrollIntoView({ block: 'center' }); gb.focus({ preventScroll: true }); }
+  if (name !== 'evaldetail') ui.evFocusGood = false;
   ckInit();
   markScrolled();
   updObserve();
@@ -7028,7 +7033,7 @@ ACT.simeval = function (i) {
     delete SIM.evBusy[i]; SIM.cur = r.sim;
     var l = St.ins.x('evals'); if (l) St.ins.setX('evals', l.filter(function (x) { return x.id !== r.scenario.id; }).concat([r.scenario])); // so the eval screen has it at once
     // One tap from an answer he dislikes to the eval's "Your answer" box: a separate Eval -> Saved -> open step hid that box (2026-12-20).
-    ACT.simev(r.scenario.id);
+    ui.evFocusGood = true; ACT.simev(r.scenario.id);
   }, function (e) { delete SIM.evBusy[i]; render(); throw e; });
 };
 ACT.simev = function (id) { ui.insXp = {}; ui.evEdit = null; go('evaldetail', { evId: id, evDelAsk: false }); };
