@@ -2265,7 +2265,7 @@ test('keyboard up (visualViewport shrinks): the composer and reply box stay abov
   assert.ok(r.cBottom <= 500, 'composer bottom above the keyboard, got ' + r.cBottom);
   assert.ok(r.tTop >= r.cTop && r.tBottom <= r.cBottom, 'reply box fully inside the composer');
   assert.equal(r.kb, true);
-  assert.equal(await page.locator('.gl-detail-meta').isVisible(), false, 'meta row hidden while the keyboard is up');
+  assert.equal(await page.locator('#gl-back-btn').isVisible(), true, 'Back stays reachable while the keyboard is up');
   assert.ok(r.gap < 5, 'transcript still at the bottom, gap=' + r.gap);
   await context.close();
 });
@@ -2395,13 +2395,20 @@ test('Open in Claude links to bridgeUrl in a new window; hidden when bridgeUrl i
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('href'), 'https://claude.ai/code/session_abc');
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('target'), '_blank');
   const box = await r.page.evaluate(() => {
-    const q = (id) => document.getElementById(id).getBoundingClientRect();
-    return { open: q('detail-open-claude'), bell: q('detail-notify'), av: q('detail-avatar'), name: q('detail-name'), head: document.querySelector('.gl-detail-head').getBoundingClientRect(), meta: document.querySelector('.gl-detail-meta').getBoundingClientRect() };
+    const q = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+    return { open: q('detail-open-claude'), bell: q('detail-notify'), pin: q('detail-pin'), av: q('detail-avatar'), name: q('detail-name'), back: q('gl-back-btn'), refresh: q('gl-refresh-btn'), state: q('detail-state') };
   });
-  assert.equal(Math.round(box.open.top), Math.round(box.bell.top), 'icon sits in the title row beside the bell');
-  assert.ok(box.open.right <= box.bell.left + 5, 'left of the bell');
-  assert.ok(box.meta.left >= box.av.right && Math.round(box.meta.left) === Math.round(box.name.left), 'state and project sit under the name, beside the avatar');
-  assert.ok(box.head.bottom - box.av.bottom < 16, 'header is one row: nothing below the avatar, got ' + (box.head.bottom - box.av.bottom));
+  assert.equal(await r.page.locator('.gl-header').isVisible(), false, 'no separate top bar on the detail screen');
+  // One row, left to right: back, avatar, state ... open, bell, pin, refresh.
+  const order = [box.back, box.av, box.state, box.open, box.bell, box.pin, box.refresh];
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(order[i].left >= order[i - 1].left && order[i].top < order[0].bottom && order[i].bottom > order[0].top, 'item ' + i + ' follows on the same row');
+  }
+  assert.ok(box.refresh.right <= 390, 'refresh inside the viewport');
+  assert.ok(box.name.top >= box.av.bottom && box.name.left === 16 && box.name.right === 374, 'title on its own full-width line under the row');
+  await r.page.click('#gl-back-btn');
+  assert.equal(await r.page.locator('.gl-header #gl-refresh-btn').isVisible(), true, 'Refresh returns to the list header');
+  assert.equal(await r.page.locator('.gl-header #gl-back-btn').count(), 1, 'Back returns to the list header');
   await r.context.close();
   r = await openDetailPage({ sess: { bridgeUrl: null } });
   assert.equal(await r.page.locator('#detail-open-claude').isVisible(), false);
