@@ -1767,4 +1767,4 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .chipb ul,.chipb ol{margin:0 0 6px;padding-left:20px}
 .chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}
 .chipb p{margin:0 0 6px}
-.chipb .xlink{position:relative;display:block;color:#ff4f9a;font-weight:600;cursor:pointer}.chipb .xlink::after{content:"";position:absolute;inset:-13px 0}.chipsub{position:relative;margin:2px 0 8px 0;padding:6px 0 2px 12px;border-left:2px solid #3a3a3a}.chipsub ul{margin:0 0 4px}.chipsub p{margin:0 0 4px}
+.chipb .xlink{position:relative;display:inline-block;width:100%;color:#ff4f9a;font-weight:600;cursor:pointer}.chipb .xlink::after{content:"";position:absolute;inset:-13px 0}.chipsub{position:relative;margin:2px 0 8px 0;padding:6px 0 2px 12px;border-left:2px solid #3a3a3a}.chipsub ul{margin:0 0 4px}.chipsub p{margin:0 0 4px}
