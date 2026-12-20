@@ -2657,7 +2657,7 @@ function insXpJoin(html, panels, mi) {
 function insOptLinks(html, optAt, self, mi) {
   return html.replace(/<li>([^<]+)<\/li>/g, function (m, t) {
     var j = optAt[t.trim().toLowerCase()];
-    return j == null || j === self ? m : '<li><span class="xlink" role="button" data-a="xpgo:' + mi + ':' + j + '">' + t + ic('chev', 'sm') + '</span></li>';
+    return j == null || j === self ? m : '<li><span class="xlink" role="button" data-a="xpgo:' + mi + ':' + j + '">' + t + ' \u2192</span></li>';
   });
 }
 // [^n] footnote markers: a tappable pink dot (no number) when the saved answer has that source (opens the sheet from the stored data, no network),
