@@ -3550,6 +3550,18 @@ function evRow(s) {
   return '<div class="row insrow evrow" data-ev="' + s.id + '"><span class="grow" data-a="evopen:' + s.id + '">' + esc(s.title || 'Untitled') + (s.tldr ? '<small class="evtl">' + esc(s.tldr.split(/(?<=[.!?])\s/)[0]) + '</small>' : '') + '<small>' + esc(prev) + '</small>' + (rv.length || evWritten(s) ? '<small class="evrc">' + [evWritten(s) ? 'Criteria' : '', rv.length ? ng + ' good · ' + nb + ' bad' : ''].filter(Boolean).join(' · ') + '</small>' : '') + '</span>' + (evRunning(s) ? '<i class="spin evrs"></i>' : '') +
     (st !== 'picked' ? btn('picked', 'Pick') : '') + (st !== 'dropped' ? btn('dropped', 'Drop') : '') + '</div>';
 }
+// One block per source chat (he usually picks one eval per chat): the chat's title, how many of its evals are already picked, then its rows.
+function evByConv(l, st, full) {
+  var titles = {}; St.ins.convs().forEach(function (c) { titles[c.id] = c.title; });
+  var groups = [], at = {};
+  l.forEach(function (x) { var k = (x.origin && x.origin.conv) || ''; if (!(k in at)) { at[k] = groups.length; groups.push({ k: k, l: [] }); } groups[at[k]].l.push(x); });
+  groups.sort(function (a, b) { return (a.k ? 0 : 1) - (b.k ? 0 : 1); }); // evals from no chat last
+  return groups.map(function (g) {
+    var picked = g.k && st !== 'picked' ? full.filter(function (x) { return x.status === 'picked' && x.origin && x.origin.conv === g.k; }).length : 0;
+    var name = g.k ? titles[g.k] || (g.l[0].title || '').split(' \u00b7 ')[0] || 'Chat' : 'No chat';
+    return '<div class="evcg" data-evconv="' + esc(g.k) + '"><h4>' + esc(name) + (picked ? ' <small>' + picked + ' picked</small>' : '') + '</h4><div class="list">' + g.l.map(evRow).join('') + '</div></div>';
+  }).join('');
+}
 SCREEN.evals = function () {
   var ready = insBoot(); if (ready) { evLoad(); evDeriveLoad(); }
   var loaded = ready && St.ins.x('evals'), full = loaded ? evList().slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }) : [];
@@ -3560,7 +3572,7 @@ SCREEN.evals = function () {
   var grp = function (st) { return all.filter(function (x) { return x.status === st; }); };
   var sec = function (st, name, open) {
     var l = grp(st); if (!l.length) return '';
-    return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? '<div class="list">' + l.map(evRow).join('') + '</div>' : '');
+    return '<h3 class="insgh"' + (open ? '' : ' data-a="evdroptog"') + '>' + name + ' ' + l.length + (open ? '' : ui.evDrop ? ' −' : ' +') + '</h3>' + (open || ui.evDrop ? evByConv(l, st, full) : '');
   };
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Evals</h2></div><span class="mdl evimp" data-a="evimport" role="button">' + (ui.evImporting ? '<i class="spin"></i>' : '') + 'Import chats</span><span class="insib" data-a="evnew" role="button" aria-label="New">' + ic('plus') + '</span></header>' + insRedoHtml() + (loaded ? (evPoll(), evDerivePanel()) : '') +
     filt + (!loaded ? '<div class="im a ld"><i class="spin"></i></div>' : !all.length ? '<p class="empty">None</p>' : sec('picked', 'Picked', true) + sec('seed', 'Seeds', true) + sec('dropped', 'Dropped', false)));

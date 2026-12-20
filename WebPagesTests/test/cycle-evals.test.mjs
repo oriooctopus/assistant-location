@@ -123,6 +123,17 @@ describe('evals (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('list groups each section by source chat: chat title, rows under it, a picked count on the seed group, chatless ones last', async () => {
+    const X = 'cx', Y = 'cy';
+    const state = { list: [sc(A, 'picked', 'Beta', 'm1', { origin: { conv: X, index: 0 } }), sc(B, 'seed', 'Later turn', 'm2', { origin: { conv: X, index: 2 } }), sc(C, 'seed', 'Manual', 'm3'), sc(D, 'seed', 'Other chat', 'm4', { origin: { conv: Y, index: 0 } })] };
+    const convs = { ...seedX(undefined), convs: [{ id: X, title: 'Overwhelmed', updated_at: NOWISO }, { id: Y, title: 'Going away', updated_at: NOWISO }] };
+    const o = await open({ convs, box: boxFor(state) });
+    await openEvals(o);
+    const groups = await o.page.evaluate(() => [...document.querySelectorAll('.evcg')].map((g) => [g.querySelector('h4').textContent, [...g.querySelectorAll('.evrow')].map((r) => r.dataset.ev.slice(-1))]));
+    assert.deepEqual(groups, [['Overwhelmed', ['1']], ['Overwhelmed 1 picked', ['2']], ['Going away', ['4']], ['No chat', ['3']]]);
+    await o.context.close();
+  });
+
   test('+New opens a blank picked scenario; typed title and a chip field autosave to the box and survive a reload', async () => {
     const state = { list: [] };
     const o = await open({ convs: seedX([]), box: boxFor(state) });
