@@ -338,9 +338,6 @@ var CycleStore = (function () {
     S.errLog = JSON.parse((await kv.get('errlog.' + uid)) || 'null') || [];
     migrateAffirmations();
     S.loaded = true;
-    // Owning-ups the partner finished that I opened (private, on-device). `since` is when this install first ran: rows
-    // finished before it (the acknowledgments the migration turned into to dos) are history and never raise a card.
-    if (!S.priv.ownupSeen) { S.priv.ownupSeen = []; S.priv.ownupSince = Date.now(); persist(); }
   }
   // One-time: the self-set affirmations become Me nudges (oldest first, so they keep their order), then
   // the field is deleted so this never runs twice.
@@ -725,7 +722,6 @@ var CycleStore = (function () {
         // A local copy never stamped (saved before sync existed, e.g. a browser holding only a draft) yields to the box.
         if (S.priv.savedAt && !((remote.savedAt || 0) > S.priv.savedAt) && !privEmpty(S.priv)) return;
         S.priv = remote; migrateAffirmations();
-        if (!S.priv.ownupSeen) { S.priv.ownupSeen = []; S.priv.ownupSince = Date.now(); }
         persist(); emit(); reschedule();
       } catch (e) { if (!(e instanceof TypeError)) console.error('cycle pull failed:', e); }
     })();

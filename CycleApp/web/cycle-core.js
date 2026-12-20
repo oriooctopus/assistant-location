@@ -230,9 +230,9 @@ var CycleCore = (function () {
   }
 
   // ---- habit goals: N logs per day / week / month ---------------------------------------------------------------
-  // Per-todo points; null = the rule default (task 3 earned / 3 lost, habit 1 / 0). An 'ownup' to do scores like a task;
-  // a migrated one stores explicit 0 / 0, which `== null` keeps distinct from the default.
-  var DEF_PTS = { task: [3, 3], habit: [1, 0], ownup: [3, 3] };
+  // Per-todo points; null = the rule default (task 3 earned / 3 lost, habit 1 / 0). A stored explicit 0 / 0 stays
+  // distinct from the default (`== null`).
+  var DEF_PTS = { task: [3, 3], habit: [1, 0] };
   function earnPts(t) { return t.points_earn == null ? DEF_PTS[t.type][0] : t.points_earn; }
   function missPts(t) { return t.points_miss == null ? DEF_PTS[t.type][1] : t.points_miss; }
   // {start, end} (inclusive local days) of the day / Mon-first week / calendar month containing `day`.
@@ -661,12 +661,6 @@ var CycleCore = (function () {
     s.fight_markers.filter(function (m) { return m.logged_by !== s.me && m.delete_requested_at && !m.deleted_at; })
       .sort(function (a, b) { return ms(b.delete_requested_at) - ms(a.delete_requested_at); })
       .forEach(function (m) { out.push({ type: 'fightdel', marker: m }); });
-    // An owning-up the other person finished that I have not opened yet. `seen` (ids I opened) is private on-device;
-    // `since` is when this install first ran, so rows finished before it (e.g. migrated acknowledgments) never pop up.
-    s.todos.filter(function (t) {
-      return t.type === 'ownup' && !mineTodo(t, s.me) && t.done_at && !t.deleted_at && !isScheduled(t, s.now) && ms(t.done_at) >= s.since && s.seen.indexOf(t.id) < 0;
-    }).sort(function (a, b) { return ms(b.done_at) - ms(a.done_at); })
-      .forEach(function (t) { out.push({ type: 'ownup', todo: t }); });
     return out;
   }
 

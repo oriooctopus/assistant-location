@@ -79,27 +79,30 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await context.close();
   });
 
-  test('owning up: failed validation keeps the draft; For-partner choice and kind are restored; save clears', async () => {
+  test('needs-a-note to do: failed validation keeps the draft; For-partner choice and note toggle are restored; save clears', async () => {
     const { context, page } = await open();
     await page.click('[data-a="tab:todo"]');
     await page.evaluate(() => document.querySelector('[data-a="addpick"]').click());
-    await page.click('[data-a="newtodo:ownup"]');
+    assert.deepEqual(await page.$$eval('.ap [data-a^="newtodo:"]', (els) => els.map((e) => e.dataset.a)), ['newtodo:task', 'newtodo:habit'], 'Add picker offers only Task and Habit');
+    await page.click('[data-a="newtodo:task"]');
+    assert.deepEqual(await page.$$eval('[data-a^="nkind:"]', (els) => els.map((e) => e.dataset.a)), ['nkind:task', 'nkind:habit'], 'Type row has no Owning up');
     await page.click('[data-a="nfor:them"]');
+    await page.click('[data-a="nnote"]');
     await page.fill('textarea[data-d="desc"]', 'Only description');
     await page.click('[data-a="savetodo"]');
     assert.ok((await drafts(page))['todo:new'], 'kept when the title is missing');
     await page.click('.bsh [data-a="sheet:close"]');
     await page.evaluate(() => document.querySelector('[data-a="addpick"]').click());
-    await page.click('[data-a="newtodo:ownup"]');
+    await page.click('[data-a="newtodo:task"]');
     assert.equal(await fieldVal(page, 'desc'), 'Only description');
     assert.ok(await page.locator('[data-a="nfor:them"].on').count(), 'still addressed to the partner');
-    assert.ok(await page.locator('[data-a="nkind:ownup"].on').count(), 'still Owning up');
-    assert.equal(await page.$('[data-a="nnote"]'), null, 'needs-a-note toggle stays hidden');
+    assert.ok(await page.locator('[data-a="nkind:task"].on').count(), 'still Task');
+    assert.ok(await page.locator('[data-a="nnote"].on').count(), 'Needs a note still on');
     await page.fill('input[data-d="title"]', 'Title');
     await page.click('[data-a="savetodo"]');
     assert.deepEqual(await drafts(page), {});
     const items = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('cycle:shared.')))).rows.items));
-    assert.deepEqual([items[0].ask_type, items[0].needs_note], ['ownup', true]);
+    assert.deepEqual([items[0].ask_type, items[0].needs_note], ['task', true]);
     await context.close();
   });
 

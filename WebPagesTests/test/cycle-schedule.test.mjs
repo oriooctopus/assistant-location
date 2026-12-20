@@ -37,9 +37,9 @@ describe('core', () => {
     const todo = C.askToTodo(item, 't1', C.ms(item.delivered_at));
     assert.equal(todo.created_at, iso(T));
     assert.equal(todo.owner_id, HER);
-    const ownup = C.askToTodo(C.buildItem({ id: 'i2', couple, me: ME, to: HER, kind: 'ask', body: 'Sorry', ask_type: 'ownup', now: NOW, at }), 'a1', T);
-    assert.equal(ownup.created_at, iso(T));
-    assert.equal(ownup.type, 'ownup');
+    const noted = C.askToTodo(C.buildItem({ id: 'i2', couple, me: ME, to: HER, kind: 'ask', body: 'Sorry', ask_type: 'task', needs_note: true, now: NOW, at }), 'a1', T);
+    assert.equal(noted.created_at, iso(T));
+    assert.equal(noted.type, 'task');
     assert.equal(C.buildItem({ id: 'i3', couple, me: ME, to: HER, kind: 'ask', body: 'x', now: NOW }).status, 'held');
   });
 
@@ -53,15 +53,6 @@ describe('core', () => {
     assert.equal(overdue(early), overdue(run([], NOW)));
     assert.equal(JSON.stringify(early), JSON.stringify(run([], NOW)));
     assert.notEqual(JSON.stringify(run([todo], T + 1000)), JSON.stringify(run([], T + 1000)));
-  });
-
-  test('needsYou hides a scheduled finished owning-up until T', () => {
-    const ownup = { id: 'a1', type: 'ownup', owner_id: ME, title: 'x', deleted_at: null, created_at: iso(T), done_at: iso(T) };
-    const s = (now) => ({ me: HER, now, items: [], redemptions: [], nudge_sends: [], nudge_replies: [], fight_markers: [], fight_notes: [], todos: [ownup], seen: [], since: 0 });
-    const before = JSON.stringify(C.needsYou(s(NOW)));
-    const after = JSON.stringify(C.needsYou(s(T + 1)));
-    assert.notEqual(before, after);
-    assert.ok(!before.includes('a1'));
   });
 });
 
@@ -226,7 +217,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
   });
 
   test('Edit on a scheduled row opens the edit sheet; Save renames the todo and its item and keeps it scheduled', async () => {
-    const rows = { items: [item('i1')], todos: [td('Take bins', { owner_id: HER, item_id: 'i1', created_at: iso(T), type: 'ownup' })] };
+    const rows = { items: [item('i1')], todos: [td('Take bins', { owner_id: HER, item_id: 'i1', created_at: iso(T), type: 'task' })] };
     const { context, page } = await open({ rows });
     await act(page, 'tab:todo');
     const shots = process.env.LAYOUT_SHOTS; // optional evidence screenshots, same env as the layout sweep

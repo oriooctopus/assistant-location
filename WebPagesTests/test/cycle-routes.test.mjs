@@ -45,7 +45,7 @@ const seed = () => ({
   },
   // f1/f2 carry distinct `about` text (shown on the fight page); logged_at makes them ask for a note (fnote-*); at + 24h is still ahead so 'fu-*' is emitted.
   ['priv.' + ME]: { fights: [{ id: 'f1', at: Date.now() - 36e5, logged_at: Date.now() - 36e5, intensity: 3, about: 'FIGHT-ONE-ABOUT' }, { id: 'f2', at: Date.now() - 36e5, logged_at: Date.now() - 36e5, intensity: 3, about: 'FIGHT-TWO-ABOUT' }],
-    affirmations: [], prefs: {}, nudges: [], nudge_sends: [send('ps1', { sender_id: ME, body: 'SEND-ps1' })], ownupSeen: [], ownupSince: 0 },
+    affirmations: [], prefs: {}, nudges: [], nudge_sends: [send('ps1', { sender_id: ME, body: 'SEND-ps1' })] },
 });
 
 describe('webkit', { skip: !haveWebkit }, () => {

@@ -99,7 +99,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await page.waitForSelector('.plus[data-a="issuenew"]');
     const [it] = await issues(page);
     assert.deepEqual([it.kind, it.status, it.origin, it.response_type, it.ask_type, it.needs_note, it.held_until, it.delivered_at, it.recipient_id, it.points_earn, it.due_date],
-      ['ask', 'held', 'issue', 'apologize', 'ownup', true, HELD_UNTIL, null, HER, null, null]);
+      ['ask', 'held', 'issue', 'apologize', 'task', true, HELD_UNTIL, null, HER, null, null]);
     assert.deepEqual(await rowsOf(page, ME, 'todos'), [], 'no to do for the partner until sent');
     assert.match(await page.textContent('.held'), /You dropped the plan/);
     await shot(page, '1-issues.png');
@@ -116,7 +116,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await her.context.close(); await context.close();
   });
 
-  test('before 08:00 Send is refused; past held_until it stays held, the card shows, Edit then Send delivers an ownup', async () => {
+  test('before 08:00 Send is refused; past held_until it stays held, the card shows, Edit then Send delivers a task', async () => {
     const a = await open();
     await raise(a.page, 'You dropped the plan', 'apologize');
     const d = await dump(a.page);
@@ -143,7 +143,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
     const [sent] = await issues(b.page);
     assert.equal(sent.status, 'delivered');
     const [todo] = await rowsOf(b.page, ME, 'todos');
-    assert.deepEqual([todo.type, todo.owner_id, todo.created_by, todo.item_id, todo.needs_note, todo.title], ['ownup', HER, ME, it.id, true, 'You dropped the plan and said nothing at all']);
+    assert.deepEqual([todo.type, todo.owner_id, todo.created_by, todo.item_id, todo.needs_note, todo.title], ['task', HER, ME, it.id, true, 'You dropped the plan and said nothing at all']);
     await b.context.close();
   });
 

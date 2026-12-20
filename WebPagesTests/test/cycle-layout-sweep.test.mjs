@@ -54,11 +54,11 @@ const TODOS = [
   td('t-hers', { fight_marker_id: 'fm5', title: 'Renew the car insurance', owner_id: HER, created_by: ME, due_date: '2026-10-25' }),
   td('t-hers-h', { title: 'Run', owner_id: HER, created_by: ME, type: 'habit', target: 2, period: 'day' }),
   // Owning up: one open of mine, one she finished with a long note (Home card + view page).
-  td('t-ownup-open', { title: 'I went quiet when you asked about Friday and left the room', type: 'ownup', needs_note: true, points_earn: 0, points_miss: 0 }),
-  td('t-ownup-done', { title: 'I interrupted you at dinner and brushed off what you said', type: 'ownup', owner_id: HER, created_by: HER, needs_note: true, done_at: iso(6) }),
+  td('t-note-open', { title: 'I went quiet when you asked about Friday and left the room', type: 'task', needs_note: true, points_earn: 0, points_miss: 0 }),
+  td('t-note-done', { title: 'I interrupted you at dinner and brushed off what you said', type: 'task', owner_id: HER, created_by: HER, needs_note: true, done_at: iso(6) }),
   // Scheduled: stamped with a future time, so they show only under the To do screen's "Scheduled" section until then.
   // Raise issue: one delivered each way (apologize owed by her, change owed by me) plus one she finished.
-  td('t-iss-mine', { title: 'You went quiet at dinner and I did not know whether I had done something wrong', owner_id: HER, created_by: ME, type: 'ownup', needs_note: true, item_id: 'i-iss-sent', created_at: iso(30) }),
+  td('t-iss-mine', { title: 'You went quiet at dinner and I did not know whether I had done something wrong', owner_id: HER, created_by: ME, type: 'task', needs_note: true, item_id: 'i-iss-sent', created_at: iso(30) }),
   td('t-iss-done', { title: 'Please text when you are running late', owner_id: HER, created_by: ME, item_id: 'i-iss-done', created_at: iso(60), done_at: iso(40) }),
   td('t-iss-hers', { title: 'You promised to call the landlord about the heating and it is still not done', type: 'task', created_by: HER, item_id: 'i-iss-hers', created_at: iso(20) }),
   td('t-sched-me', { title: 'Renew the passport before the trip in March', created_at: iso(-44) }),
@@ -71,8 +71,8 @@ const SHARED = {
     items: Object.fromEntries([item('i-kg', { kind: 'kudos', ask_type: null, body: 'Thank you for cooking when I was exhausted this week', gift_points: 5, status: 'delivered', delivered_at: iso(30), held_until: null }),
       item('i-kr', { kind: 'kudos', ask_type: null, sender_id: HER, recipient_id: ME, body: 'You listened', points: false, status: 'delivered', delivered_at: iso(10), held_until: null }),
       item('i-iss-held', { body: 'You said you would plan the weekend and then left it all to me again, and I would like that to change', origin: 'issue', response_type: 'change', held_until: iso(-10) }),
-      item('i-iss-ready', { body: 'You brushed me off in front of your friends', origin: 'issue', response_type: 'apologize', ask_type: 'ownup', needs_note: true, held_until: iso(1) }),
-      item('i-iss-sent', { body: 'You went quiet at dinner', origin: 'issue', response_type: 'apologize', ask_type: 'ownup', needs_note: true, status: 'delivered', delivered_at: iso(30), held_until: iso(31) }),
+      item('i-iss-ready', { body: 'You brushed me off in front of your friends', origin: 'issue', response_type: 'apologize', ask_type: 'task', needs_note: true, held_until: iso(1) }),
+      item('i-iss-sent', { body: 'You went quiet at dinner', origin: 'issue', response_type: 'apologize', ask_type: 'task', needs_note: true, status: 'delivered', delivered_at: iso(30), held_until: iso(31) }),
       item('i-iss-done', { body: 'Please text when you are running late', origin: 'issue', response_type: 'change', status: 'delivered', delivered_at: iso(60), held_until: iso(61) }),
       item('i-iss-hers', { body: 'You promised to call the landlord', origin: 'issue', response_type: 'change', sender_id: HER, recipient_id: ME, status: 'delivered', delivered_at: iso(20), held_until: iso(21) }),
       item('i-held', { body: 'Clean the kitchen before Sunday dinner' }),
@@ -88,7 +88,7 @@ const SHARED = {
     ].map((r) => [r.id, r])),
     // Nudged today already, so the habit's view page shows the disabled "Nudged" state.
     todo_nudges: { tn1: { ...base, id: 'tn1', todo_id: 't-hers-h', sender_id: ME, created_at: iso(1) } },
-    todo_events: { e2: { ...base, id: 'e2', todo_id: 't-ownup-done', user_id: HER, kind: 'done', at: iso(6), note: 'I went quiet because I felt judged, and next time I will say so instead of leaving' }, e1: { ...base, id: 'e1', todo_id: 't-habit', user_id: ME, kind: 'tally', at: iso(2), note: null } },
+    todo_events: { e2: { ...base, id: 'e2', todo_id: 't-note-done', user_id: HER, kind: 'done', at: iso(6), note: 'I went quiet because I felt judged, and next time I will say so instead of leaving' }, e1: { ...base, id: 'e1', todo_id: 't-habit', user_id: ME, kind: 'tally', at: iso(2), note: null } },
     checkins: {},
     fight_markers: { fm5: { ...base, id: 'fm5', logged_by: HER, at: iso(26), repaired_at: null, hit_self: false, hit_related: false, intensity: 3, summary: 'We argued about the weekend plans and it escalated into whether either of us ever really listens to the other one' },
       fm4: { ...base, id: 'fm4', logged_by: ME, at: iso(0.1), created_at: iso(0.1), repaired_at: null, hit_self: false, hit_related: false }, fm1: { ...base, id: 'fm1', logged_by: ME, at: iso(30), repaired_at: null, hit_self: false, hit_related: false, intensity: 3 },
@@ -148,7 +148,7 @@ const PARTNER_CARDS = { nudge_sends: {
 const seed = (couple, extra) => ({
   session: { access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: ME, email: 'me@x.test' } },
   ['shared.' + ME]: couple ? (extra ? { ...SHARED, rows: Object.fromEntries(Object.entries(SHARED.rows).map(([t, r]) => [t, { ...r, ...extra[t] }])) } : SHARED) : { couple: null, members: [], rows: {}, cursors: {}, outbox: [] },
-  ['priv.' + ME]: { fights: [{ id: 'fm4', at: Date.parse(NOW) - 0.1 * 36e5, logged_at: Date.parse(NOW) - 0.1 * 36e5, intensity: 3 }, { id: 'f1', at: iso(30), intensity: 3 }, { id: 'f2', at: iso(24 * 20), intensity: 2 }], affirmations: [], prefs: {}, ownupSeen: [], ownupSince: 0,
+  ['priv.' + ME]: { fights: [{ id: 'fm4', at: Date.parse(NOW) - 0.1 * 36e5, logged_at: Date.parse(NOW) - 0.1 * 36e5, intensity: 3 }, { id: 'f1', at: iso(30), intensity: 3 }, { id: 'f2', at: iso(24 * 20), intensity: 2 }], affirmations: [], prefs: {},
     queued: [{ body: 'Pick up milk on the way home' }], paused: [{ id: 'p1', who: 'them', at: Date.parse(NOW) + 3 * 864e5, f: { title: 'Book the dentist for both of us before the end of the month', description: null, type: 'task', due_date: null, target: null, period: null, points_earn: 0, points_miss: 0, needs_note: false } }], nudges: [], nudge_sends: [], vents: [{ id: 'pv1', fight_marker_id: 'fm6', body: 'Only for me, and it is a longer one so the card wraps onto more than one line', created_at: iso(24 * 40 - 2) }], kudos: [{ id: 'pk1', body: 'I walked away instead of arguing', created_at: iso(8) }],
     nudges: [{ id: 'pn1', body: 'Take a walk before answering', pinned: true, sort_order: 0, archived_at: null, created_at: iso(300), updated_at: iso(300), deleted_at: null }, { id: 'pn2', body: 'Say what I need and not what she did, then ask for the evening together before anything else is decided', pinned: false, sort_order: 0, archived_at: null, created_at: iso(200), updated_at: iso(200), deleted_at: null }],
     // I'm upset: a finished one with a follow-up still to come and one that is due (outcome chips, notes, reminder field).
@@ -202,8 +202,8 @@ const SCENARIOS = [
   ['nudges', ['tab:todo', 'todoseg:rem']], ['nudge', ['tab:todo', 'todoseg:rem', 'nudge:n1']], ['nudge-done', ['tab:todo', 'todoseg:rem', 'nudge:n1', 'nudgedone']],
   ['nudge-incoming', ['nudgein:s1']], ['nudge-new', ['tab:todo', 'todoseg:rem', 'nudgenew']], ['to-partner-do', ['toask']], ['to-partner-read', ['toask', 'tokind:read']],
   ['todo-new-later', ['tab:todo', 'addpick', 'newtodo:task', 'nwhen:later']], ['todo-new-later-me', ['tab:todo', 'addpick', 'newtodo:task', 'nfor:me', 'nwhen:later']],
-  ['ownup-new', ['tab:todo', 'addpick', 'newtodo:ownup']], ['ownup-new-later', ['tab:todo', 'addpick', 'newtodo:ownup', 'nwhen:later']], ['ownup-edit', ['tab:todo', 'etodo:t-ownup-open']],
-  ['ownup-note', ['tab:todo', 'done:t-ownup-open']], ['ownup-detail-hers', ['tview:t-ownup-done']],
+  ['note-new', ['tab:todo', 'addpick', 'newtodo:task']], ['note-new-later', ['tab:todo', 'addpick', 'newtodo:task', 'nwhen:later']], ['note-edit', ['tab:todo', 'etodo:t-note-open']],
+  ['note-note', ['tab:todo', 'done:t-note-open']], ['note-detail-hers', ['tview:t-note-done']],
   ['fights', ['tab:fights']], ['progress', ['tab:progress']], ['dropped', ['go:more', 'go:dropped']], ['updates', ['go:more', 'go:settings', 'go:updates']],
   ['todo-done-all', ['tab:todo', 'doneopen', 'doneall']], ['rem-sent', ['tab:todo', 'todoseg:rem', 'remview:sent']], ['rem-recv', ['tab:todo', 'todoseg:rem', 'remview:recv']],
   ['rem-arch', ['tab:todo', 'todoseg:rem', 'remview:arch']], ['shop-edit', ['go:points', 'go:shop', 'shopedit']], ['shop-edit-sheet', ['go:points', 'go:shop', 'shopedit', 'reward:r1']],

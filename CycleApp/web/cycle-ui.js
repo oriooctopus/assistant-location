@@ -807,8 +807,6 @@ function calm() {
 }
 function addRow(label, a) { return '<div class="row r2" data-a="' + a + '"><p class="lb">' + label + '</p><p class="mt">' + ic('plus', 'sm') + '</p></div>'; }
 
-// The newest live 'done' event with a note: the written owning-up of a finished ownup to do.
-function ownupNote(id) { return L('todo_events').filter(function (e) { return e.todo_id === id && e.kind === 'done' && e.note && !e.deleted_at; }).sort(function (a, b) { return C.ms(b.at) - C.ms(a.at); })[0]; }
 function needCard(n) {
     if (n.type === 'ready') {
       return '<div class="nc pk" data-a="still:' + n.item.id + '"><div class="mid"><p class="s">Still send? &middot; ' + n.count + ' ready</p><p class="x">' + esc(itemTitle(n.item)) + '</p></div><span class="go">Send</span></div>';
@@ -821,11 +819,6 @@ function needCard(n) {
       var fd = C.localDay(C.ms(n.marker.at), tz());
       return '<div class="nc pk tall" data-a="openfight:' + n.marker.id + '"><div class="mid"><p class="s">' + pnx(nameOf(n.marker.logged_by)) + '</p><p class="x">Delete fight &middot; ' + dayName(fd) + ' ' + (+fd.slice(8)) + ' ' + MON[+fd.slice(5, 7) - 1] + '</p></div><div class="two"><span class="go" data-a="fightdelok:' + n.marker.id + '">Approve</span><span class="go o" data-a="fightdeldecl:' + n.marker.id + '">Decline</span></div></div>';
     }
-    if (n.type === 'ownup') {
-      // .pt: sent by the partner (pink edge). The eyebrow names who owned up, the note is the written owning-up.
-      var oe = ownupNote(n.todo.id);
-      return '<div class="nc pt pk" data-a="tview:' + n.todo.id + '"><div class="mid"><p class="s">' + pnx(nameOf(n.todo.owner_id)) + ' owned up</p><p class="x">' + esc(n.todo.title) + '</p>' + (oe ? '<p class="onote">' + esc(oe.note) + '</p>' : '') + '</div>' + ic('chevr', 'chv') + '</div>';
-    }
     if (n.type === 'nudge') {
       return '<div class="nc pt" data-a="nudgein:' + n.send.id + '"><div class="mid"><p class="x">' + esc(n.send.body) + '</p></div>' + ic('chevr', 'chv') + '</div>';
     }
@@ -837,7 +830,7 @@ function needCard(n) {
 SCREEN.home = function () {
   var t = today();
   var cards = C.needsYou({ me: St.me(), now: now(), tz: tz(), items: L('items'), redemptions: L('redemptions'), members: S.members,
-    nudge_sends: L('nudge_sends'), nudge_replies: L('nudge_replies'), fight_markers: L('fight_markers'), fight_notes: L('fight_notes'), todos: L('todos'), seen: S.priv.ownupSeen, since: S.priv.ownupSince });
+    nudge_sends: L('nudge_sends'), nudge_replies: L('nudge_replies'), fight_markers: L('fight_markers'), fight_notes: L('fight_notes'), todos: L('todos') });
   // Week close appears from Sunday until acknowledged.
   var led = ledger(), week = null;
   if (C.dow(t) === 6 && prefs().weekSeen !== led.current.start) week = { type: 'week', net: led.current.net };
@@ -913,7 +906,7 @@ function hprog(x) {
   return { bar: N <= 12 ? '<small>' + { day: 'Today', week: 'This week', month: 'This month' }[x.period] + '<span class="dt">' + dots + '</span></small>' : '<div class="pb"><i style="width:' + Math.min(100, Math.round(100 * n / N)) + '%"></i></div>', hv: n + '/' + N };
 }
 // Small pills under a to do's title: whose it is, and its kind when not a plain task.
-var TYPE_TAG = { habit: 'Habit', ownup: 'Own up', response: 'Response' };
+var TYPE_TAG = { habit: 'Habit', response: 'Response' };
 function edited(x) { return C.isEdited(x, L('todo_events'), St.me()) ? '<small class="ed">Edited</small>' : ''; }
 function tags(x, noType) {
   return '<span class="tts"><span class="tt">' + whoseTodo(x) + '</span>' + (!noType && TYPE_TAG[x.type] ? '<span class="tt">' + TYPE_TAG[x.type] + '</span>' : '') + '</span>';
@@ -980,10 +973,10 @@ SCREEN.todo = function () {
   return phone('p2 td' + (held.length || sched.length || paused.length ? ' hl' : ''), '<header class="hd"><div><h2>To-dos</h2><p class="dl">' + todoCount() + '</p></div><span class="fight" data-a="addpick">Add</span></header>' + seg2 + heldHtml + schedHtml +
     section('Open', open || '<p class="empty">None</p>') + doneHtml, { sheet: sh });
 };
-// The Add picker: Task, Habit and Owning up open the new-to-do sheet on that type (a challenge is created from Progress).
+// The Add picker: Task and Habit open the new-to-do sheet on that type (a challenge is created from Progress).
 function addPick() {
   return sheet('ap', '<div class="bsh"><h3>New</h3><span class="x" data-a="sheet:close">&#x2715;</span></div>' +
-    [['newtodo:task', 'Task'], ['newtodo:habit', 'Habit'], ['newtodo:ownup', 'Owning up']].map(function (o) { return '<div class="opt" data-a="' + o[0] + '">' + o[1] + ic('chevr', 'chv') + '</div>'; }).join(''));
+    [['newtodo:task', 'Task'], ['newtodo:habit', 'Habit']].map(function (o) { return '<div class="opt" data-a="' + o[0] + '">' + o[1] + ic('chevr', 'chv') + '</div>'; }).join(''));
 }
 function monDay(d) { return MON[+d.split('-')[1] - 1] + ' ' + +d.split('-')[2]; }
 // Big status of a challenge, shared by the Actions cards: Day N, count/goal, Not started, Done or Failed.
@@ -1000,14 +993,13 @@ function newTodoSheet() {
     inp('title', 'Title').replace('class="inp"', 'class="inp fill"') +
     micTa('desc', 'msg', 'Description (optional)') +
     '<div class="frow"><span class="lab0">For</span>' + seg([['me', 'You'], ['them', pn()], ['both', 'Both']], s.who, 'nfor', 'fr3') + '</div>' +
-    '<div class="frow"><span class="lab0">Type</span>' + seg([['task', 'Task'], ['habit', 'Habit'], ['ownup', 'Owning up']], s.kind, 'nkind') + '</div>' +
+    '<div class="frow"><span class="lab0">Type</span>' + seg([['task', 'Task'], ['habit', 'Habit']], s.kind, 'nkind') + '</div>' +
     (s.kind !== 'habit' ? '<div class="frow"><span class="lab0">Due</span><span class="chip' + (val('due') ? '' : ' on') + '" data-a="nodue">None</span>' + dpick('date', 'due', val('due')) + '</div>' : '') +
     (s.kind === 'habit' ? '<div class="frow"><span class="lab0">Per</span>' + seg([['day', 'Day'], ['week', 'Week'], ['month', 'Month']], s.period, 'nper', 'hs') + '</div><div class="frow"><span class="lab0">Times</span>' + stepper('tgt') + '</div>' : '') +
     // Points start at 0/0. The chip summarises them and expands the Earn/Lose rows; save writes pe/pm either way.
     '<div class="frow' + (s.pts ? ' nb' : '') + '"><span class="lab0">Points</span>' + ptsChip(s) + '</div>' +
     (s.pts ? '<div class="frow nb"><span class="lab0">Earn</span>' + stepper('pe') + '</div><div class="frow"><span class="lab0">Lose</span>' + stepper('pm') + '</div>' : '') +
-    // An owning-up is its note, so the toggle is hidden and savetodo forces needs_note on.
-    (s.kind === 'ownup' ? '' : '<div class="frow"><span class="lab0">Needs a note</span>' + tgl('nn', 'nnote') + '</div>') +
+    '<div class="frow"><span class="lab0">Needs a note</span>' + tgl('nn', 'nnote') + '</div>' +
     (editing ? '' : laterRow(s.when === 'later', 'nwhen')) +
     (notes.length ? '<p class="lab">Log</p>' + notes.map(function (e) { return '<p class="tdd">' + esc(fmtDay(C.localDay(C.ms(e.at), tz()))) + ' &middot; ' + esc(e.note) + '</p>'; }).join('') : '') +
     (t ? '<div class="acts"><div class="save" data-a="savetodo">Save</div><div class="tdrop" data-a="tododel:' + t.id + '">Delete</div></div>' : '<div class="save" data-a="savetodo">Save</div>'));
@@ -1130,8 +1122,7 @@ SCREEN.tododetail = function () {
   var sched = C.isScheduled(t, now());
   if (sched && t.created_by !== St.me()) return bounce('todo');
   var mineOwn = mineTodo(t), habit = t.type === 'habit', h = habit && hprog(t);
-  var oe = t.type === 'ownup' && t.done_at ? ownupNote(t.id) : null;
-  var notes = L('todo_events').filter(function (e) { return e.todo_id === t.id && e.note && e !== oe; }).sort(function (a, b) { return C.ms(b.at) - C.ms(a.at); });
+  var notes = L('todo_events').filter(function (e) { return e.todo_id === t.id && e.note; }).sort(function (a, b) { return C.ms(b.at) - C.ms(a.at); });
   function fr(l, v) { return '<div class="frow"><span class="lab0">' + l + '</span><span>' + v + '</span></div>'; }
   function dueFact(x) { var d = dueOf(x.due_date), hot = !closed(x) && d.state; return fmtDay(x.due_date) + (hot ? ' <span class="due ' + d.state + '">' + d.text + '</span>' : ''); }
   // A to-do for Both: who ticked it comes from the newest live 'done' event (the row itself only holds done_at).
@@ -1174,7 +1165,6 @@ SCREEN.tododetail = function () {
   var sh = ui.sheet && ui.sheet.type === 'newtodo' ? newTodoSheet() : ui.sheet && ui.sheet.type === 'decline' ? declineSheet() : ui.sheet && ui.sheet.type === 'time' ? timeSheet(t) : ui.sheet && ui.sheet.type === 'ping' ? pingSheet(t) : ui.sheet && ui.sheet.type === 'redeal' ? redealSheet() : '';
   if (mineOwn) Promise.resolve().then(function () { recordOpens(t); });
   return phone('p2 tdd2', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>' + esc(t.title) + '</h2></div>' + edit + '</header>' + who +
-    (oe ? section((oe.user_id === St.me() ? 'You' : pnx(nameOf(oe.user_id))) + ' owned up &middot; ' + esc(fmtDay(C.localDay(C.ms(oe.at), tz()))), '<p class="onb">' + esc(oe.note) + '</p>', 'onbox') : '') +
     (t.description ? '<section><p class="tdd">' + esc(t.description) + '</p></section>' : '') +
     // No fact rows (a plain to-do with no due date or points) means no section, or its padding would leave a blank band.
     (facts || habit ? '<section class="list">' + facts + (habit ? h.bar : '') + '</section>' : '') +
@@ -4707,7 +4697,7 @@ SCREEN.toask = function () {
 
 // ---- Raise issue ----------------------------------------------------------------------------------------------------
 // An issue is an ask item (origin 'issue') held until 08:00 the next day and sent only when its sender confirms the
-// "Still send?" card. Delivery turns it into an ownup (Apologize) or task (Change) to do for the partner, linked by item_id.
+// "Still send?" card. Delivery turns it into a task to do for the partner, linked by item_id.
 var ISSUE_TYPE = { apologize: 'Apologize', change: 'Change' };
 function issueEntries() {
   var me = St.me();
@@ -5380,7 +5370,7 @@ app.addEventListener('keydown', function (e) {
 });
 
 // ---- actions ---------------------------------------------------------------------------------------------------
-// A delivered ask becomes the partner's to do (type carried through, so an 'ownup' ask becomes an 'ownup' to do).
+// A delivered ask becomes the partner's to do (type carried through).
 // The row is stamped with the item's delivered_at: now for an ordinary delivery, T for a scheduled one.
 function deliverAsk(item) {
   var at = C.ms(item.delivered_at), t = C.askToTodo(item, St.uuid(), at);
@@ -5441,11 +5431,6 @@ function todoTally(t, el, note) {
   St.patch('todos', t.id, { tally: t.tally + 1 });
   St.insert('todo_events', { id: St.uuid(), couple_id: S.couple.id, todo_id: t.id, user_id: St.me(), kind: 'tally', at: nowIso(), note: note || null });
   if (C.earnPts(t)) M.play('points', el, C.earnPts(t)); // a to do with Points off has 0, and the pop would read "\u22120"
-}
-// Opening a to do the partner owned up to is what clears its Home card. Any other to do is a no-op.
-function markOwnupSeen(id) {
-  var t = S.rows.todos[id], seen = S.priv.ownupSeen;
-  if (t && t.type === 'ownup' && !mineTodo(t) && seen.indexOf(id) < 0) { seen.push(id); St.savePriv(); }
 }
 function todoDone(t, el, note) {
   St.patch('todos', t.id, { done_at: nowIso() });
@@ -6146,7 +6131,7 @@ var ACT = {
     if (!t || !C.timeOpen(t) || !t.time_at) throw new Error('Nothing to clear');
     St.patch('todos', id, C.timeClearPatch()); render();
   }),
-  tview: function (id) { markOwnupSeen(id); go('tododetail', { todoId: id }); },
+  tview: function (id) { go('tododetail', { todoId: id }); },
   // Ping opens the sheet (both penalties start as None); its Ping button writes the nudge, with the penalties when set.
   tnudge: guard(function (id) {
     var t = S.rows.todos[id];
@@ -6576,7 +6561,7 @@ var ACT = {
   }),
   nodue: function () { ui.d.due = ''; render(); },
   savetodo: guard(function () {
-    var s = ui.sheet, title = (ui.d.title || '').trim(), habit = s.kind === 'habit', nn = s.kind === 'ownup' || s.nn; if (!title) throw new Error('Title needed');
+    var s = ui.sheet, title = (ui.d.title || '').trim(), habit = s.kind === 'habit', nn = s.nn; if (!title) throw new Error('Title needed');
     // Always explicit numbers: null would fall back to the per-type defaults in C.earnPts/missPts.
     var pe = s.pe, pm = s.pm;
     var f = { title: title, description: (ui.d.desc || '').trim() || null, type: s.kind, due_date: !habit ? ui.d.due || null : null, target: habit ? s.tgt : null, period: habit ? s.period : null, points_earn: pe, points_miss: pm, needs_note: nn };
@@ -6874,7 +6859,7 @@ var ACT = {
     // No partner yet means nothing to send to; unlike a to do there is no queue, since the hold is computed now.
     if (!St.partner()) throw new Error('No partner yet');
     var apologize = ui.itype === 'apologize';
-    var made = sendItem('ask', { body: body, origin: 'issue', response_type: ui.itype, ask_type: apologize ? 'ownup' : 'task', needs_note: apologize,
+    var made = sendItem('ask', { body: body, origin: 'issue', response_type: ui.itype, ask_type: 'task', needs_note: apologize,
       held_until: C.issueHeldUntil(now(), St.myMember().tz || tz()) });
     celebrate(made, el);
     var up = upHook('issue');
@@ -7205,11 +7190,11 @@ function applyRoute(r, synced) {
     if (!upById(m[1])) { tab('home'); return; }
     ui.stack = [{ route: 'home' }]; ui.route = 'upsetdetail'; ui.upId = m[1]; ui.d = {}; ui.sheet = null; render();
   }
-  else if ((m = /^todo\/(.+)$/.exec(r))) { markOwnupSeen(m[1]); ui.stack = [{ route: 'todo' }]; ui.route = 'tododetail'; ui.todoId = m[1]; ui.d = {}; ui.sheet = null; render(); }
+  else if ((m = /^todo\/(.+)$/.exec(r))) { ui.stack = [{ route: 'todo' }]; ui.route = 'tododetail'; ui.todoId = m[1]; ui.d = {}; ui.sheet = null; render(); }
   else if ((m = /^insights\/(.+)$/.exec(r))) { ui.stack = []; ui.d = {}; ui.sheet = null; ACT.insopen(m[1]); } // the "Research ready" push
   else if (r === 'today') tab('home'); // a reminder scheduled by an older build
   else if (r === 'log-followup' || r === 'todo') { ui.todoSeg = 'todo'; tab('todo'); }
-  // 'acks' is the route notifications delivered before owning up became a to do carry; it opens Home.
+  // 'acks' is the legacy route older notifications carry; it opens Home.
   else if (r === 'acks') tab('home');
   else throw new Error('unknown route ' + r);
 }

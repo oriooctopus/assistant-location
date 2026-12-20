@@ -464,33 +464,27 @@ test('a to do that needs a note refuses an empty one', () => {
   C.requireNote(todo({ needs_note: false }), '');
 });
 
-test('askToTodo carries an ownup ask through as an ownup to do, and the ledger scores 0 points as 0, not the task default', () => {
+test('askToTodo carries a needs-note task ask through as a task to do, and the ledger scores 0 points as 0, not the task default', () => {
   const couple = { id: 'c', hold_ask_min: 0, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 };
-  const item = C.buildItem({ id: 'i', couple, me: ME, to: YOU, kind: 'ask', ask_type: 'ownup', body: 'I go meta', description: 'It escalates', needs_note: true, now: 1000 });
+  const item = C.buildItem({ id: 'i', couple, me: ME, to: YOU, kind: 'ask', ask_type: 'task', body: 'I go meta', description: 'It escalates', needs_note: true, now: 1000 });
   const t = C.askToTodo(item, 't1', 1000);
-  assert.deepEqual([t.type, t.owner_id, t.created_by, t.item_id, t.needs_note, t.title], ['ownup', YOU, ME, 'i', true, 'I go meta']);
-  // Default (null) points score like a task; an explicit 0 / 0 (a migrated acknowledgment) stays 0.
+  assert.deepEqual([t.type, t.owner_id, t.created_by, t.item_id, t.needs_note, t.title], ['task', YOU, ME, 'i', true, 'I go meta']);
+  // Default (null) points score like a task; an explicit 0 / 0  stays 0.
   assert.deepEqual([C.earnPts(t), C.missPts(t)], [3, 3]);
   assert.deepEqual([C.earnPts({ ...t, points_earn: 0, points_miss: 0 }), C.missPts({ ...t, points_earn: 0, points_miss: 0 })], [0, 0]);
   const done = { ...t, owner_id: ME, due_date: '2026-10-20', done_at: iso('2026-10-22', 10), created_at: iso('2026-10-19', 9) };
   const run = (todo) => C.computeLedger({ members: [{ user_id: ME, name: 'Me' }], items: [], todos: [todo], todo_events: [], fight_markers: [], redemptions: [], nudge_sends: [], nudge_awards: [], challenges: [] }, { tz: TZ, now: at('2026-10-23', 12), since: '2026-10-22' });
   const lines = (l) => Object.values(l.weeks).flatMap((w) => Object.values(w.days)).flatMap((d) => d.lines).filter((x) => /To do/.test(x.label));
-  assert.deepEqual(lines(run(done)).map((x) => [x.label, x.pts]), [['To do overdue', -3]], 'late ownup pays the task miss, no on-time earn');
+  assert.deepEqual(lines(run(done)).map((x) => [x.label, x.pts]), [['To do overdue', -3]], 'late to do pays the task miss, no on-time earn');
   assert.deepEqual(lines(run({ ...done, due_date: '2026-10-22' })).map((x) => [x.label, x.pts]), [['To do on time', 3]]);
-  assert.deepEqual(lines(run({ ...done, points_earn: 0, points_miss: 0 })).map((x) => x.pts), [], 'migrated 0 / 0 scores nothing');
+  assert.deepEqual(lines(run({ ...done, points_earn: 0, points_miss: 0 })).map((x) => x.pts), [], 'explicit 0 / 0 scores nothing');
 });
 
-test('needsYou: a card for an ownup the partner finished and I have not opened; own, open, seen, deleted, pre-install and scheduled excluded', () => {
+test('needsYou: a finished partner to do raises no card', () => {
   const now = at('2026-10-22', 21);
-  const ownup = (id, owner, extra) => ({ id, type: 'ownup', owner_id: owner, created_by: owner, created_at: iso('2026-10-22', 9), done_at: iso('2026-10-22', 10), deleted_at: null, title: id, ...extra });
-  const todos = [
-    ownup('in1', YOU), ownup('in2', YOU, { done_at: iso('2026-10-22', 12) }),
-    ownup('open', YOU, { done_at: null }), ownup('mine', ME), ownup('seen', YOU), ownup('del', YOU, { deleted_at: iso('2026-10-22', 11) }),
-    ownup('old', YOU, { done_at: iso('2026-10-20', 10) }), ownup('later', YOU, { created_at: iso('2026-10-25', 9), done_at: iso('2026-10-25', 9) }),
-    { ...ownup('task', YOU), type: 'task' },
-  ];
-  const n = C.needsYou({ me: ME, now, tz: TZ, items: [], redemptions: [], nudge_sends: [], nudge_replies: [], fight_markers: [], fight_notes: [], todos, seen: ['seen'], since: Date.parse(iso('2026-10-21', 0)) });
-  assert.deepEqual(n.map((x) => x.type + ':' + x.todo.id), ['ownup:in2', 'ownup:in1']);
+  const todos = ['task', 'habit'].map((type) => ({ id: type, type, owner_id: YOU, created_by: YOU, created_at: iso('2026-10-22', 9), done_at: iso('2026-10-22', 10), deleted_at: null, title: type }));
+  const n = C.needsYou({ me: ME, now, tz: TZ, items: [], redemptions: [], nudge_sends: [], nudge_replies: [], fight_markers: [], fight_notes: [], todos });
+  assert.deepEqual(n, []);
 });
 
 test('no-hitting challenge pays its streak day number; only a hit resets it', () => {
@@ -960,8 +954,8 @@ test('buildItem: held_until overrides the Ask hold, even when the couple holds a
   const now = at('2026-10-20', 22), until = C.issueHeldUntil(now, TZ);
   for (const hold_ask_min of [0, 60]) {
     const couple = { id: 'c', hold_ask_min, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 };
-    const it = C.buildItem({ id: 'i', couple, me: ME, to: YOU, kind: 'ask', body: 'x', origin: 'issue', response_type: 'apologize', ask_type: 'ownup', needs_note: true, held_until: until, now });
-    assert.deepEqual([it.status, it.held_until, it.delivered_at, it.origin, it.response_type, it.ask_type], ['held', new Date(until).toISOString(), null, 'issue', 'apologize', 'ownup']);
+    const it = C.buildItem({ id: 'i', couple, me: ME, to: YOU, kind: 'ask', body: 'x', origin: 'issue', response_type: 'apologize', ask_type: 'task', needs_note: true, held_until: until, now });
+    assert.deepEqual([it.status, it.held_until, it.delivered_at, it.origin, it.response_type, it.ask_type], ['held', new Date(until).toISOString(), null, 'issue', 'apologize', 'task']);
   }
   const couple = { id: 'c', hold_ask_min: 0 };
   assert.throws(() => C.buildItem({ id: 'i', couple, me: ME, to: YOU, kind: 'ask', body: 'x', held_until: until, at: until, now }), /exclusive/);
