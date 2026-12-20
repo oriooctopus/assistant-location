@@ -1662,7 +1662,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evmiss{padding:8px 0;border-top:1px solid #222;cursor:pointer}
 .evp .evmiss p{margin:2px 0;color:#aaa;font-size:13px}
 .evp .evnote{margin-top:6px;font-size:14px}
-.evp .evrend{padding:2px 0;cursor:text;font-size:15px;line-height:1.45}
+.evp .evrend{padding:10px 12px;cursor:text;font-size:15px;line-height:1.45}
 .evp .evfh .txtbtn{margin-left:8px}
 
 .flg{background:none;color:inherit;text-decoration:line-through;text-decoration-color:#ff2e88;text-decoration-thickness:2px;opacity:.7}
