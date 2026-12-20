@@ -117,7 +117,21 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await o.page.$$eval('.chipb .xlink', (l) => l.length), 1, 'only the matching bullet is a link (Make her feel better stays plain)');
     assert.equal(await o.page.$('.chipsub'), null);
     const before = o.boxCalls.length;
+    // Hit area: 12px above and below the link's text line still land on the link (>= 44px tall row); bullet pitch is uniform.
+    const m = await o.page.evaluate(() => {
+      const a = document.querySelector('.chipb .xlink'), r = a.getBoundingClientRect(), lis = [...document.querySelectorAll('.chipb li')].map((l) => l.getBoundingClientRect().top);
+      const hit = (y) => document.elementFromPoint(r.left + 20, y);
+      const tag = (y) => { const e = hit(y); return e ? e.tagName + '.' + e.className : null; }; return { tags: [tag(r.top + 1), tag(r.bottom - 1), tag(r.top + 20)], h: r.height, hitTop: hit(r.top + 1) === a, up: hit(r.top - 11) === a ? 1 : 0, ...{ pitch: lis.slice(1).map((t, i) => Math.round(t - lis[i])) }, ay: scrollY, top: r.top };
+    });
+    assert.ok(m.h >= 44, 'link hit height ' + m.h);
+    assert.deepEqual(m.tags.map((t) => t.split('.')[0] + (t.includes('xlink') ? '.xlink' : '')), ['SPAN.xlink', 'SPAN.xlink', 'SPAN.xlink'], 'top, bottom and middle of the link box all hit the link: ' + m.tags);
+    assert.ok(m.pitch.every((p) => p === m.pitch[0]), 'uniform bullet pitch ' + m.pitch);
+    console.log('METRICS closed', JSON.stringify(m));
     await o.page.click('.chipb .xlink');
+    const after = await o.page.evaluate(() => ({ ay: scrollY, top: document.querySelector('.chipb .xlink').getBoundingClientRect().top, ruleX: document.querySelector('.chipsub').getBoundingClientRect().left, textX: document.querySelector('.chipb .xlink').getBoundingClientRect().left }));
+    console.log('METRICS open', JSON.stringify(after));
+    assert.equal(after.ay, m.ay, 'scrollY unchanged on toggle'); assert.equal(after.top, m.top, 'tapped link does not move');
+    assert.equal(after.ruleX, after.textX, 'sub rule aligns with parent bullet text');
     assert.deepEqual(await o.page.$$eval('.chipsub li', (l) => l.map((e) => e.textContent)), ['Set a check-in', 'Write how you feel']);
     assert.match(await o.page.textContent('.chipsub'), /Trust yourself\./);
     assert.equal(o.boxCalls.length, before, 'toggle is instant, no network');

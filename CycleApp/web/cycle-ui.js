@@ -3300,7 +3300,7 @@ function chipLists(all) {
     var html = C.mdToHtml(c.body).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
       var x = subs[t.trim().toLowerCase()]; if (!x) return m;
       var key = id + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === key;
-      return '<li><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';
+      return '<li class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';
     });
     out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: html });
   });
