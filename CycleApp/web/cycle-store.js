@@ -13,6 +13,7 @@ var CycleStore = (function () {
   // ---- storage adapter --------------------------------------------------
   var hasNative = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.cycle);
   var calls = {}, callSeq = 0;
+  var hotBlobs = {};
   // Native replies arrive on this global; ids pair them with their promise.
   // Logged here rather than thrown: a throw from native-evaluated script reaches window 'error' only as "Script error.".
   window.__cycleReply = function (id, result, error) {
@@ -880,6 +881,22 @@ var CycleStore = (function () {
       var r = await fetch(cfg.boxUrl + '/insights/images/' + convId + '/' + imgId, { headers: { Authorization: 'Bearer ' + S.session.access_token } });
       if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; throw e; }
       return URL.createObjectURL(await r.blob());
+    },
+    // Private gallery (Oliver only): the list of photo names, and each photo as a blob url, kept in memory so re-opening the screen is instant.
+    hot: async function () {
+      await ensureFresh();
+      var r = await fetch(cfg.boxUrl + '/insights/hot', { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+      if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; throw e; }
+      return (await r.json()).photos;
+    },
+    hotImage: function (name) {
+      if (!hotBlobs[name]) hotBlobs[name] = (async function () {
+        await ensureFresh();
+        var r = await fetch(cfg.boxUrl + '/insights/hot/' + name, { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+        if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; throw e; }
+        return URL.createObjectURL(await r.blob());
+      })().catch(function (e) { delete hotBlobs[name]; throw e; });
+      return hotBlobs[name];
     },
     stop: function (id) { return insBox('POST', '/insights/stop', { conversation_id: id }); },
     texts: function (id) { return insBox('POST', '/insights/texts', { conversation_id: id }); },

@@ -545,9 +545,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -604,7 +604,7 @@ var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, t
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -2809,7 +2809,7 @@ SCREEN.insights = function () {
   var body = msgs.length || busy ? '<div class="ins">' + followCard() + msgs.map(function (m, i) { return insMsgHtml(m, i, msgs, busy, st && st.regen); }).join('') + (busy ? insStreamHtml(st) : waiting ? '<div class="stw"><div class="im a ld st thk"><div class="thh"><i class="spin"></i><span class="thel">Thinking</span></div></div></div>' : '') +
     ((stuck || insFail[ui.insId]) && !waiting ? '<div class="im err" data-a="insretry"><span>Not answered</span><span class="txtbtn">Retry</span></div>' : '') + insQHtml(ui.insId) + '</div>'
     : '<div class="ins empty">' + followCard() + (pick ? '<div class="gems gsel"><div class="gt on">' + ic(pick.icon) + '<b>' + esc(pick.name) + '</b><span class="gx" data-a="insgemx" role="button" aria-label="Clear gem">' + ic('i-x') + '</span></div></div>'
-      : '') + insLinks() + '<div class="chips">' + INS_CHIPS.map(function (t, i) { return '<span class="chip ic2" data-a="inschip:' + i + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
+      : '') + insLinks(true) + '<div class="chips">' + INS_CHIPS.map(function (t, i) { return '<span class="chip ic2" data-a="inschip:' + i + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
   insImgSync();
   var has = insCanSend(), mdl = insModel(conv), gem = ready ? gemById(conv ? conv.gem : ui.insGem) : null;
   // Native shows voice mode AND Send side by side (Send last): typing does not re-render, so the Send state is toggled live by the input listener.
@@ -2991,7 +2991,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks() { return '<div class="insmenu"><span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
+function insLinks(lead) { return '<div class="insmenu">' + (lead ? '<span class="hotb" data-a="insto:hot" role="button" aria-label="Hot">' + ic('i-flame') + '</span>' : '') + '<span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
   (ui.insLinksOpen ? '<div class="insmenu"><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>' : ''); }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
@@ -3004,6 +3004,31 @@ SCREEN.gems = function () {
   var gs = ready ? xs('gems') : [];
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Gems</h2></div><span class="insib" data-a="gemedit:new" role="button" aria-label="New gem">' + ic('plus') + '</span></header>' + insRedoHtml() + insLinks() +
     '<div class="gems ed">' + gs.map(function (g) { return gemTile(g, true); }).join('') + '</div>');
+};
+// Hot: private photo gallery. Navigation renders at once; each photo fills in from the box as it arrives (blobs cached in the store).
+var HOT = { names: null, listErr: false, loading: false, url: {}, err: {}, busy: {} };
+function hotLoad() {
+  if (navigator.onLine === false && !HOT.names) { HOT.listErr = true; return; }
+  if (!HOT.names && !HOT.loading && !HOT.listErr) {
+    HOT.loading = true;
+    St.ins.hot().then(function (n) { HOT.names = n; }, function (e) { console.error('hot list failed:', e); HOT.listErr = true; }).then(function () { HOT.loading = false; render(); });
+  }
+  (HOT.names || []).forEach(function (n) {
+    if (HOT.url[n] || HOT.busy[n] || HOT.err[n]) return;
+    HOT.busy[n] = true;
+    St.ins.hotImage(n).then(function (u) { HOT.url[n] = u; }, function (e) { console.error('hot photo failed:', e); HOT.err[n] = true; }).then(function () { delete HOT.busy[n]; if (ui.route === 'hot') render(); });
+  });
+}
+SCREEN.hot = function () {
+  var ready = insBoot(); if (ready) hotLoad();
+  var body = !ready || (!HOT.names && !HOT.listErr) ? '<div class="im a ld"><i class="spin"></i></div>'
+    : HOT.listErr ? '<div class="im err" data-a="hotretry" role="button"><span>Couldn\u2019t load</span><span class="txtbtn">Retry</span></div>'
+    : '<div class="hotg">' + HOT.names.map(function (n) {
+      return HOT.url[n] ? '<img class="hotp" alt="" src="' + HOT.url[n] + '" data-a="hotview:' + n + '">'
+        : HOT.err[n] ? '<div class="hotp hotph err" data-a="hotretry:' + n + '" role="button"><span>Couldn\u2019t load</span><span class="txtbtn">Retry</span></div>'
+        : '<div class="hotp hotph"><i class="spin"></i></div>';
+    }).join('') + '</div>';
+  return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Hot</h2></div></header>' + insRedoHtml() + body);
 };
 SCREEN.gemedit = function () {
   var ready = insBoot(); if (ready) insX(['gems']);
@@ -5447,6 +5472,15 @@ var ACT = {
   insqdel: function (i) { var q = insQ(ui.insId); if (ui.insQEdit === i) ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: q.items.filter(function (x) { return x.id !== i; }) }); render(); },
   insqcombine: function () { var q = insQ(ui.insId); ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: [{ id: q.items[0].id, text: q.items.map(function (x) { return x.text; }).join('\n\n') }] }); render(); },
   inspick: function () { if ((ui.insImgs || []).length + (ui.insImgBusy || 0) >= INS_MAX_IMG) return; insFile().click(); },
+  hotretry: function (n) {
+    if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }
+    render();
+  },
+  hotview: function (n) {
+    var el = document.createElement('div'); el.className = 'inslb'; el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Close photo');
+    el.innerHTML = '<img alt="" src="' + HOT.url[n] + '"><span class="lbx">' + ic('i-x') + '</span>';
+    el.addEventListener('click', function () { el.remove(); }); document.body.appendChild(el);
+  },
   insimgx: function (j) { ui.insImgs.splice(+j, 1); render(); return insImgSave(); },
   insimg: function (a) {
     var p = a.split(':'), id = ui.insId, im = St.ins.local(id).messages[+p[0]].images[+p[1]];
