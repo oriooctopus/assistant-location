@@ -184,7 +184,7 @@ const evalsSeed = () => {
 
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good%20things%20about%20her'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:ways%20to%20ask'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:ways%20to%20ask'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],

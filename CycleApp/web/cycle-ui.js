@@ -2739,9 +2739,9 @@ function insXpSplit(text) {
   return { text: text, panels: panels };
 }
 // The Remember chip's panel: one line per affirmation from the answer itself (the server writes his full Me nudges list, the picked one first, marked).
-function insRememberList(body, plain) {
+function insRememberList(body) {
   var lines = String(body).split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-  return '<ul class="remlist">' + lines.map(function (b, i) { return '<li' + (i || plain ? '' : ' class="rpick"') + '>' + esc(b) + '</li>'; }).join('') + '</ul>';
+  return '<ul class="remlist">' + lines.map(function (b, i) { return '<li' + (i ? '' : ' class="rpick"') + '>' + esc(b) + '</li>'; }).join('') + '</ul>';
 }
 // Every p / li gets one chip row directly under its own text: its Example/Why/Remember/options chips in reading order, then "Source(s)" when
 // a [^n] marker in it has a saved source. Open panels sit below the row in chip order. `key` namespaces the open-state keys (panels nest one level).
@@ -3286,25 +3286,24 @@ function logRow(c) {
     (c.reasoning ? '<p class="sm">' + esc(c.reasoning) + '</p>' : '') + (c.rejected ? '<p class="sm">' + esc(c.rejected) + '</p>' : '') +
     (c.ops || []).map(function (o) { return '<p class="op">' + opLine(o) + '</p>'; }).join('') + (undoable ? '<span class="txtbtn" data-a="logrev:' + c.id + '">Revert</span>' : '') + '</div>';
 }
-// Chips: the lists from his saved answers, one row per distinct list (the Remember list, then each options label, case-insensitive), newest version wins.
-// The server returns chips newest first, so the first of each name is the newest.
+// Chips: generic lists, independent of any chat. "Good things about her" is his live Me nudges in their own order; each options label from his saved
+// answers is one row, newest body wins (the server returns chips newest first, so the first of each label is the newest).
 var REM_LIST = 'Good things about her';
-function chipListLen(c) { return c.body.split('\n').filter(function (l) { return c.kind === 'remember' ? l.trim() : /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length; }
+function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
 function chipLists(all) {
-  var seen = {}, rem = [], opt = [];
+  var seen = {}, rem = chipRem(), out = rem.length ? [{ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' }] : [];
   all.forEach(function (c) {
-    if (c.kind !== 'remember' && c.kind !== 'options') return;
-    var name = c.kind === 'remember' ? REM_LIST : c.label, k = name.toLowerCase();
-    if (seen[k]) return;
+    var k = c.kind === 'options' && c.label.toLowerCase();
+    if (!k || seen[k]) return;
     seen[k] = 1;
-    (c.kind === 'remember' ? rem : opt).push({ id: encodeURIComponent(k), name: name, c: c });
+    out.push({ id: encodeURIComponent(k), name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: C.mdToHtml(c.body) });
   });
-  return rem.concat(opt);
+  return out;
 }
 function chipRow(l) {
   var open = ui.chipOpen === l.id;
-  return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + esc(l.id) + '" role="button" aria-expanded="' + open + '"><b>' + esc(l.name) + '</b><small>' + chipListLen(l.c) + '</small></div>' +
-    (open ? '<div class="chipb">' + (l.c.kind === 'remember' ? insRememberList(l.c.body, true) : C.mdToHtml(l.c.body)) + '<span class="txtbtn" data-a="insopen:' + l.c.conv + '">Open chat</span></div>' : '') + '</div>';
+  return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + esc(l.id) + '" role="button" aria-expanded="' + open + '"><b>' + esc(l.name) + '</b><small>' + l.n + '</small></div>' +
+    (open ? '<div class="chipb">' + l.html + '</div>' : '') + '</div>';
 }
 SCREEN.chips = function () {
   var ready = insBoot(); if (ready) insX(['chips']);
