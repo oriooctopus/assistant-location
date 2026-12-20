@@ -545,9 +545,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', chips: 'Chips', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -604,7 +604,7 @@ var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, t
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -3091,7 +3091,7 @@ var GEM_ICONS = ['i-fight', 'i-moon', 'msg', 'hg', 'bolt', 'pin', 'cupid', 'tlk'
 var TECH_STATUS = [['untried', 'Untried'], ['trying', 'Trying'], ['works', 'Works'], ['mixed', 'Mixed'], ['doesnt', 'Doesn’t work']];
 var TECH_TAGS = ['mid-fight', 'after-fight', 'money', 'scheduled-talk', 'requests', 'taking-space', 'rumination', 'general'];
 var TRIAL_STATUS = { try: 'trying', works: 'works', doesnt: 'doesnt', mixed: 'mixed', reset: 'untried' };
-var INS_X = { therapy: '/insights/therapy', views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', followup: '/insights/followup' };
+var INS_X = { therapy: '/insights/therapy', views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', chips: '/insights/chips', followup: '/insights/followup' };
 // Paints the cached copy at once and re-reads the box once per opening of a page (insto clears the flags).
 function insX(keys) {
   ui.insXFor = ui.insXFor || {};
@@ -3105,7 +3105,7 @@ function xs(k) { return St.ins.x(k) || []; }
 function insDay(iso) { var d = C.localDay(Date.parse(iso), tz()); return dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1]; }
 function gemById(id) { return xs('gems').filter(function (g) { return g.id === id; })[0] || null; }
 function gemTile(g, ed) { return '<div class="gt" data-gem="' + g.id + '" data-a="insgem:' + g.id + '">' + (ed ? '<span class="gpen" data-a="gemedit:' + g.id + '" role="button" aria-label="Edit">' + ic('pen') + '</span>' : '') + ic(g.icon) + '<b>' + esc(g.name) + '</b></div>'; }
-function insLinks(lead) { return '<div class="insmenu">' + (lead ? '<span class="hotb" data-a="insto:hot" role="button" aria-label="Hot">' + ic('i-flame') + '</span>' : '') + '<span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:sims">Sim</span><span data-a="insto:myrules">Rules</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
+function insLinks(lead) { return '<div class="insmenu">' + (lead ? '<span class="hotb" data-a="insto:hot" role="button" aria-label="Hot">' + ic('i-flame') + '</span>' : '') + '<span data-a="insto:therapy">Therapy</span><span data-a="insto:evals">Evals</span><span data-a="insto:sims">Sim</span><span data-a="insto:myrules">Rules</span><span data-a="insto:chips">Chips</span><span class="' + (ui.insLinksOpen ? 'on' : '') + '" data-a="inslinks">More</span></div>' +
   (ui.insLinksOpen ? '<div class="insmenu"><span data-a="insto:reflect">Reflect</span><span data-a="insto:learned">Learned</span><span data-a="insto:techs">Techniques</span></div>' : ''); }
 function followCard() {
   var f = St.ins.x('followup'); if (!f || ui.insFuHide === f.id) return '';
@@ -3286,6 +3286,22 @@ function logRow(c) {
     (c.reasoning ? '<p class="sm">' + esc(c.reasoning) + '</p>' : '') + (c.rejected ? '<p class="sm">' + esc(c.rejected) + '</p>' : '') +
     (c.ops || []).map(function (o) { return '<p class="op">' + opLine(o) + '</p>'; }).join('') + (undoable ? '<span class="txtbtn" data-a="logrev:' + c.id + '">Revert</span>' : '') + '</div>';
 }
+// Chips: every <why>/<example>/<remember>/<options> panel from his saved answers, newest first; a row opens its panel in place.
+var CHIP_F = [['all', 'All'], ['why', 'Why'], ['example', 'Example'], ['remember', 'Remember'], ['options', 'Options']];
+function chipName(c) { return c.kind === 'why' ? 'Why' : c.kind === 'remember' ? 'Remember' : c.kind === 'options' ? c.label : 'Example'; }
+function chipRow(c, k) {
+  var on = ui.chipOpen === String(k);
+  return '<div class="chipr' + (on ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + k + '" role="button" aria-expanded="' + on + '"><span class="chipk">' + esc(chipName(c)) + '</span><b>' + esc(c.point) + '</b><small>' + esc(c.title) + ' &middot; ' + insDay(c.at) + '</small></div>' +
+    (on ? '<div class="chipb">' + (c.kind === 'remember' ? insRememberList(c.body) : C.mdToHtml(c.body)) + '<span class="txtbtn" data-a="insopen:' + c.conv + '">Open chat</span></div>' : '') + '</div>';
+}
+SCREEN.chips = function () {
+  var ready = insBoot(); if (ready) insX(['chips']);
+  var all = ready && St.ins.x('chips'), f = ui.chipF || 'all';
+  var rows = (all || []).map(function (c, i) { return [c, i]; }).filter(function (r) { return f === 'all' || r[0].kind === f; });
+  return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Chips</h2></div></header>' + insRedoHtml() +
+    '<div class="insmenu chipf">' + CHIP_F.map(function (x) { return '<span class="' + (f === x[0] ? 'on' : '') + '" data-a="chipf:' + x[0] + '">' + x[1] + '</span>'; }).join('') + '</div>' +
+    (!all ? '<div class="im a ld"><i class="spin"></i></div>' : rows.length ? '<div class="list">' + rows.map(function (r) { return chipRow(r[0], r[1]); }).join('') + '</div>' : '<p class="empty">None</p>'));
+};
 SCREEN.learned = function () {
   var ready = insBoot(); if (ready) insX(['rules', 'changelog', 'lessons', 'text', 'gems']);
   var rules = (ready && St.ins.x('rules')) || {}, scopes = Object.keys(rules).filter(function (s) { return s === 'global' || rules[s].length; });
@@ -5590,6 +5606,8 @@ var ACT = {
   insqdel: function (i) { var q = insQ(ui.insId); if (ui.insQEdit === i) ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: q.items.filter(function (x) { return x.id !== i; }) }); render(); },
   insqcombine: function () { var q = insQ(ui.insId); ui.insQEdit = null; insQSet(ui.insId, { held: q.held, items: [{ id: q.items[0].id, text: q.items.map(function (x) { return x.text; }).join('\n\n') }] }); render(); },
   inspick: function () { if ((ui.insImgs || []).length + (ui.insImgBusy || 0) >= INS_MAX_IMG) return; insFile().click(); },
+  chipf: function (f) { ui.chipF = f; ui.chipOpen = null; render(); },
+  chipopen: function (k) { ui.chipOpen = ui.chipOpen === k ? null : k; render(); },
   hotretry: function (n) {
     if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }
     render();
