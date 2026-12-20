@@ -32,7 +32,7 @@ file, how it wraps errors, UIKit layout).
 
 ## MANDATORY: Screenshots of UI work get reviewed before reporting
 
-After taking screenshots of any UI change, spawn the `ui-review` agent on them
+Screenshot every changed screen at a phone width (390) AND desktop width (1440); Oliver uses the web pages on desktop, and wide-only layout bugs (header band past the column, boxes not filling their frame) are the most common miss. After taking screenshots of any UI change, spawn the `ui-review` agent on them
 (screenshot paths, app, screen, what changed) before reporting or sending a
 demo link. Also spawn `gen-z-tastemaker` in parallel when copy or visual style
 changed. Fix what they find and re-screenshot. The standard is

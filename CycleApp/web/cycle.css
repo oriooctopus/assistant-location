@@ -1584,7 +1584,11 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
   /* The wedge's top edge is ~115px higher at the right than the left of an 860px band, so the back button (top left) sat on the dark page above it; push the header content down into the band. */
   .thb .hd > div{padding-top:48px}
   /* The generic band is a rotated rectangle wider than the header and clipped by #app, so here it ran the full 860px #app while the card below is the 776px column (edges 42px off both sides) and the wedge cut REGENERATE at its right end. Wide, draw the band as an unrotated box exactly the header's width (= the card's edges) and cut the same 5 degree slant with clip-path; the box ends 10px above the card's top (bottom -24px; the header's gap to the card is 34px) so the rounded corner has a clean gap and nothing overlaps, so REGENERATE sits at the header's top to stay above the right edge's lowest point. */
-  .phone.thb .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-24px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
+  .phone.thb .scr,
+  .phone.evp .scr:has(>.band)>main>.hd:first-child::before{left:0;right:0;top:-26px;bottom:-24px;min-height:0;transform:none;clip-path:polygon(0 var(--thd),100% 0,100% calc(100% - var(--thd)),0 100%);--thd:min(68px,calc((100vw - 44px)*.0875))}
+  /* Evals is a slim-band screen in the wide column: same unrotated header-width box, but the taller-than-slim offsets so the back link sits inside, and a slant that fits the height. */
+  .phone.evp .hd{padding-inline:17px}
+  .phone.evp .scr:has(>.band)>main>.hd:first-child::before{top:-36px;bottom:-14px;--thd:22px}
   /* 17px = the card's 1px border + its 16px padding, so title and REGENERATE sit on the same edges as the card content. */
   .thb .hd{padding-inline:17px}
   /* Same column as the card (main max 820 inside the 860px #app, plus main's 22px padding) instead of the whole #app. */
@@ -1630,7 +1634,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 :is(.im.a,.evcand) .xpn .remlist{margin:0;padding-left:18px}:is(.im.a,.evcand) .xpn .remlist li{margin:0 0 4px}:is(.im.a,.evcand) .xpn .remlist li.rpick{font-weight:700;color:var(--pk)}
 :is(.im.a,.evcand) .xpn p{margin:0 0 6px}:is(.im.a,.evcand) .xpn p:last-child{margin:0}
 
-.evp .evgen{display:flex;align-items:center;gap:10px;margin:6px 0}
+.evp .evgen{display:flex;align-items:center;gap:10px;margin:6px 0 10px}
 .evp .evgen small,.evp .evfail{color:#8a8a8a;font:500 13px "Space Grotesk",sans-serif}
 .evp .evgen small.evstale{color:#e0457b}
 .evp .evfail{color:#ff6b6b}
@@ -1662,7 +1666,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .evmiss{padding:8px 0;border-top:1px solid #222;cursor:pointer}
 .evp .evmiss p{margin:2px 0;color:#aaa;font-size:13px}
 .evp .evnote{margin-top:6px;font-size:14px}
-.evp .evrend{padding:10px 12px;cursor:text;font-size:15px;line-height:1.45}
+.evp .evrend{box-sizing:border-box;width:100%;max-width:none;padding:10px 12px;cursor:text;font-size:15px;line-height:1.45}
 .evp .evfh .txtbtn{margin-left:8px}
 
 .flg{background:none;color:inherit;text-decoration:line-through;text-decoration-color:#ff2e88;text-decoration-thickness:2px;opacity:.7}

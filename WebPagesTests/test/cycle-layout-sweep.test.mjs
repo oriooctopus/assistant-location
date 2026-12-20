@@ -168,6 +168,17 @@ const chatSeed = () => {
   return s;
 };
 
+// Evals scenario screen (Oliver-only): one picked scenario with a written Good answer and four candidates, so both tabs (Write answer / Pick from 4) can be opened.
+const EV = 'ev000000-0000-4000-8000-000000000001';
+const evalsSeed = () => {
+  const s = chatSeed();
+  s['ins.' + INSIGHTS_UID].x = { evals: [{ id: EV, status: 'picked', title: 'Shut down emotionally', situation: 'He went quiet after the argument', message: 'I just cannot talk right now', at: iso(30), tldr: 'He shut down after an argument and said he could not talk.', tldr_stale: false, source: '', context: [],
+    fields: [{ id: 'fld0001', label: 'Good answer', text: 'Normalizes shutdown as his body still processing; one step for tonight; no pushing him to feel warm.\nEncourages him to write how he feels, and if necessary set a checkin or timer. Discourages extended rumination' }],
+    cands: [0, 1, 2, 3].map((n) => ({ id: 'cand000' + n, gist: 'Gist ' + n, text: 'Candidate answer number ' + n + ' that goes on for a little while so it wraps' })), gen: { status: 'done', total: 4 },
+    created_at: iso(40), updated_at: iso(30), history: [{ at: iso(40), change: 'created' }] }] };
+  return s;
+};
+
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
   ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
@@ -202,6 +213,7 @@ const SCENARIOS = [
   ['home-partner-cards', { seed: 'partnercards', steps: [] }],
   ['upset', ['upset']], ['upset-rem', ['upset', 'fill:dump=x', 'upnext', 'wait']], ['upset-turn', ['upset', 'upnext', 'wait']], ['upset-where', ['upset', 'fill:need=Time together', 'upnext', 'wait']], // resumes the draft upset-turn left on the shared page (an upset reopens at its step)
   ['upset-past', ['upset', 'uppast']], ['upset-detail', ['upset', 'uppast', 'updetail:up1']], ['upset-detail-due', ['upset', 'uppast', 'updetail:up2']], ['upset-detail-delete', ['upset', 'uppast', 'updetail:up1', 'updel']],
+  ['evals-write', { seed: 'evals', steps: ['evopen:' + EV, 'wait'] }], ['evals-pick', { seed: 'evals', steps: ['evopen:' + EV, 'evmode:' + EV + '|p', 'wait'] }],
   ['fight-detail-vent-revealed', { seed: 'fightsum', steps: ['go:fight', 'openfight:fm6', 'ventshow:fv3', 'vwho:me'] }]
 ];
 
@@ -310,7 +322,8 @@ function sweepInPage({ bandGap, bandDiag, pillInset: PILL_INSET, minV: MIN_V, ct
   // The band is the fixed .band, or the header's ::before when the band grows with the header; text with its own filled background is skipped.
   {
     const hd = document.querySelector('.scr > main > .hd:first-child'), fixed = document.querySelector('.scr > .band');
-    if (hd && fixed) {
+    // Desktop (>= 760px) draws the band unrotated with clip-path, so the rotated-shape test below does not apply; check 6 covers it there.
+    if (hd && fixed && vw < 760) {
       const hr = box(hd);
       let cx, cy, w, h;
       if (getComputedStyle(fixed).display !== 'none') { const r = box(fixed); cx = r.left + r.width / 2; cy = r.top + r.height / 2; w = fixed.offsetWidth; h = fixed.offsetHeight; }
@@ -329,6 +342,43 @@ function sweepInPage({ bandGap, bandDiag, pillInset: PILL_INSET, minV: MIN_V, ct
           const iy = q.height * 0.2, out4 = [[q.left, q.top + iy], [q.right, q.top + iy], [q.left, q.bottom - iy], [q.right, q.bottom - iy]].filter(([x, y]) => !inBand(x, y));
           if (out4.length) { out.push(`header text ${name(el)} lies outside the pink band (${out4.length}/4 corners; text box ${f(q.left)},${f(q.top)}..${f(q.right)},${f(q.bottom)}) so it reads dark on black`); break; }
         }
+      }
+    }
+  }
+  // 6. Desktop: the header band's painted box must sit on the content column's edges. The column is the header's own box (it fills main's content
+  // width); the band is the header's ::before (clip-path keeps the full width, a rotation widens it), so it may not be wider or narrower than the column.
+  {
+    const hd = document.querySelector('.scr > main > .hd:first-child');
+    // A phone-width frame (#app 430px) keeps the phone look, the band running to the frame's edges; a wider frame (Evals 1100px, the 860px blocks) must match the column.
+    if (vw >= 760 && hd && document.querySelector('#app').getBoundingClientRect().width > 440) {
+      const c = getComputedStyle(hd, '::before'), hr = box(hd);
+      if (c.content !== 'none') {
+        const w = parseFloat(c.width), h = parseFloat(c.height), left = hr.left + parseFloat(c.left);
+        const m = c.transform === 'none' ? [1, 0, 0, 1] : c.transform.match(/matrix\(([^)]+)\)/)[1].split(',').map(Number), hw = (Math.abs(m[0]) * w + Math.abs(m[2]) * h) / 2, cx = left + w / 2;
+        const l = cx - hw, r = cx + hw;
+        if (Math.abs(l - hr.left) > 2 || Math.abs(r - hr.right) > 2) out.push(`header band spans ${f(l)}..${f(r)} but the content column is ${f(hr.left)}..${f(hr.right)} (edges must match within 2px)`);
+      }
+    }
+  }
+  // 7. A text field or text box inside a framed (bordered/filled) box: it fills that box's inner width (a sibling to its right excepted), and its
+  // glyphs sit at least 8px from its own left edge.
+  {
+    const FIELD_PAD = 8;
+    for (const e of document.querySelectorAll('textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]), .im')) {
+      if (!vis(e) || e.closest('.tabbar, .bs') || !framed(e)) continue;
+      const b = box(e); if (b.height < CTRL_H) continue;
+      const cs = getComputedStyle(e);
+      // Glyph inset: the left of the first text line vs the box's own left edge (inputs and textareas: padding + border; text boxes: first text rect).
+      let gl = null;
+      if (/^(textarea|input)$/i.test(e.tagName)) { gl = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft); }
+      else { const t = textRect(e); if (t) gl = t.left; }
+      if (gl !== null && gl - b.left < FIELD_PAD - 0.5 && (e.value || e.textContent || '').trim()) out.push(`${name(e)} glyphs sit ${f(gl - b.left)}px from the box's left edge (needs >= ${FIELD_PAD}px)`);
+      for (let p = e.parentElement; p && !p.matches('main, .scr, .phone'); p = p.parentElement) {
+        if (!framed(p)) continue;
+        const pb = box(p), ps = getComputedStyle(p), innerR = pb.right - parseFloat(ps.borderRightWidth) - parseFloat(ps.paddingRight);
+        const beside = [...p.querySelectorAll('*')].some((o) => o !== e && !e.contains(o) && !o.contains(e) && vis(o) && box(o).left >= b.right - 1 && box(o).top < b.bottom && box(o).bottom > b.top);
+        if (!beside && innerR - b.right > 2) out.push(`${name(e)} ends ${f(innerR - b.right)}px short of the right inner edge of its frame ${name(p)}`);
+        break;
       }
     }
   }
@@ -357,12 +407,12 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
   after(async () => { await browser.close(); });
 
   async function open(w, kind) {
-    const context = await browser.newContext({ viewport: { width: w, height: 844 }, hasTouch: true });
+    const context = await browser.newContext({ viewport: { width: w, height: 844 }, hasTouch: w < 760 }); // 1440 is the desktop browser: no touch, hover and fine pointer, so the desktop layout rules apply
     await context.clock.setFixedTime(new Date(NOW));
     await context.addInitScript((s) => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: '' };
       if (!localStorage.getItem('cycle:session')) for (const k in s) localStorage.setItem('cycle:' + k, JSON.stringify(s[k]));
-    }, kind === 'auth' ? {} : kind === 'chat' ? chatSeed() : seed(kind !== 'setup', kind === 'fightsum' ? FIGHT_SUMMARY : kind === 'partnercards' ? PARTNER_CARDS : null));
+    }, kind === 'auth' ? {} : kind === 'chat' ? chatSeed() : kind === 'evals' ? evalsSeed() : seed(kind !== 'setup', kind === 'fightsum' ? FIGHT_SUMMARY : kind === 'partnercards' ? PARTNER_CARDS : null));
     await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://x.test/**', (r) => r.abort()); // offline: everything comes from the seed
     const page = await context.newPage();
@@ -381,7 +431,7 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
     await page.evaluate((a) => { const m = document.querySelector('main'); m.insertAdjacentHTML('beforeend', `<span id="sweep-nv" data-a="${a}">x</span>`); const el = document.getElementById('sweep-nv'); el.click(); el.remove(); }, a);
   }
 
-  for (const w of [375, 430]) {
+  for (const w of [375, 430, 1440]) {
     describe(`${w}px`, () => {
       let main;
       before(async () => { main = await open(w, 'couple'); });
