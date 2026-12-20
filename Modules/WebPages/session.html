@@ -478,6 +478,11 @@
      height follows visualViewport via --vvh and the composer rides above the
      keys; .kb drops the home-indicator padding the keyboard covers. */
   body.detail-mode { height: 100vh; height: var(--vvh, 100dvh); display: flex; flex-direction: column; overflow: hidden; }
+  /* Load-bearing: page.css pads body by env(safe-area-inset-bottom). With the
+     keyboard up, native stretches the web view under the tab bar
+     (GLKeyboardWebInset), so that inset becomes the tab bar's height and left
+     the composer a tab bar (83pt, measured via kbdiag) above the keys. */
+  .kb body.detail-mode { padding-bottom: 0; }
   #gl-detail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   /* Detail has no top bar: Back and Refresh move into this row (placeTopButtons), which also clears the status bar. */
   body.detail-mode .gl-header { display: none; }

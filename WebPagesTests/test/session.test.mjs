@@ -2148,7 +2148,7 @@ async function routeDetail(context, sess, opts = {}) {
 
 async function openDetailPage(opts = {}) {
   const sess = SESS(opts.sess);
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: !!opts.hasTouch });
+  const context = await browser.newContext({ viewport: opts.viewport || { width: 390, height: 844 }, hasTouch: !!opts.hasTouch });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
   await routeRecent(context, [sess]);
@@ -2283,6 +2283,21 @@ test('keyboard settling in two steps (visualViewport, then the web view stretchi
   });
   const bottom = await page.evaluate(() => document.getElementById('detail-composer').getBoundingClientRect().bottom);
   assert.ok(Math.abs(bottom - 500) <= 1, 'composer bottom on the keyboard edge (500), got ' + bottom);
+  await context.close();
+});
+
+test('keyboard up with a bottom safe-area inset (tab bar 83px under the stretched web view): the composer still ends on the keyboard edge', async () => {
+  const { context, page } = await openDetailPage({ viewport: { width: 428, height: 879 } });
+  // Headless Chromium reports env(safe-area-inset-bottom)=0, so emulate the 83px inset page.css pads the body with.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 83 } });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).paddingBottom), '83px', 'inset emulation must reach the body padding');
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 532 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  const bottom = await page.evaluate(() => document.getElementById('detail-composer').getBoundingClientRect().bottom);
+  assert.ok(Math.abs(bottom - 532) <= 1, 'composer bottom on the keyboard edge (532), got ' + bottom);
   await context.close();
 });
 
