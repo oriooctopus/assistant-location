@@ -1157,6 +1157,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .inslog .gl b.logged,.inslog .gl b.noted{background:#1d1d20;color:#c9c9cd;box-shadow:inset 0 0 0 1px #2e2e33}
 .inslog .gl b.up{background:#2a1722;color:#e58bb0;box-shadow:inset 0 0 0 1px rgba(229,139,176,.55),0 0 0 4px rgba(229,139,176,.09)}
 .inslog>div{flex:1;min-width:0;padding-top:2px}.inslog>.chv{flex:none;align-self:center;width:14px;height:14px;fill:none;stroke:#5c5c62;stroke-width:2.2}.inslog span{display:block}.inslog span+span{margin-top:6px}
+.inslog.vn{min-height:44px;align-items:center}.inslog.vn>div{padding-top:0}
 .inslog span.nt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .inslog .gl .spin{width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .insrow{display:flex;align-items:center;gap:14px}
@@ -1568,6 +1569,13 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thc.k-gr{border-color:#ffd166;color:#ffd166}
 .thb .thc.k-fd{border-color:#ff6b6b;color:#ff6b6b}
 .thb .thact{display:flex;gap:18px;flex-wrap:wrap}
+/* Replies on a vent: .insrow's grow cell clips to one line, a reply is prose and wraps; Delete gets a 44px tap box. */
+.thb .thcms{display:flex;flex-direction:column;gap:10px}
+.thb .thcm{align-items:flex-start}
+.thb .thcm .grow{white-space:normal;overflow:visible;font-size:15px;line-height:1.45;overflow-wrap:anywhere;cursor:default}
+.thb .thcm .grow small{white-space:normal;margin-top:4px}
+.thb .thcm .txtbtn{min-height:44px;display:inline-flex;align-items:center;margin-top:-12px}
+.thb .thcms .ta{margin-top:0}
 .thb .thadd{display:flex;align-items:center;gap:12px;margin-top:10px}
 .thb .thadd .inp{flex:1;min-width:0}
 @media (min-width:760px){

@@ -670,6 +670,7 @@ function micTa(k, cls, ph, go) {
 }
 // The fight detail's Save shows only while its note box has text (see fightDetail). Typing and dictation update the box without a
 // re-render (that would drop the keyboard), so they call this to flip Save's `hidden` in place.
+function isNoteKey(k) { return k === 'more' || k === 'qans' || k === 'vent' || k === 'upnote' || k === 'th_note' || k.indexOf('th_cm_') === 0; }
 function noteSaveSync() {
   var ns = document.querySelector('[data-a="notesave"]');
   if (ns) ns.hidden = !val('more').trim();
@@ -681,6 +682,7 @@ function noteSaveSync() {
   if (qs) qs.hidden = !val('qans').trim();
   var ts = document.querySelector('[data-a^="thnote:"]');
   if (ts) ts.hidden = !val('th_note').trim();
+  Array.prototype.forEach.call(document.querySelectorAll('[data-a^="thcm:"]'), function (el) { el.hidden = !val('th_cm_' + el.getAttribute('data-a').split('|')[1]).trim(); });
 }
 // Drops the recording unsent: the field is going away, the person started typing, or a Save is already underway.
 function stopRec() {
@@ -706,7 +708,7 @@ async function finishRec(submit) {
   if (text) {
     if (here) {
       ui.d[f] = C.appendSpeech(ui.d[f] || '', text); el.value = ui.d[f];
-      saveDraft(key); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync(); render();
+      saveDraft(key); if (isNoteKey(f)) noteSaveSync(); render();
     } else addToDraft(key, f, text);
   }
   if (meta.id) await St.clipDone(meta.id);
@@ -2457,6 +2459,11 @@ function insFightCard(m) {
     '<span>' + label + '</span>' + (fin ? '' : '<span class="nt">' + esc(f.q || f.text) + '</span>') + '</div>' +
     (mk && !fin ? '<span class="insx" role="button" aria-label="Dismiss" data-a="insfightdone:' + f.id + '">' + ic('i-x') + '</span>' : ic('chevr', 'chv')) + '</div>';
 }
+// One chip per chat (answer.ventNudge, set by the box on a calm reply when unanswered vents are waiting): opens the Therapy screen on them.
+function insVentCard(m) {
+  var v = m.ventNudge; if (!v) return '';
+  return '<div class="inslog up vn" role="button" aria-label="Reply to vents" data-a="insvent:' + v.brief + '"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>Reply to ' + v.n + (v.n === 1 ? ' vent' : ' vents') + '</span></div>' + ic('chevr', 'chv') + '</div>';
+}
 // The chat suggests a later check-in (answer.checkinOffer, from a hidden <checkin> block): a chip that opens a sheet with the question, preset
 // times and a typed "when". Nothing exists until he picks a time; S.priv.chatCkOffers[offer id] then holds the custom check-in's id (the same
 // record insUpsetSync makes for a requested check-in), so the chip reads Check in · <time> and opens it.
@@ -2654,7 +2661,7 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     ibtn('insfb:' + i + ':+', 'i-up', 'Good', fbOn('+')) + ibtn('insfb:' + i + ':-', 'i-down', 'Bad', fbOn('-')) + fbDots(m, i) + '</div>';
   return (m.thought ? '<div class="thw">' + insThoughtHtml(m.thought, (ui.insTh || {})['T' + ui.insId + '.' + i], 'insth:T' + ui.insId + '.' + i, 'm' + ui.insId + '.' + i + '.') + '</div>' : '') + '<div class="aiw"><div class="im a' + (m.mode === 'upset' ? ' up' : '') + (CycleBlocks.hasBlocks(m.text) ? ' hasbk' : '') + '">' + insBody(m.text, i, sel, m.bstate, false) + '</div>' +
     '<span class="more' + (open ? ' on' : '') + '" data-a="insmore:' + i + '" role="button" aria-label="More" aria-expanded="' + open + '">' + ic('i-more') + '</span></div>' +
-    (open ? row : '') + insLogCard(m) + insFightCard(m) + insCkCard(m) +
+    (open ? row : '') + insLogCard(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
     insJobHtml(m, i) + insViewChips(m, last);
 }
 // ---- Chat as journal (Oliver-only): each of his messages can be saved to his journal or as a tweet. Saved state paints on the tap and
@@ -3223,6 +3230,8 @@ var TH_SECS = [['raise', 'To raise'], ['vent', 'Vents'], ['since', 'Since last s
 var thPending = 0; // PATCHes in flight: a response only replaces the cache once none are pending, or it would undo a newer optimistic edit
 function thLive(b, s) { return b.items.filter(function (i) { return i.section === s && !i.deleted; }); }
 function thTime(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }); }
+// Items stored before comments existed have no `comments` field; this is the one place the page reads it, so missing means empty.
+function thComments(it) { return it.comments || []; }
 // Mirrors applyOp in server/therapy.mjs on a deep copy of one brief.
 function thApply(b, op) {
   var now = new Date().toISOString(), it = op.item ? b.items.filter(function (i) { return i.id === op.item; })[0] : null;
@@ -3235,6 +3244,8 @@ function thApply(b, op) {
     if (to) { var a = b.items.indexOf(it), c = b.items.indexOf(to); b.items[a] = to; b.items[c] = it; }
   }
   else if (op.op === 'note') b.notes.push({ id: op.id, text: op.text, at: now });
+  else if (op.op === 'comment') it.comments = thComments(it).concat([{ id: op.id, text: op.text, at: now }]);
+  else if (op.op === 'delcomment') it.comments = thComments(it).filter(function (c) { return c.id !== op.id; });
   else if (op.op === 'delnote') b.notes = b.notes.filter(function (n) { return n.id !== op.id; });
   else throw new Error('bad therapy op');
 }
@@ -3262,6 +3273,13 @@ function thChip(c) {
   if (c.href.charAt(0) === '#') return '<span class="' + cls + '" data-a="thlink:' + esc(c.href) + '" role="link">' + esc(c.label) + '</span>';
   return '<a class="' + cls + '" href="' + esc(c.href) + '" target="_blank" rel="noopener">' + esc(c.label) + '</a>';
 }
+// Replies he writes on a vent later, from a calmer state: the saved ones, then the box. Save shows only while the box has text (noteSaveSync).
+function thCommentsHtml(b, it) {
+  if (it.section !== 'vent') return '';
+  var ref = b.id + '|' + it.id;
+  return '<div class="thcms">' + thComments(it).map(function (c) { return '<div class="row insrow thcm"><span class="grow">' + esc(c.text) + '<small>' + insDay(c.at) + ' &middot; ' + thTime(c.at) + '</small></span><span class="txtbtn" data-a="thcmdel:' + ref + '|' + c.id + '">Delete</span></div>'; }).join('') +
+    micTa('th_cm_' + it.id, 'nt', 'Reply', 'thcm:' + ref) + '<div class="save" data-a="thcm:' + ref + '"' + (val('th_cm_' + it.id).trim() ? '' : ' hidden') + '>Save</div></div>';
+}
 function thRow(b, it, secIdx, n) {
   var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, raise = it.section === 'raise';
   var tk = raise ? '<span class="thtk' + (it.done ? ' on' : '') + '" data-a="thtick:' + ref + '" role="checkbox" aria-checked="' + !!it.done + '" aria-label="Discussed">' + ic('tck') + '</span>' : '';
@@ -3273,9 +3291,10 @@ function thRow(b, it, secIdx, n) {
   } else {
     body = (it.quote ? '<p class="thq">' + esc(it.quote) + '</p>' : '') + (it.chips.length ? '<div class="thcs">' + it.chips.map(thChip).join('') + '</div>' : '') +
       (edits.length ? '<p class="thwas">Was: ' + esc(edits[0].from.title) + '</p>' + edits.map(function (h) { return '<div class="row hist"><span class="grow">' + insDay(h.at) + ' &middot; Edited<small>' + esc(h.from.title) + '</small></span></div>'; }).join('') : '') +
+      thCommentsHtml(b, it) +
       '<div class="thact"><span class="txtbtn" data-a="thedit:' + ref + '">Edit</span><span class="txtbtn" data-a="thdel:' + ref + '">Delete</span><span class="txtbtn' + (secIdx ? '' : ' dis') + '" data-a="thmove:' + ref + '|-1">Up</span><span class="txtbtn' + (secIdx < n - 1 ? '' : ' dis') + '" data-a="thmove:' + ref + '|1">Down</span></div>';
   }
-  return '<div class="throw' + (it.done ? ' thdn' : '') + (open ? ' open' : '') + '" data-it="' + it.id + '"><div class="thhd">' + tk + '<div class="thti" data-a="thopen:' + it.id + '" role="button" aria-expanded="' + open + '"><b>' + esc(it.title) + '</b>' + (it.at ? '<small>' + insDay(it.at) + '</small>' : '') + '</div><span class="thch" data-a="thopen:' + it.id + '">' + ic('chev', 'sm') + '</span></div>' + (open ? '<div class="thbd">' + body + '</div>' : '') + '</div>';
+  return '<div class="throw' + (it.done ? ' thdn' : '') + (open ? ' open' : '') + '" data-it="' + it.id + '"><div class="thhd">' + tk + '<div class="thti" data-a="thopen:' + it.id + '" role="button" aria-expanded="' + open + '"><b>' + esc(it.title) + '</b>' + (it.at ? '<small>' + insDay(it.at) + (thComments(it).length ? ' &middot; ' + thComments(it).length + (thComments(it).length === 1 ? ' reply' : ' replies') : '') + '</small>' : '') + '</div><span class="thch" data-a="thopen:' + it.id + '">' + ic('chev', 'sm') + '</span></div>' + (open ? '<div class="thbd">' + body + '</div>' : '') + '</div>';
 }
 function thBlock(b, cur) {
   var open = ui.thBlk && ui.thBlk[b.id] !== undefined ? ui.thBlk[b.id] : cur, raise = thLive(b, 'raise'), done = raise.filter(function (i) { return i.done; }).length;
@@ -3292,7 +3311,12 @@ function thBlock(b, cur) {
 }
 SCREEN.therapy = function () {
   var ready = insBoot(); if (ready) insX(['therapy']);
-  var bs = ready ? xs('therapy') : [], b0 = bs[0], raise = b0 ? thLive(b0, 'raise') : [], done = raise.filter(function (i) { return i.done; }).length;
+  var bs = ready ? xs('therapy') : [];
+  if (ui.thFocus && thBrief(ui.thFocus)) { // from the chat's vent card: open the first vent still without a reply and bring it into view once painted
+    var fi = thLive(thBrief(ui.thFocus), 'vent').filter(function (i) { return !thComments(i).length; })[0]; ui.thFocus = null;
+    if (fi) { ui.thOpen = ui.thOpen || {}; ui.thOpen[fi.id] = true; setTimeout(function () { var el = document.querySelector('[data-it="' + fi.id + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 0); }
+  }
+  var b0 = bs[0], raise = b0 ? thLive(b0, 'raise') : [], done = raise.filter(function (i) { return i.done; }).length;
   var gen = '<span class="txtbtn thgen" data-a="thgen" role="button" aria-label="Regenerate">' + (ui.thGen ? '<i class="spin"></i>' : 'Regenerate') + '</span>';
   var prog = b0 ? '<div class="thprog"><div class="thbar"><i style="width:' + (raise.length ? Math.round(100 * done / raise.length) : 0) + '%"></i></div><span class="thpl">' + done + ' of ' + raise.length + ' discussed</span></div>' : '';
   var empty = ready && St.ins.x('therapy') && !bs.length ? '<p class="empty">None</p>' : (!ready || !St.ins.x('therapy') ? '<div class="im a ld"><i class="spin"></i></div>' : '');
@@ -3980,7 +4004,7 @@ async function insGo(id, p, regen) {
       else if (ev.t === 'done') {
         vmFeed(id, ev.answer, true);
         var conv = St.ins.local(id), at = new Date().toISOString(), nm = { role: 'assistant', text: ev.answer, mode: ev.mode, model: ev.model, stopped: !!ev.stopped, at: at };
-        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.sources) nm.sources = ev.sources;
+        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.ventNudge) nm.ventNudge = ev.ventNudge; if (ev.sources) nm.sources = ev.sources;
         if (insCount(run.items)) nm.thought = { secs: insSecs(run), items: run.items.filter(insShown).map(function (x) { return { k: x.k, text: x.text.trim() }; }) };
         insSpendImages(conv, ev.images);
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
@@ -5242,7 +5266,7 @@ app.addEventListener('input', function (e) {
   if (k === 'ins_q') insSearch(e.target.value);
   if (k === 'ins_msg') { var ig = document.querySelector('[data-a="inssend"]'); if (ig) ig.classList.toggle('dis', !(e.target.value.trim() || (!insBusy[ui.insId] && ((ui.insImgs || []).length || insQ(ui.insId).items.length)))); }
   if (k === 'dump') ['upnext', 'upquick'].forEach(function (a) { var un = document.querySelector('[data-a="' + a + '"]'); if (un) un.classList.toggle('dis', !e.target.value.trim()); });
-  if (k === 'more' || k === 'qans' || k === 'vent' || k === 'upnote' || k === 'th_note') noteSaveSync();
+  if (isNoteKey(k)) noteSaveSync();
   var nb = k === 'chname' && document.getElementById('chnew');
   if (nb) nb.classList.toggle('dis', !e.target.value.trim());
   var pt = e.target.getAttribute('data-pt');
@@ -5837,6 +5861,10 @@ var ACT = {
     delete ui.d['th_add_' + p[1]]; return thPatch(p[0], { op: 'add', section: p[1], id: St.uuid(), title: t });
   },
   thnote: function (b) { var t = val('th_note').trim(); if (!t) throw new Error('Type the note first'); delete ui.d.th_note; return thPatch(b, { op: 'note', id: St.uuid(), text: t }); },
+  thcm: function (a) { var p = a.split('|'), t = val('th_cm_' + p[1]).trim(); if (!t) throw new Error('Type the reply first'); delete ui.d['th_cm_' + p[1]]; return thPatch(p[0], { op: 'comment', item: p[1], id: St.uuid(), text: t }); },
+  thcmdel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delcomment', item: p[1], id: p[2] }); },
+  // The "Reply to N vents" card under a chat reply: the brief holding the newest pending vent opens, with its first unanswered vent open (SCREEN.therapy).
+  insvent: function (b) { ui.thBlk = ui.thBlk || {}; ui.thBlk[b] = true; ui.thFocus = b; go('therapy'); },
   thnotedel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delnote', id: p[1] }); },
   thgen: function () { return thGen(null); },
   thlink: function (h) {
@@ -7415,7 +7443,7 @@ VoiceHold.init({
       insert: guard(function () { return finishRec(false); }),
       cancel: guard(function () {
         var base = ui.rec.orig, el = document.querySelector('[data-d="' + f + '"]');
-        ui.d[f] = base; if (el) el.value = base; saveDraft(draftKey()); if (f === 'more' || f === 'qans' || f === 'vent' || f === 'upnote' || f === 'th_note') noteSaveSync();
+        ui.d[f] = base; if (el) el.value = base; saveDraft(draftKey()); if (isNoteKey(f)) noteSaveSync();
         return stopRec().then(render);
       })
     };

@@ -129,6 +129,8 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       if (op.op === 'edit') { it.history.push({ at: '2026-11-30T16:31:00.000Z', kind: 'edit', from: { title: it.title, quote: it.quote } }); it.title = op.title; it.quote = op.quote; }
       if (op.op === 'delete') it.deleted = true;
       if (op.op === 'add') b.items.push(item(op.id, op.section, op.title, { manual: true }));
+      if (op.op === 'comment') it.comments = [...(it.comments || []), { id: op.id, text: op.text, at: '2026-11-30T16:31:00.000Z' }];
+      if (op.op === 'delcomment') it.comments = it.comments.filter((c) => c.id !== op.id);
       return { status: 200, body: { brief: b } };
     }
   };
@@ -253,6 +255,75 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.equal((await noteBox(o.page)).saveHidden, false, 'Save appears once the note has text');
     await o.page.click('[data-a="thblk:2026-11-25"]');
     await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .throw');
+    await o.context.close();
+  });
+  // ---- vent replies and the chat's "Reply to N vents" card ----
+  const withVents = (...vs) => { const b = brief(); b.items.push(...vs); return b; };
+  const vent = (id, title, o = {}) => item(id, 'vent', title, { quote: 'Placeholder complaint text.', at: '2026-11-28T15:00:00.000Z', ...o });
+
+  test('vent reply: Save appears while typing, the comment shows at once with the PATCH held, sends the comment op, Delete removes it; non-vent rows have no reply box', async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'))] }; let release; state.hold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="a1"] .thti');
+    assert.equal(await o.page.locator('.throw[data-it="a1"] [data-d^="th_cm_"]').count(), 0, 'only vents take replies');
+    await o.page.click('.throw[data-it="v1"] .thti');
+    assert.equal(await vis(o.page, '[data-a="thcm:2026-11-30|v1"]'), false, 'Save hidden while the reply box is empty');
+    await o.page.fill('[data-d="th_cm_v1"]', 'Placeholder reply');
+    await o.page.dispatchEvent('[data-d="th_cm_v1"]', 'input');
+    assert.equal(await vis(o.page, '[data-a="thcm:2026-11-30|v1"]'), true, 'Save appears without a re-render');
+    await o.page.click('[data-a="thcm:2026-11-30|v1"]');
+    await o.page.waitForSelector('.throw[data-it="v1"] .thcm');
+    assert.match(await o.page.textContent('.throw[data-it="v1"] .thcm'), /Placeholder reply/);
+    assert.match(await o.page.textContent('.throw[data-it="v1"] .thti small'), /^Sat 28 Nov \u00b7 1 reply$/, 'collapsed date line counts the reply');
+    release();
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    const sent = o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+    assert.equal(sent.length, 1); assert.deepEqual({ ...sent[0], id: 'x' }, { op: 'comment', item: 'v1', id: 'x', text: 'Placeholder reply' });
+    await o.page.click('.throw[data-it="v1"] [data-a^="thcmdel:"]');
+    await o.page.waitForFunction(() => !document.querySelector('.throw[data-it="v1"] .thcm'));
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body.op), ['comment', 'delcomment']);
+    assert.match(await o.page.textContent('.throw[data-it="v1"] .thti small'), /^Sat 28 Nov$/);
+    await o.context.close();
+  });
+
+  test('a reply saved while the box is down stays on screen with Retry', async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'))], fail: true };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="v1"] .thti');
+    await o.page.fill('[data-d="th_cm_v1"]', 'Offline reply'); await o.page.dispatchEvent('[data-d="th_cm_v1"]', 'input');
+    await o.page.click('[data-a="thcm:2026-11-30|v1"]');
+    await o.page.waitForSelector('.im.err [class="txtbtn"]');
+    assert.match(await o.page.textContent('.throw[data-it="v1"] .thcm'), /Offline reply/);
+    await o.context.close();
+  });
+
+  test('chat card "Reply to 2 vents" renders from the cached chat; tapping opens Therapy on that brief with the first unanswered vent open, Back returns to the chat', async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'), vent('v2', 'Placeholder vent two', { at: '2026-11-29T15:00:00.000Z' }))] };
+    const conv = { id: 'c1', title: 'T', created_at: '2026-11-24T10:00:00Z', updated_at: '2026-11-24T10:00:00Z', model: 'opus', messages: [{ role: 'user', text: 'Placeholder question' }, { role: 'assistant', text: 'Placeholder answer.', mode: 'normal', ventNudge: { brief: '2026-11-30', n: 2 } }] };
+    const x = seedX(undefined).x;
+    const o = await open({ convs: { convs: [{ id: 'c1', title: 'T', updated_at: conv.updated_at }], byId: { c1: conv }, x }, box: boxFor(state) });
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="go:inslist"]'); await o.page.click('[data-a="insopen:c1"]');
+    await o.page.waitForSelector('.inslog[data-a="insvent:2026-11-30"]');
+    assert.equal((await o.page.textContent('.inslog[data-a="insvent:2026-11-30"]')).trim(), 'Reply to 2 vents');
+    if (process.env.SHOTDIR) { for (const w of [390, 1440]) { await o.page.setViewportSize({ width: w, height: 900 }); await o.page.screenshot({ path: process.env.SHOTDIR + '/chat-card-' + w + '.png' }); } await o.page.setViewportSize({ width: 390, height: 844 }); }
+    await o.page.click('.inslog[data-a="insvent:2026-11-30"]');
+    await o.page.waitForSelector('.throw[data-it="v1"].open');
+    assert.equal(await o.page.locator('.throw[data-it="v2"].open').count(), 0, 'only the first unanswered vent opens');
+    assert.ok(await o.page.$('.thblk[data-brief="2026-11-30"].open'));
+    await o.page.click('[data-a="back"]');
+    await o.page.waitForSelector('.inslog[data-a="insvent:2026-11-30"]');
+    await o.context.close();
+  });
+
+  test('screenshots: vent open with one saved reply and the Reply box', { skip: !process.env.SHOTDIR }, async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one', { comments: [{ id: 'cm-0001-a', text: 'Placeholder reply from a calmer day.', at: '2026-11-30T16:00:00.000Z' }] }))] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="v1"] .thti');
+    for (const w of [390, 1440]) { await o.page.setViewportSize({ width: w, height: 900 }); await o.page.waitForTimeout(150); await o.page.locator('.throw[data-it="v1"]').scrollIntoViewIfNeeded(); await o.page.screenshot({ path: process.env.SHOTDIR + '/vent-reply-' + w + '.png' }); }
     await o.context.close();
   });
 });
