@@ -477,14 +477,15 @@
   .gl-swipe.dragging .gl-swipe-back { display: flex; }
   /* Id-qualified: the list's translucent :active highlight (set while the pointer is down, i.e. the whole drag) would otherwise win and let the red backing show through the row. */
   #session-recent-list .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
-  /* Undo toast after a close. Bottom-anchored inside the 430px column; hidden in the detail view, where it would sit on the composer. */
+  /* Undo toast after a close. Bottom-centred; hidden in the detail view, where it would sit on the composer.
+     Inverted (text colour as fill): with the card's own fill it read as one more list row. */
   #gl-close-toast {
     position: fixed; left: 50%; transform: translateX(-50%); z-index: 20;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     width: calc(100% - 32px); max-width: 398px;
     display: flex; align-items: center; gap: 8px; padding: 0 4px 0 16px;
     border-radius: 14px; border: 1px solid rgba(127, 127, 127, 0.3);
-    background: var(--gl-surface); color: var(--gl-text); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    background: var(--gl-text); color: var(--gl-bg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
     font-size: 15px;
   }
   body.detail-mode #gl-close-toast { display: none; }
