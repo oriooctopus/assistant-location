@@ -464,6 +464,32 @@
   .gl-recent-age { flex: 0 0 auto; margin-left: -4px; min-width: 28px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--gl-text-dim); line-height: 20px; }
   #session-recent-list .gl-row { cursor: pointer; }
   #session-recent-list .gl-row:active { background: rgba(127, 127, 127, 0.12); }
+  /* Swipe-to-close: the row slides left over a red "Close" backing. The wrapper
+     (not the row) clips and owns the dividers, because the row itself moves.
+     pan-y leaves vertical scrolling to the browser while horizontal moves reach
+     our pointer handlers. The backing and the row's opaque fill exist only while
+     dragging: at rest the row is see-through (translucent card), so an always-on
+     backing would show through it. */
+  .gl-swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #session-recent-list .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  .gl-swipe > .gl-row { border-top: 0; }
+  .gl-swipe-back { display: none; position: absolute; inset: 0; align-items: center; justify-content: flex-end; padding-right: 22px; background: var(--gl-danger); color: #fff; font-size: 15px; font-weight: 600; }
+  .gl-swipe.dragging .gl-swipe-back { display: flex; }
+  /* Id-qualified: the list's translucent :active highlight (set while the pointer is down, i.e. the whole drag) would otherwise win and let the red backing show through the row. */
+  #session-recent-list .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
+  /* Undo toast after a close. Bottom-anchored inside the 430px column; hidden in the detail view, where it would sit on the composer. */
+  #gl-close-toast {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 20;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 32px); max-width: 398px;
+    display: flex; align-items: center; gap: 8px; padding: 0 4px 0 16px;
+    border-radius: 14px; border: 1px solid rgba(127, 127, 127, 0.3);
+    background: var(--gl-surface); color: var(--gl-text); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    font-size: 15px;
+  }
+  body.detail-mode #gl-close-toast { display: none; }
+  #gl-close-toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #gl-close-toast-undo { flex: 0 0 auto; min-width: 64px; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--gl-accent); font-size: 15px; font-weight: 600; }
 
   /* --- session detail view: transcript + reply composer ------------------
      Swaps in for the launcher (.gl-body) inside the same page. In detail
@@ -1048,6 +1074,7 @@
   </div>
 </div>
 
+<div id="gl-close-toast" class="gl-hidden" role="status"><span id="gl-close-toast-text"></span><button type="button" id="gl-close-toast-undo">Undo</button></div>
 <script>
 (function () {
   'use strict';
@@ -3542,6 +3569,7 @@
     flushClarifications();
     flushStartNotify();
     flushIconOps();
+    flushCloses();
   }
 
   function postJson(path, body, timeoutMs) {
@@ -4207,6 +4235,24 @@
     var liveBells = bells.filter(function (id) { return live.indexOf(id) !== -1; });
     if (liveBells.length !== bells.length) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(liveBells));
   }
+  // Swipe-to-close. A committed close is saved here at once (sessionId -> {row, at}) and sent
+  // to the box only after CLOSE_UNDO_MS, so Undo never has to reach the network. The entry
+  // stays until the box's live list stops carrying the session (pruneCloses), because the
+  // cached list can still hold the row for a while after the box removed it.
+  var CLOSES_KEY = 'gl-session-closes-v1';
+  // The window Undo is offered, and how long the box is left alone: 5 s, chosen to match the
+  // toast's visible time (an Undo button that vanishes before the close is sent would be a lie).
+  var CLOSE_UNDO_MS = 5000;
+  function readCloses() { return JSON.parse(localStorage.getItem(CLOSES_KEY) || '{}'); }
+  function writeCloses(m) { localStorage.setItem(CLOSES_KEY, JSON.stringify(m)); }
+  function isClosed(s) { return s.kind !== 'pending' && s.kind !== 'submission' && Object.prototype.hasOwnProperty.call(readCloses(), rowSessionId(s)); }
+  function notClosed(s) { return !isClosed(s); }
+  function pruneCloses(live) {
+    var closes = readCloses();
+    var kept = {};
+    Object.keys(closes).forEach(function (id) { if (live.indexOf(id) !== -1) kept[id] = closes[id]; });
+    if (Object.keys(kept).length !== Object.keys(closes).length) writeCloses(kept);
+  }
   var RECENT_GLYPHS = { blocked: '✻', working: '●', busy: '●', done: '✻', failed: '✕', sending: '●', starting: '●', interrupted: '✕' };
   var lastSessions = []; // the last server list, so the queue can re-render Recent without a fetch
   var startsOffline = false; // the last Start flush hit a network error
@@ -4475,6 +4521,175 @@
     return row;
   }
 
+  // --- swipe a row left to close it ---------------------------------------
+  // Only box sessions that are not busy: Terminal rows are the user's open terminals, a
+  // working session would be killed mid-turn, and pending/submission rows are phone-side.
+  function canSwipeClose(s) {
+    return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive' && !isBusyState(s.state);
+  }
+  var SWIPE_DECIDE_PX = 10; // movement before it counts as a horizontal drag or a vertical scroll
+  var SWIPE_COMMIT_FRACTION = 0.35; // of the row's width; guessed, feels right at 390 wide
+  var SWIPE_FLICK_PX_PER_MS = 0.5; // a quick short flick also commits; guessed
+  var swipeActive = false; // a horizontal drag is in progress: renderRecent waits so the dragged row survives the poll
+  var rerenderAfterSwipe = false;
+  function endSwipe() {
+    swipeActive = false;
+    if (rerenderAfterSwipe) { rerenderAfterSwipe = false; rerenderRecent(); }
+  }
+
+  /** Wraps a row in the clipping container that carries the red backing, and wires the drag. */
+  function swipeWrap(s, row) {
+    var wrap = document.createElement('div');
+    wrap.className = 'gl-swipe';
+    var back = document.createElement('div');
+    back.className = 'gl-swipe-back';
+    back.textContent = 'Close';
+    wrap.appendChild(back);
+    wrap.appendChild(row);
+    var start = null; // {id, x, y, mode: 'undecided' | 'drag' | 'ignore', samples}
+    var swallowClick = false;
+    // A drag ends in a click on the row (mouse always, touch sometimes), which would open the
+    // session. Swallowed in the capture phase, before the row's own listener sees it.
+    wrap.addEventListener('click', function (ev) {
+      if (!swallowClick) return;
+      swallowClick = false;
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, true);
+    function snapBack() {
+      row.style.transition = 'transform 0.18s ease-out';
+      row.style.transform = '';
+      // The backing stays until the row is back over it.
+      setTimeout(function () { wrap.classList.remove('dragging'); row.style.transition = ''; }, 200);
+    }
+    wrap.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      swallowClick = false;
+      start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, mode: 'undecided', samples: [] };
+    });
+    wrap.addEventListener('pointermove', function (ev) {
+      if (!start || ev.pointerId !== start.id || start.mode === 'ignore') return;
+      var dx = ev.clientX - start.x;
+      var dy = ev.clientY - start.y;
+      if (start.mode === 'undecided') {
+        if (Math.abs(dx) < SWIPE_DECIDE_PX && Math.abs(dy) < SWIPE_DECIDE_PX) return;
+        // Vertical, or rightward (the left edge is the native back swipe): not ours.
+        if (Math.abs(dy) >= Math.abs(dx) || dx > 0) { start.mode = 'ignore'; return; }
+        start.mode = 'drag';
+        swipeActive = true;
+        wrap.setPointerCapture(ev.pointerId);
+        wrap.classList.add('dragging');
+        row.style.transition = '';
+      }
+      var x = Math.min(0, dx);
+      row.style.transform = 'translateX(' + x + 'px)';
+      start.samples.push({ t: ev.timeStamp, x: x });
+      while (start.samples.length > 1 && ev.timeStamp - start.samples[0].t > 100) start.samples.shift();
+    });
+    wrap.addEventListener('pointerup', function (ev) {
+      if (!start || ev.pointerId !== start.id) return;
+      var st = start;
+      start = null;
+      if (st.mode !== 'drag') return;
+      swallowClick = true;
+      // The click, when one follows, comes right after this; if none does (touch that moved
+      // far), the flag must not outlive the gesture and eat the next real tap.
+      setTimeout(function () { swallowClick = false; }, 100);
+      var x = Math.min(0, ev.clientX - st.x);
+      var first = st.samples[0];
+      var last = st.samples[st.samples.length - 1];
+      var speed = first && last && last.t > first.t ? (first.x - last.x) / (last.t - first.t) : 0;
+      if (-x > wrap.offsetWidth * SWIPE_COMMIT_FRACTION || (-x > SWIPE_DECIDE_PX * 4 && speed > SWIPE_FLICK_PX_PER_MS)) {
+        endSwipe();
+        commitClose(s);
+      } else {
+        snapBack();
+        endSwipe();
+      }
+    });
+    wrap.addEventListener('pointercancel', function (ev) {
+      if (!start || ev.pointerId !== start.id) return;
+      var wasDrag = start.mode === 'drag';
+      start = null;
+      if (!wasDrag) return;
+      snapBack();
+      endSwipe();
+    });
+    return wrap;
+  }
+
+  // --- close: optimistic, undoable, then sent -----------------------------
+  var closeToastEl = document.getElementById('gl-close-toast');
+  var closeToastTextEl = document.getElementById('gl-close-toast-text');
+  var closeToastTimer = null;
+  var closeToastId = null;
+  var closeTimers = {}; // id -> timer that sends that close when its window ends
+  var closesSent = {}; // id -> true while a close is in flight, and after the box accepted it (its entry lingers until the live list drops the row, and must not be sent again)
+
+  function hideCloseToast() {
+    clearTimeout(closeToastTimer);
+    closeToastId = null;
+    closeToastEl.classList.add('gl-hidden');
+  }
+  /** One toast at a time: a second close replaces it, while the earlier close keeps its own send timer. */
+  function showCloseToast(id, name) {
+    clearTimeout(closeToastTimer);
+    closeToastId = id;
+    closeToastTextEl.textContent = 'Closed ' + name;
+    closeToastEl.classList.remove('gl-hidden');
+    closeToastTimer = setTimeout(hideCloseToast, CLOSE_UNDO_MS);
+  }
+  function commitClose(s) {
+    var id = rowSessionId(s);
+    var closes = readCloses();
+    closes[id] = { row: s, at: Date.now() };
+    writeCloses(closes);
+    rerenderRecent();
+    showCloseToast(id, s.name || '(untitled)');
+    flushCloses();
+  }
+  closeToastEl.querySelector('button').addEventListener('click', function () {
+    var id = closeToastId;
+    hideCloseToast();
+    clearTimeout(closeTimers[id]);
+    delete closeTimers[id];
+    var closes = readCloses();
+    delete closes[id];
+    writeCloses(closes);
+    rerenderRecent();
+  });
+
+  /** Sends every close whose undo window has ended and gives the younger ones a timer for the rest of it. Runs at boot, after each commit, on online/foreground, and on the offline retry. */
+  function flushCloses() {
+    var closes = readCloses();
+    Object.keys(closes).forEach(function (id) {
+      if (closesSent[id]) return;
+      var remaining = closes[id].at + CLOSE_UNDO_MS - Date.now();
+      if (remaining > 0) {
+        if (!closeTimers[id]) closeTimers[id] = setTimeout(function () { delete closeTimers[id]; flushCloses(); }, remaining);
+        return;
+      }
+      sendClose(id);
+    });
+  }
+  function sendClose(id) {
+    closesSent[id] = true;
+    postJson('/sessions/' + encodeURIComponent(id) + '/close', {}).then(function (result) {
+      if (result.ok) { loadRecent(); return; }
+      delete closesSent[id];
+      // The box refused (e.g. unpushed work in the session's worktree): the row comes back with the reason.
+      var closes = readCloses();
+      delete closes[id];
+      writeCloses(closes);
+      rerenderRecent();
+      showFail(result.json.error || 'HTTP ' + result.status, new Error('close HTTP ' + result.status), 'close');
+    }, function () {
+      // No answer: we don't know whether the box saw it. Keep the entry; a repeat is harmless (unknown id answers gone).
+      delete closesSent[id];
+      scheduleQueueRetry();
+    });
+  }
+
   // Collapsed groups live on this phone only: label -> 1.
   var COLLAPSED_KEY = 'gl-session-collapsed-v1';
   /** One list section: a header that folds its card (when `foldable`; search results always show). */
@@ -4498,7 +4713,7 @@
       head.appendChild(count);
       var card = document.createElement('div');
       card.className = 'gl-card';
-      members.forEach(function (s) { card.appendChild(renderRecentRow(s)); });
+      members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(canSwipeClose(s) ? swipeWrap(s, r) : r); });
       group.appendChild(card);
     }
     if (foldable) {
@@ -4519,18 +4734,19 @@
   /** Renders the grouped list; returns the sessions in on-screen order. */
   function renderRecent(sessions) {
     lastSessions = sessions;
+    if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
     recentListEl.innerHTML = '';
     var shown = [];
     // A server row for a Start still queued here would show it twice.
     var pending = pendingStartRows();
     // Likewise an asked row whose answer is queued here (stale cache or offline list).
     var answered = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.body.answers; });
-    sessions = pending.concat(sessions.filter(function (s) {
+    sessions = pending.concat(sessions.filter(notClosed).filter(function (s) {
       return !(s.kind === 'submission' && (pending.some(function (p) { return p.key === s.key; }) || answered.indexOf(s.key) !== -1));
     }));
     var q = recentQuery();
     var relatedShown = [];
-    if (!q && !sessions.length && !Object.keys(readPins()).length) {
+    if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).filter(notClosed).length) {
       recentEmptyEl.textContent = 'No sessions yet.';
       recentListEl.classList.add('gl-hidden');
       recentEmptyEl.classList.remove('gl-hidden');
@@ -4546,15 +4762,16 @@
     sessions.forEach(function (s) { if (isPinned(s)) { pins[rowSessionId(s)] = s; pinsChanged = true; } });
     if (pinsChanged) writePins(pins);
     Object.keys(pins).forEach(function (id) {
+      if (isClosed(pins[id])) return;
       if (!sessions.some(function (s) { return isPinned(s) && rowSessionId(s) === id; })) sessions.push(pins[id]);
     });
     if (q) {
       sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
       // Rows the box returned for this query are matches by definition; only the local rows are filtered here.
-      searchExtra.forEach(function (x) {
+      searchExtra.filter(notClosed).forEach(function (x) {
         if (!sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) sessions.push(x);
       });
-      relatedShown = relatedRows.filter(function (x) {
+      relatedShown = relatedRows.filter(notClosed).filter(function (x) {
         return !sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); });
       });
       if (!sessions.length && !relatedShown.length) {
@@ -4595,6 +4812,7 @@
     }).then(function (json) {
       var sessions = Array.isArray(json.sessions) ? json.sessions : [];
       prunePins(json.live);
+      pruneCloses(json.live);
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: sessions }));
       recentSavedEl.classList.add('gl-hidden');
       recentShown = true;
@@ -5215,7 +5433,7 @@
     var now = Date.now();
     var cleared = readMap(CLEARED_KEY);
     var curId = detail ? detail.sessionId : null;
-    var list = lastSessions.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive'; });
+    var list = lastSessions.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive' && !isClosed(s); });
     if (detail) {
       var merged = Object.assign({}, listEntry(curId) || {}, detail.info);
       list = list.filter(function (s) { return rowSessionId(s) !== curId; }).concat(merged);
