@@ -75,7 +75,7 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
   // The fake box: one sim; Send answers after sendHold resolves (pending shows meanwhile), Eval returns a scenario.
   const boxFor = (st) => async (req) => {
     if (req.method === 'GET' && req.path === '/insights/sims') return { status: 200, body: { sims: st.sim ? [{ id: SID, title: st.sim.title, n: st.sim.messages.length, pending: st.sim.pending }] : [] } };
-    if (req.path === '/insights/sims/generate') { st.gen = req.body; return { status: 200, body: { options: OPTS.slice(0, req.body.count) } }; }
+    if (req.path === '/insights/sims/generate') { st.gen = req.body; if (st.genHold) await st.genHold; return { status: 200, body: { options: OPTS.slice(0, req.body.count) } }; }
     if (req.method === 'POST' && req.path === '/insights/sims') { st.sim = { id: SID, ...req.body, messages: [], pending: false, error: null, evals: {} }; return { status: 200, body: { sim: st.sim } }; }
     if (req.path === '/insights/sims/' + SID + '/send') {
       st.sim.messages.push({ role: 'user', text: req.body.text }); st.sim.pending = true;
@@ -88,6 +88,24 @@ describe('sim (webkit)', { skip: !haveWebkit }, () => {
     if (req.method === 'GET') { const k = { '/insights/views': 'views', '/insights/gems': 'gems', '/insights/techniques': 'techniques', '/insights/lessons': 'lessons', '/insights/changelog': 'changelog', '/insights/followup': 'followup' }[req.path]; return { status: 200, body: { [k]: [] } }; }
     return undefined;
   };
+
+  // Regression (2026-12-20): Generate/Options reused the header pill (dark text, dark spinner) on the black body, so the ~8s generate
+  // showed nothing and the buttons read as plain text. Assert the computed look while the box call is held, not just that a .spin exists.
+  test('Generate shows a visible pill and a light spinner while the box generates', async () => {
+    let release; const st = { sim: null, genHold: new Promise((r) => { release = r; }) }; st.sendHold = new Promise(() => {});
+    const o = await open({ convs: seedX(), box: boxFor(st) });
+    await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:sims"]');
+    await o.page.fill('[data-d="sim:seed"]', 'just had a fight');
+    const look = (sel) => o.page.$eval(sel, (el) => { const c = getComputedStyle(el); return { border: c.borderTopColor, bg: c.backgroundColor, w: c.borderTopWidth }; });
+    for (const a of ['simgen:1', 'simgen:3']) assert.notEqual((await look('[data-a="' + a + '"]')).w, '0px', a + ' has a border');
+    await o.page.click('[data-a="simgen:3"]');
+    await o.page.waitForSelector('[data-a="simgen:3"] .spin');
+    const lum = (rgb) => { const [r, g, b] = rgb.match(/\d+/g).map(Number); return (r + g + b) / 3; };
+    assert.ok(lum((await look('[data-a="simgen:3"] .spin')).border) > 200, 'spinner arc is light on the black body');
+    if (process.env.SHOT_DIR) for (const [w, h] of [[390, 844], [1440, 900]]) { await o.page.setViewportSize({ width: w, height: h }); await o.page.screenshot({ path: process.env.SHOT_DIR + '/sim-gen-' + w + '.png' }); }
+    release(); await o.page.waitForSelector('.simopt');
+    await o.context.close();
+  });
 
   test('Options -> 3 cards -> tap makes the sim with the opener in the composer -> Send spins then answers -> Eval becomes Saved and opens the scenario', async () => {
     const st = { sim: null }; let release; st.sendHold = new Promise((r) => { release = r; });

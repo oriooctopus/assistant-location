@@ -1754,3 +1754,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .evp .insta{flex:1 1 0;min-width:0}
 .insp .hd h2.simt{font-size:18px}
 .evp p.simt{margin:0 0 8px;font:700 16px "Space Grotesk",sans-serif;color:#fff}
+/* Body (black) action pills: Sim Generate/Options, evals Generate 4 / Derive. The header pill rule (.insp .hd .mdl) is dark-on-pink, so these need their own. */
+.evp .evgen .mdl.evimp{padding:7px 14px;border:1.5px solid #e0457b;border-radius:16px;color:#fff;cursor:pointer;font-size:14px}
+.evp .evgen .mdl.evimp:first-child{background:#e0457b;color:#0a0a0a}
+.evp .evgen .evimp .spin{width:14px;height:14px;border-color:rgba(255,255,255,.3);border-top-color:#fff}
+.evp .evgen .evimp:first-child .spin{border-color:rgba(10,10,10,.25);border-top-color:#0a0a0a}
