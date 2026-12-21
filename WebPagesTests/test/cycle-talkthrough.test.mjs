@@ -90,9 +90,10 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   after(async () => { await browser.close(); });
 
   // One phone for one person, wired to the shared fake server.
-  async function phone(srv, uid, route = 'fight/fp', early = false) {
+  async function phone(srv, uid, route = 'fight/fp', early = false, on = true) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    await context.addInitScript(({ uid }) => {
+    await context.addInitScript(({ uid, on }) => {
+      window.__ttOn = on; // the feature is switched off in the app for now
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: '' };
       // The native shell bridge, so the real mic renders on every micTa field (it only shows when the shell is there).
       window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => setTimeout(() => {
@@ -110,7 +111,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
         localStorage.setItem('cycle:session', JSON.stringify({ access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: uid, email: uid + '@x.test' } }));
         localStorage.setItem('cycle:priv.' + uid, JSON.stringify({ fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], drafts: {}, vents: [], ventSeen: {} }));
       }
-    }, { uid });
+    }, { uid, on });
     await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://x.test/**', (r) => srv.handle(uid, r));
     const page = await context.newPage();
@@ -148,6 +149,19 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const o = await phone(srv, ME), e = await phone(srv, HER);
     return { srv, o, e, ph: { o, e }, close: () => Promise.all([o.context.close(), e.context.close()]) };
   }
+
+  test('switched off (the shipped default): no entry card on the fight, and the talk route falls back to the fight', async () => {
+    const { srv, close } = await pair();
+    const o = await phone(srv, ME, 'fight/fp', false, false);
+    await o.page.waitForSelector('.fd');
+    assert.equal(await o.page.locator('.tt-card').count(), 0);
+    await o.page.evaluate(() => { location.hash = location.hash.replace('fightdetail', 'talkthrough'); });
+    await o.page.waitForTimeout(300);
+    assert.equal(await o.page.locator('.ttk').count(), 0);
+    assert.equal(await o.page.locator('.fd').count(), 1);
+    assert.deepEqual(o.errors, []);
+    await o.context.close(); await close();
+  });
 
   test('full flow for both people: Side, Heard (Not quite, revise, Got it), Own up, Requests', async () => {
     const { srv, o, e, ph, close } = await pair();

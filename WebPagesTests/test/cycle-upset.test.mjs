@@ -212,11 +212,11 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
-  test('Raise issue is prefilled with the need and marks done; Talk it through needs a fight', async () => {
+  test('Raise issue is prefilled with the need and marks done; Talk it through is switched off', async () => {
     const { context, page } = await open();
     await toTurn(page);
     await page.click('[data-a="upnext"]');
-    assert.equal(await page.locator('.upc.dis').count() >= 1, true, 'Talk it through disabled without a fight');
+    assert.equal(await page.locator('[data-a="uptalk"]').count(), 0, 'no Talk it through row');
     await page.click('[data-a="upissue"]');
     assert.equal(await page.inputValue('textarea[data-d="ibody"]'), 'an evening together');
     await page.click('[data-a="issuesave"]');

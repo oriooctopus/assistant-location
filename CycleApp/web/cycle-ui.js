@@ -1638,7 +1638,7 @@ function upWhereHtml(u) {
   var rows = upRow('Log fight', 'upfight', r.fightId ? 'done' : '', fightPv, r.fightId ? '<span class="lnk upl" role="button" data-a="upopen:fight">Open fight</span>' : '') +
     upRow('To-do for ' + pn(), 'uptodo', r.todoIds.length ? 'done' : partner ? '' : 'dis', '<span class="pvt">Send hold</span>', todoLinks + (partner ? upSugHtml(u) : '')) +
     upRow('Raise issue', 'upissue', r.issueId ? 'done' : partner ? '' : 'dis', (u.need || '').trim() ? upPv('Need', u.need.trim()) : '', r.issueId ? '<span class="lnk upl" role="button" data-a="upopen:issue">Open issue</span>' : '') +
-    upRow('Talk it through', 'uptalk', r.talk ? 'done' : r.fightId && partner ? '' : 'dis', '', r.talk ? '<span class="lnk upl" role="button" data-a="upopen:talk">Open talk</span>' : '') +
+    (!TT_ON ? '' : upRow('Talk it through', 'uptalk', r.talk ? 'done' : r.fightId && partner ? '' : 'dis', '', r.talk ? '<span class="lnk upl" role="button" data-a="upopen:talk">Open talk</span>' : '')) +
     upRow('Just keep it', 'upkeep', '');
   return section('Where it goes', rows) + section('Follow up', seg([['12', '12h'], ['24', '24h'], ['0', 'Off']], String(u.follow.hours), 'upfu', 'ty'));
 }
@@ -1752,7 +1752,7 @@ SCREEN.upsetdetail = function () {
   if (r.fightId && S.rows.fight_markers[r.fightId] && !S.rows.fight_markers[r.fightId].deleted_at) lk('upopen:fight', 'Fight');
   r.todoIds.forEach(function (id) { var it = S.rows.items[id]; lk('upopen:todo', esc(it ? it.body : 'To-do')); });
   if (r.issueId) lk('upopen:issue', 'Issue');
-  if (r.talk) lk('upopen:talk', 'Talk it through');
+  if (TT_ON && r.talk) lk('upopen:talk', 'Talk it through');
   var sh = ui.sheet && ui.sheet.type === 'updel' ? sheet('t3 nf dq', '<div class="bsh"><h3>Delete?</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="acts"><div class="save" data-a="updelok">Delete</div><div class="tdrop" data-a="sheet:close">Cancel</div></div>')
     : ui.sheet && ui.sheet.type === 'upredo' ? sheet('t3 nf dq', '<div class="bsh"><h3>Redo follow up?</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="acts"><div class="save" data-a="upredook">Redo</div><div class="tdrop" data-a="sheet:close">Cancel</div></div>') : '';
   // One timeline: Logged / Still on / Passed / Edited (and the full flow's own steps). A quick upset's 'done' is the same moment as
@@ -1953,6 +1953,7 @@ SCREEN.fightdetail = function () {
 // On-device state lives in S.priv.tt (started, draft stamps, applied side events, typed-but-unsent request lines).
 var TT_STEPS = ['Side', 'Heard', 'Own up', 'Requests'];
 var TT_FIELDS = [['what', 'What happened for me', 'note', 'note'], ['about', 'What it\u2019s about for me', 'analysis', 'analysis']];
+var TT_ON = !!window.__ttOn; // Talk it through is switched off for now: no entry card, no upset row, no screen. Tests set __ttOn.
 function ttRows(id) { return L('talkthrough_events').filter(function (e) { return e.fight_marker_id === id; }); }
 function ttPid() { return St.partner() ? St.partner().user_id : null; }
 // What decides which talk screen is shown; render() records it, and the store listener compares it while the person is typing.
@@ -2028,7 +2029,7 @@ function ttProgress(step, ended) {
 }
 // Entry card on the fight detail page.
 function ttCard(mk) {
-  if (!St.partner() || mk.backfilled) return '';
+  if (!TT_ON || !St.partner() || mk.backfilled) return '';
   var st = ttOf(mk), began = st.started || S.priv.tt.started[mk.id];
   var head = '<div class="tt-h"><b>Talk it through</b><span class="tt-q" data-a="ttinfo:how" role="button" aria-label="How this works"><i>?</i></span></div>';
   var reason = function () { return st.ctl.body ? '<p class="meta tt-rs">' + esc(st.ctl.body) + '</p>' : ''; };
@@ -2160,6 +2161,7 @@ function ttStep4(mk) {
 SCREEN.talkthrough = function () {
   var mk = ttMarker();
   if (!mk) return bounce('fights');
+  if (!TT_ON) return bounce('fightdetail');
   ui.ttPre = {}; ui.ttAll = ui.ttAll || {};
   var st = ttOf(mk), body; ui.ttSigSeen = ttSig();
   if (st.ended) body = ttEnded(mk, st);
