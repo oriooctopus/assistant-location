@@ -5081,6 +5081,7 @@ function render() {
   app.innerHTML = html;
   // The Conversation panel opens on its last turn (the scenario's message); a repaint of the same loaded panel keeps wherever he scrolled to.
   var necv = document.querySelector('.evconv'); if (necv) necv.scrollTop = necv.getAttribute('data-k') === ecvk ? ecvt : necv.scrollHeight;
+  livePaint(); // the strip was rebuilt at scrollTop 0: pin it back to the newest words (no speech event may come during a pause)
   var ntl = tl && document.querySelector('.txl'); if (ntl && lastKey.split('|')[0] === name) ntl.scrollTop = tlt;
   // The day reading sheet scrolls inside .rdbody; a sync or the 15s repaint must not throw the reader back to the top.
   var nrb = rbk && document.querySelector('.rdbody'); if (nrb && nrb.getAttribute('data-k') === rbk) nrb.scrollTop = rbt;

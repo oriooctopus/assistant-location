@@ -225,6 +225,20 @@ test('live speech text: the strip keeps earlier sentences after the recogniser r
   await b.context.close();
 });
 
+test('live speech text: past the 8-line cap the strip stays pinned to the newest words across a re-render with no speech event', async () => {
+  const { context, page } = await open();
+  await page.click('.insbar .mic'); await page.waitForSelector('.insbar .mic.rec');
+  const segs = Array.from({ length: 6 }, (_, i) => 'Segment ' + (i + 1) + ' is that I went to the shop this morning and bought bread, milk and some coffee for later.');
+  for (const t of segs) { await page.evaluate((x) => window.cycleNative.speechText(x), t); await page.evaluate((x) => window.cycleNative.speechText(x), 'And'); }
+  const pinned = () => page.evaluate(() => { const e = document.querySelector('.inslive'); return { gap: e.scrollHeight - e.scrollTop - e.clientHeight, over: e.scrollHeight - e.clientHeight }; });
+  assert.ok((await pinned()).over > 40, 'text is past the cap');
+  assert.ok((await pinned()).gap <= 2);
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the app re-renders on online; rebuilds the strip node
+  await page.waitForTimeout(100);
+  assert.ok((await pinned()).gap <= 2, 'pinned to the newest words after a render');
+  await context.close();
+});
+
 test('live speech text: with no recording nothing shows and no error', async () => {
   const { context, page } = await open();
   await page.evaluate(() => window.cycleNative.speechText('stray'));
