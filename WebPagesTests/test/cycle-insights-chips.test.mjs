@@ -190,10 +190,10 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   };
   const posts = (o) => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights/chips').map((c) => c.body);
 
-  test('edit mode: add, edit and delete each show on screen before the box replies and POST the right body; sub bullets too; the sub link has no Edit/Delete; Good things has no Edit', async () => {
+  test('edit mode: add, edit and delete each show on screen before the box replies and POST the right body; the sub link opens its bullets inline and they edit too; Good things has no Edit', async () => {
     const e = editBox(), o = await open({ convs: conv(), box: e.box, nudges: NUDGES }), p = o.page;
     await openChips(o);
-    await p.click('.chiph >> text=Good things about her');
+    await p.click('.chiph >> text=Good things about the relationship');
     assert.equal(await p.$('[data-a^="chipedit"]'), null, 'no Edit on Good things');
     await p.click('.chiph >> text=Make her feel better');
     assert.equal(await p.$('.chipb .remlist, .chipb input'), null, 'read view has no inputs');
@@ -215,12 +215,13 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
       { chip: 'Make her feel better', sub: null, op: 'del', index: 2, before: 'three' }]);
     await p.click('.chiph >> text=Calm down');
     await p.click('[data-a^="chipedit:"]');
-    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['Get Closure', 'walk', 'Make her feel better', 'Set a check-in', 'Write how you feel']);
-    assert.equal(await p.$$eval('.chipb .insrow', (l) => l.filter((r) => r.querySelector('.rt').textContent === 'Get Closure')[0].querySelectorAll('.txtbtn').length), 0, 'the link to the sub is not editable');
-    assert.equal(await p.textContent('.chipsh'), 'Get closure');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['walk', 'Make her feel better']);
+    assert.equal(await p.$('.chipsub'), null, 'the sub stays closed until its link is tapped');
+    await p.click('.chipb .subli .xlink'); assert.equal(await p.$eval('.chipb .subli', (l) => l.querySelectorAll(':scope > .txtbtn').length), 0, 'the link to the sub has no Edit/Delete');
+    assert.deepEqual(await p.$$eval('.chipsub .rt', (l) => l.map((e) => e.textContent)), ['Set a check-in', 'Write how you feel']);
     await p.fill('[data-d$="get%20closure|"], [data-d^="chipn:calm%20down|get"]', 'sub new'); await p.click('[data-a^="chipbadd:calm%20down|get"]');
-    assert.equal(await p.$$eval('.chipb .rt', (l) => l[l.length - 1].textContent), 'sub new');
-    await p.waitForFunction(() => document.querySelectorAll('.chipb .rt').length === 6);
+    assert.equal(await p.$$eval('.chipsub .rt', (l) => l[l.length - 1].textContent), 'sub new');
+    await p.waitForFunction(() => document.querySelectorAll('.chipb .rt').length === 5);
     assert.deepEqual(posts(o)[3], { chip: 'Calm down', sub: 'Get closure', op: 'add', text: 'sub new' });
     e.release(); await p.waitForTimeout(300);
     await o.context.close();

@@ -3430,20 +3430,23 @@ function logRow(c) {
 var REM_LIST = 'Good things about the relationship';
 function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
 function chipBullets(body) { return body.split('\n').filter(function (l) { return /^- /.test(l); }).map(function (l) { return l.slice(2).trimEnd(); }); }
-// Edit view of one block (the chip itself, sid '', or one sub): a row per bullet, then the New row. A parent bullet that names a sub is the link to it, so it has no Edit/Delete.
+// Edit view of one block (the chip itself, sid '', or one sub): a row per bullet, then the New row. A parent bullet that names a sub is the link to it: no Edit/Delete, it opens the sub's own block.
 function chipBlockHtml(cid, sid, t, links) {
   var k = cid + '|' + sid;
   return chipBullets(t.body).map(function (b, i) {
     var bk = k + '|' + i;
     if (ui.chipBulletEdit === bk) return '<div class="row"><input class="inp fill" data-d="chip_edit" value="' + esc(val('chip_edit', b)) + '" aria-label="Bullet"><span class="txtbtn" data-a="chipbsave:' + esc(bk) + '">Save</span></div>';
-    return '<div class="row insrow"><span class="grow rt">' + esc(b) + '</span>' + (links.indexOf(b.trim().toLowerCase()) >= 0 ? '' : '<span class="txtbtn" data-a="chipbedit:' + esc(bk) + '">Edit</span><span class="txtbtn" data-a="chipbdel:' + esc(bk) + '">Delete</span>') + '</div>';
+    var x = links[b.trim().toLowerCase()];
+    if (x) { // the link to a sub: tapping it opens that sub's rows under it, as in the read view
+      var sk = cid + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === sk;
+      return '<div class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(sk) + '">' + esc(b) + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + chipBlockHtml(cid, encodeURIComponent(x.label.trim().toLowerCase()), x, {}) + '</div>' : '') + '</div>';
+    }
+    return '<div class="row insrow"><span class="grow rt">' + esc(b) + '</span><span class="txtbtn" data-a="chipbedit:' + esc(bk) + '">Edit</span><span class="txtbtn" data-a="chipbdel:' + esc(bk) + '">Delete</span></div>';
   }).join('') + '<div class="row"><input class="inp fill" data-d="chipn:' + esc(k) + '" value="' + esc(val('chipn:' + k)) + '" placeholder="New" aria-label="New bullet"><span class="txtbtn" data-a="chipbadd:' + esc(k) + '">Add</span></div>';
 }
 function chipEditHtml(cid, c) {
-  var subs = c.subs || [];
-  return chipBlockHtml(cid, '', c, subs.map(function (x) { return x.label.trim().toLowerCase(); })) + subs.map(function (x) {
-    return '<p class="chipsh">' + esc(x.label) + '</p>' + chipBlockHtml(cid, encodeURIComponent(x.label.trim().toLowerCase()), x, []);
-  }).join('');
+  var subs = {}; (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
+  return chipBlockHtml(cid, '', c, subs);
 }
 function chipHistHtml(c) {
   var l = xs('chiphist').filter(function (e) { return e.chip === c.label; });
