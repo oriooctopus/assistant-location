@@ -905,6 +905,8 @@ var CycleStore = (function () {
     },
     stop: function (id) { return insBox('POST', '/insights/stop', { conversation_id: id }); },
     texts: function (id) { return insBox('POST', '/insights/texts', { conversation_id: id }); },
+    // Delivers a message sent mid-answer into the running answer; addId makes a retried POST a no-op on the box. 404/409 = not delivered (the UI queues it).
+    interject: function (id, addId, text) { return insBox('POST', '/insights/interject', { conversation_id: id, id: addId, message: text }); },
     pin: function (id, pinned) { return insBox('PATCH', '/insights/conversations/' + id, { pinned: pinned }); },
     setModel: function (id, model) { return insBox('PATCH', '/insights/conversations/' + id, { model: model }); },
     select: function (id, index, ver) { return insBox('PATCH', '/insights/conversations/' + id, { select: { index: index, ver: ver } }); },

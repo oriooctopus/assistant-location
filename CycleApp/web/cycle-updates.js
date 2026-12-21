@@ -1,6 +1,8 @@
 // What's new entries, newest first. Add one for every user-visible change: a short plain line anyone can read.
 // `more` is optional: one to three plain sentences shown when the line is tapped (an entry without it is not tappable).
 window.CYCLE_UPDATES = [
+  { at: '2026-12-21T21:10:00Z', text: 'Messages sent during an answer are read right away',
+    more: 'Send something while Chat is still answering and it takes it into account in the same answer, instead of waiting until it finishes.' },
   { at: '2026-11-27T21:00:00Z', text: 'Still send? notifies once',
     more: 'After a hold ended, the Still send? notification kept coming back every few seconds. It now shows once.' },
   { at: '2026-11-27T20:00:00Z', text: 'I\u2019m upset is now Check in, and Chat can set one for you',

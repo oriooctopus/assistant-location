@@ -2608,6 +2608,24 @@ function insQHtml(id) {
   }).join('') + (q.items.length > 1 ? '<div class="ia u qa"><span class="txtbtn" data-a="insqcombine">Combine</span></div>' : '');
 }
 // Sends the first queued item as a normal question; it leaves the queue only once insAsk has saved it in the chat.
+// Interject: text sent while an answer streams (queue empty and not held, a normal question, online) goes into the running answer instead of the queue.
+// It shows at once as an add bubble under the question (m.adds, persisted with the chat like any message) and the box is told afterwards.
+// Any failure (box says nothing running / too late / a regenerate, or the network) takes the add back off whichever message holds it and puts the
+// typed words on the queue instead, so they are never lost; the answer may have finished meanwhile, hence the search by add id.
+function insInterject(id, text, conv, m) {
+  var add = { id: St.ins.newId(), text: text, at: new Date().toISOString() };
+  draftSent(draftKey()); ui.d.ins_msg = '';
+  (m.adds = m.adds || []).push(add);
+  var saved = St.ins.putLocal(conv);
+  render(); insScroll();
+  // Not returned from the ACT: the action lock would be held for the POST and drop the next Send.
+  saved.then(function () { return St.ins.interject(id, add.id, text); }).catch(function () { return insInterjectFail(id, add); }).catch(function (e) { showErr(plain(e)); });
+}
+function insInterjectFail(id, add) {
+  var c = St.ins.local(id), q = insQ(id);
+  if (c) c.messages.forEach(function (x) { if (x.adds) x.adds = x.adds.filter(function (a) { return a.id !== add.id; }); if (x.adds && !x.adds.length) delete x.adds; });
+  return Promise.all([c ? St.ins.putLocal(c) : null, insQSet(id, { held: q.held, items: q.items.concat([{ id: St.ins.newId(), text: add.text }]) })]).then(function () { render(); insScroll(); if (!insBusy[id]) return insDrain(id); });
+}
 function insDrain(id) {
   var q = insQ(id); if (q.held || !q.items.length || ui.insId !== id || insBusy[id]) return;
   var it = q.items[0];
@@ -2682,12 +2700,13 @@ function fbSave(clear) {
   ui.sheet = null; ui.d = {}; ui.insMore = f.i;
   return St.ins.putLocal(c).then(function () { render(); return fbPost(id, f.i, st); });
 }
+// m.adds (messages he sent while this question was being answered) render as their own bubbles right under the question; its edit/copy row stays on the question alone.
 function insMsgHtml(m, i, msgs, busy, regen) {
   if (m.role === 'user') {
     var ths = insBubbleThumbs(m, i);
     if (ui.insEdit === i) return '<div class="im u ed">' + ths + '<textarea data-d="ins_edit" rows="2" aria-label="Edit">' + esc(val('ins_edit', m.text)) + '</textarea><div class="ia"><span class="txtbtn" data-a="insedit:-1">Cancel</span><span class="txtbtn" data-a="inseditsend:' + i + '">Send</span></div></div>';
     var nx = msgs[i + 1], lg = nx && ((nx.logged && nx.logged.length) || nx.upsetStart);
-    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, true) : '') + '</div>') + insTherapyCard(m);
+    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (m.adds || []).map(function (a) { return '<div class="im u add">' + esc(a.text).replace(/\n/g, '<br>') + '</div>'; }).join('') + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, true) : '') + '</div>') + insTherapyCard(m);
   }
   var last = i === msgs.length - 1;
   if (busy && regen && last) return ''; // its replacement is streaming in below; the old text comes back as version 1/2 when it finishes
@@ -5699,8 +5718,10 @@ var ACT = {
   inssend: function () {
     var id = ui.insId, t = String(ui.d.ins_msg || '').trim(), q = insQ(id);
     if (ui.insExp && (t || ui.insImgs.length || q.items.length)) { ui.insExp = false; render(); insScroll(); }
-    if (insBusy[id]) { // an answer is streaming: the text waits in the queue
+    if (insBusy[id]) { // an answer is streaming: the text goes into it (interject) or waits in the queue
       if (!t) return;
+      var cv = St.ins.local(id), lm = cv && cv.messages[cv.messages.length - 1];
+      if (!q.held && !q.items.length && !(insStream[id] && insStream[id].regen) && lm && lm.role === 'user' && navigator.onLine !== false) { insInterject(id, t, cv, lm); return; }
       draftSent(draftKey()); ui.d.ins_msg = ''; insQSet(id, { held: q.held, items: q.items.concat([{ id: St.ins.newId(), text: t }]) }); render(); insScroll(); return;
     }
     // Not returned: the action lock is held until the promise settles, and this one lasts the whole answer, which would drop the next Send (the queue tap).
