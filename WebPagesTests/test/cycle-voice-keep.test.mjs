@@ -278,6 +278,7 @@ test('a failed /transcribe keeps the clip and the fight shows Retry; Retry puts 
   // A Retry that fails again must say so: it used to spin and fall back to "Retry" with no message (the 2026-12-21 box outage).
   await page.click('[data-a^="clipretry"]');
   await page.waitForFunction(() => document.body.textContent.includes('Couldn\u2019t transcribe'));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-retry-failed.png') });
   await page.waitForSelector('.vclip [data-a^="clipretry"]:not(.busy)');
   assert.equal((await kept(page)).length, 1, 'still kept after the failed Retry');
   status = 200; said = 'at dinner';
