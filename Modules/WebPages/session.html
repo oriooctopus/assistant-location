@@ -4270,6 +4270,17 @@
     togglePin(s);
     return true;
   }
+  // A session pinned in Claude Code itself (agents view) is imported into Hidden once;
+  // CLAUDE_HIDES_KEY remembers which, so an Unhide or phone Pin sticks.
+  var CLAUDE_HIDES_KEY = 'gl-session-claude-hides-v1';
+  function readClaudeHides() { return JSON.parse(localStorage.getItem(CLAUDE_HIDES_KEY) || '[]'); }
+  function claudeHide(s) {
+    var id = rowSessionId(s);
+    var done = readClaudeHides();
+    if (done.indexOf(id) !== -1) return;
+    localStorage.setItem(CLAUDE_HIDES_KEY, JSON.stringify(done.concat(id)));
+    if (!isPinned(s) && !isHidden(s)) toggleHide(s);
+  }
   // Before Hidden existed every pin was one concept: the bell's auto-pins stay pins, the hand
   // pins became Hidden. Runs once, while the hidden key is absent.
   (function migratePins() {
@@ -4296,6 +4307,9 @@
     var bells = readBellPins();
     var liveBells = bells.filter(function (id) { return live.indexOf(id) !== -1; });
     if (liveBells.length !== bells.length) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(liveBells));
+    var hides = readClaudeHides();
+    var liveHides = hides.filter(function (id) { return live.indexOf(id) !== -1; });
+    if (liveHides.length !== hides.length) localStorage.setItem(CLAUDE_HIDES_KEY, JSON.stringify(liveHides));
   }
   // Swipe-to-close. A committed close is saved here at once (sessionId -> {row, at}) and sent
   // to the box only after CLOSE_UNDO_MS, so Undo never has to reach the network. The entry
@@ -4819,6 +4833,7 @@
     // Pinned and Hidden rows the live list no longer carries show from their saved copy;
     // ones it does carry refresh that copy.
     sessions.forEach(function (s) { if (s.notify === true && s.kind !== 'pending' && s.kind !== 'submission') bellPin(s, false); });
+    sessions.forEach(function (s) { if (s.claudePinned === true && s.kind !== 'pending' && s.kind !== 'submission') claudeHide(s); });
     [[readPins, writePins, isPinned], [readHidden, writeHidden, isHidden]].forEach(function (m) {
       var saved = m[0]();
       var changed = false;
