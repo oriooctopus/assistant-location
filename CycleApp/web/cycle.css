@@ -1780,7 +1780,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .chipb .remlist{margin:0;padding-left:18px}.chipb .remlist li{margin:0 0 4px}
 .chipb p{margin:0 0 6px}
 .chipb .xlink{position:relative;display:inline-block;width:100%;color:#ff4f9a;font-weight:600;cursor:pointer}.chipb .xlink::after{content:"";position:absolute;inset:-13px -10px -13px -32px}.chipsub{position:relative;margin:2px 0 8px 0;padding:6px 0 2px 12px;border-left:2px solid #3a3a3a}.chipsub ul{margin:0 0 4px}.chipsub p{margin:0 0 4px}
-.chipf{display:flex;gap:18px;margin:4px 0 4px}.chipf .txtbtn{font-size:14px}.chipb div.subli{margin:8px 0 10px}.chipb .row{display:flex;align-items:center;gap:14px;margin:0 0 6px}.chipb .row .inp{flex:1;min-width:0}.chipb .lg:first-child{border-top:0}.chipr>.chipb+.chipb{margin-top:-6px}
+.chipf{display:flex;gap:18px;margin:4px 0 4px}.chipf .txtbtn{font-size:14px}.chipb div.subli{margin:0 0 6px}.chipb div.subli>.xlink{display:flex;align-items:center;min-height:44px}.chipb div.subli>.xlink::after{inset:0 -10px}.chipb .row{display:flex;align-items:center;gap:14px;margin:0 0 6px}.chipb .row .inp{flex:1;min-width:0}.chipb .lg:first-child{border-top:0}.chipr>.chipb+.chipb{margin-top:-6px}
 .fcx .lab .spin{display:inline-block;vertical-align:-4px;margin-left:8px;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .fcr{align-items:flex-start;padding-top:10px;padding-bottom:10px}.fcr>div{flex:1;min-width:0}.fcr .fcm{display:block;font-size:12px;color:#8a8a90;margin-bottom:3px}.fcr .fct{display:block;font-size:15px;line-height:1.4;white-space:pre-wrap}.fcr .chv{margin-top:14px}
 
