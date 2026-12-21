@@ -546,9 +546,9 @@ function tabbar(active) {
   return '<nav class="tabbar">' + C.tabIds(St.me()).map(function (id) { return tab(id, defs[id][0], defs[id][1], defs[id][2]); }).join('') + '</nav>';
 }
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
-var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
+var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', therlist: 'insights', therthread: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', gems: 'Gems', hot: 'Hot', chips: 'Chips', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', therlist: 'Therapist', therthread: 'Therapist', gems: 'Gems', hot: 'Hot', chips: 'Chips', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -601,11 +601,11 @@ function tabTap(id) {
 // reload keeps the exact parent chain; a bare hash (a link, a fresh load) falls back to the route's parent. Every distinct screen is one
 // history entry: browser back = in-app back.
 var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, tododetail: { t: 'todoId' }, challenge: { c: 'chId' }, insights: { i: 'insId', g: 'insGem' },
-  viewpage: { v: 'viewId' }, evaldetail: { e: 'evId' }, simdetail: { s: 'simId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
+  viewpage: { v: 'viewId' }, evaldetail: { e: 'evId' }, simdetail: { s: 'simId' }, therthread: { h: 'therId' }, techdetail: { t: 'techId' }, techedit: { t: 'techEdit' }, gemedit: { g: 'gemEdit' }, upsetdetail: { u: 'upId' }, upset: { u: 'upId' },
   nudge: { n: 'nid' }, nudgein: { s: 'sendId' }, nudgenew: { n: 'nedit' }, todo: { s: 'todoSeg' }, issuenew: { y: 'itype' }, toask: { k: 'tokind' } };
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
-var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights',
+var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights', therlist: 'inslist', therthread: 'therlist',
   talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
@@ -3062,8 +3062,30 @@ SCREEN.inslist = function () {
     list = hit || all.filter(function (c) { return c.title.toLowerCase().indexOf(q.toLowerCase()) >= 0; });
   }
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Chats</h2></div></header>' + insRedoHtml() +
+    '<div class="list"><div class="row"><span class="grow" data-a="therlist">Therapist</span></div></div>' +
     '<input class="inp" data-d="ins_q" value="' + esc(val('ins_q')) + '" placeholder="Search" aria-label="Search">' +
     (list.length ? insGroups(list).map(function (g) { return '<section><h3 class="insgh">' + g[0] + '</h3><div class="list">' + g[1].map(insRowHtml).join('') + '</div></section>'; }).join('') : '<p class="empty">None</p>'));
+};
+// ---- Esme's therapist's chats: read-only. The box keeps them apart from his own (/insights/therapist/*); this screen only reads. ----
+// Paints the cached copy at once and refreshes once per opening; with nothing cached yet a spinner stands in.
+SCREEN.therlist = function () {
+  var ready = insBoot();
+  if (ready && ui.therListFor !== 1 && navigator.onLine !== false) { ui.therListFor = 1; guard(function () { return St.ins.therRefreshList().then(function () { ui.therListDone = true; render(); }); })(); }
+  var rows = ready ? St.ins.therConvs() : [], loading = !ready || (!rows.length && !ui.therListDone && navigator.onLine !== false);
+  return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Therapist</h2></div></header>' +
+    (rows.length ? '<section><div class="list">' + rows.map(function (c) { return '<div class="row insrow"><span class="grow" data-a="therpen:' + c.id + '">' + esc(c.title) + '<small>' + esc(fmtWhen(Date.parse(c.updated_at))) + '</small></span></div>'; }).join('') + '</div></section>'
+      : loading ? '<div class="im a ld"><i class="spin"></i></div>' : '<p class="empty">None</p>'));
+};
+SCREEN.therthread = function () {
+  var ready = insBoot(), id = ui.therId, c = ready ? St.ins.therLocal(id) : null;
+  if (ready && ui.therFor !== id && navigator.onLine !== false) { ui.therFor = id; guard(function () { return St.ins.therRefreshOne(id).then(render); })(); }
+  var row = ready && St.ins.therConvs().find(function (x) { return x.id === id; });
+  return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Therapist</h2></div></header>' +
+    '<p class="simt">' + esc(c ? c.title : row ? row.title : '') + '</p>' +
+    (c ? '<div class="ins">' + c.messages.map(function (m, i) {
+      return m.role === 'user' ? '<div class="im u"><small class="thwho">Therapist</small><div class="tx">' + esc(m.text) + '</div></div>'
+        : '<div class="aiw"><div class="im a">' + insBody(m.text, -300 - i, 0, null, false) + '</div></div>';
+    }).join('') + (c.busy ? '<div class="im a ld"><i class="spin"></i></div>' : '') + '</div>' : '<div class="im a ld"><i class="spin"></i></div>'));
 };
 // ---- Insights voice mode (Oliver-only): a Gemini-Live-style full screen drawn INSTEAD of the screen while ui.vm is set. His speech is
 // recorded (shell silence event ends the turn, or a tap), kept as a clip until its words are placed (St.transcribe with meta, the same
@@ -7220,6 +7242,9 @@ function simSend(retry) {
 ACT.simgen = function (n) { return simGen(+n, +n === 1 ? 'gen' : 'opts'); };
 ACT.simpick = function (i) { if (!SIM.busy) return simMake(SIM.opts[+i], 'pick' + i); };
 ACT.simopen = function (id) { SIM.curSeen = null; go('simdetail', { simId: id }); };
+// Therapist chats (read-only view): opening re-fetches once.
+ACT.therlist = function () { go('therlist', { therListFor: null, therListDone: false }); };
+ACT.therpen = function (id) { go('therthread', { therId: id, therFor: null }); };
 ACT.simsit = function () { SIM.openSit = !SIM.openSit; render(); };
 ACT.simsend = function () { return simSend(false); };
 ACT.simretry = function () { return simSend(true); };

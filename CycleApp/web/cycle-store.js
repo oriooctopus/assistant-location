@@ -817,6 +817,7 @@ var CycleStore = (function () {
     if (insC) return insC;
     insC = JSON.parse((await kv.get('ins.' + me())) || 'null') || { convs: [], byId: {} };
     if (!insC.x) insC.x = {};
+    if (!insC.th) insC.th = { convs: [], byId: {} }; // the therapist's chats, read-only, same cache file as his own
     return insC;
   }
   function insSave() { return kv.set('ins.' + me(), JSON.stringify(insC)); }
@@ -853,6 +854,11 @@ var CycleStore = (function () {
       insSort();
       await insSave();
     },
+    // Esme's therapist's chats (read-only for Oliver, the box serves them under /insights/therapist/*). Cached like his own so the list and an opened thread paint at once.
+    therConvs: function () { return insC.th.convs; },
+    therLocal: function (id) { return insC.th.byId[id] || null; },
+    therRefreshList: async function () { var r = await insBox('GET', '/insights/therapist/conversations'); insC.th.convs = r.conversations; await insSave(); },
+    therRefreshOne: async function (id) { insC.th.byId[id] = await insBox('GET', '/insights/therapist/conversations/' + id); await insSave(); },
     // The box's copy of a chat without touching the local one ({busy} says an answer is still being made); null when the box has no such chat.
     peek: async function (id) { try { return await insBox('GET', '/insights/conversations/' + id); } catch (e) { if (e.status === 404) return null; throw e; } },
     refreshOne: async function (id) {

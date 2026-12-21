@@ -1,6 +1,8 @@
 // What's new entries, newest first. Add one for every user-visible change: a short plain line anyone can read.
 // `more` is optional: one to three plain sentences shown when the line is tapped (an entry without it is not tappable).
 window.CYCLE_UPDATES = [
+  { at: '2026-12-21T22:00:00Z', text: 'Esme\u2019s therapist chats are readable under Chats',
+    more: 'Chats has a Therapist row listing every conversation her therapist has had with the assistant. Open one to read it; nothing in it can be changed from here.' },
   { at: '2026-12-21T21:10:00Z', text: 'Messages sent during an answer are read right away',
     more: 'Send something while Chat is still answering and it takes it into account in the same answer, instead of waiting until it finishes.' },
   { at: '2026-11-27T21:00:00Z', text: 'Still send? notifies once',

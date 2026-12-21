@@ -167,7 +167,9 @@ const chatSeed = () => {
     { label: 'Make her feel better', body: 'Break the cycle. Warm, not fake.\n- Give her a kiss\n- Say "I love you"' },
     { label: 'Calm down', body: 'Calm yourself first, then you can warm up.\n- Get closure\n- Listen to music\n- Make her feel better', subs: [{ label: 'Get closure', body: 'You can trust yourself without closure.\n- Set a check-in\n- ' + long }] },
     { label: 'Why not be cold', body: 'It hurts you both, and more if you change your mind.\n- ' + long + '\n- It makes you feel bad' }] },
-    byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } } };
+    byId: { c1: { id: 'c1', title: 'Therapist', updated_at: iso(5), local: true, messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'That sounds frustrating.' }] } },
+    // Esme's therapist's chats (read-only view): a long title and a long question.
+    th: { convs: [{ id: 'th1', title: long, updated_at: iso(60) }, { id: 'th2', title: 'Short', updated_at: iso(2000) }], byId: { th1: { id: 'th1', title: long, updated_at: iso(60), messages: [{ role: 'user', text: long }, { role: 'assistant', text: 'He said he wants to **stay calm** in fights.\n- one\n- two' }] } } } };
   return s;
 };
 
@@ -184,7 +186,7 @@ const evalsSeed = () => {
 
 // Each scenario is a sequence of data-a actions fired from the Today tab. `signedOut`/`setup` use their own seed.
 const SCENARIOS = [
-  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good'] }], ['chips-open-calm', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down'] }], ['chips-open-sub', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down', 'chipsub:calm%20down%7Cget%2520closure'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:why%20not%20be%20cold'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
+  ['chat', { seed: 'chat', steps: ['tab:insights', 'insopen:c1'] }], ['chips', { seed: 'chat', steps: ['tab:insights', 'insto:chips'] }], ['chips-open', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:good'] }], ['chips-open-calm', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down'] }], ['chips-open-sub', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:calm%20down', 'chipsub:calm%20down%7Cget%2520closure'] }], ['chips-open-options', { seed: 'chat', steps: ['tab:insights', 'insto:chips', 'chipopen:why%20not%20be%20cold'] }], ['therapist-list', { seed: 'chat', steps: ['tab:insights', 'go:inslist', 'therlist'] }], ['therapist-thread', { seed: 'chat', steps: ['tab:insights', 'go:inslist', 'therlist', 'therpen:th1'] }], ['chats-list', { seed: 'chat', steps: ['tab:insights', 'go:inslist'] }], ['auth', { seed: 'auth' }], ['setup', { seed: 'setup' }],
   ['home', []], ['todo', ['tab:todo']],
   ['todo-add-picker', ['tab:todo', 'addpick']], ['challenge-detail-goal', ['tab:progress', 'challenge:c-goal']], ['challenge-detail-new', ['tab:progress', 'challenge:c-new']],
   ['challenge-day-sheet', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3']], ['challenge-day-comment-edit', ['tab:progress', 'challenge:c-goal', 'chlogview:cd3', 'rdcard:0-1', 'rdopen:0']],
