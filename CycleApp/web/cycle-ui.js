@@ -2644,7 +2644,7 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     var ths = insBubbleThumbs(m, i);
     if (ui.insEdit === i) return '<div class="im u ed">' + ths + '<textarea data-d="ins_edit" rows="2" aria-label="Edit">' + esc(val('ins_edit', m.text)) + '</textarea><div class="ia"><span class="txtbtn" data-a="insedit:-1">Cancel</span><span class="txtbtn" data-a="inseditsend:' + i + '">Send</span></div></div>';
     var nx = msgs[i + 1], lg = nx && ((nx.logged && nx.logged.length) || nx.upsetStart);
-    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, false) + jrnlBtn(i, true) : '') + '</div>') + insTherapyCard(m);
+    return '<div class="im u' + (lg ? ' lgd' : '') + '">' + (lg ? '<span class="lgbadge" aria-label="Logged">' + ic('tck') + '</span>' : '') + ths + (m.text ? (ths ? '<div class="tx">' : '<div>') + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') + '</div>' + (busy ? '' : '<div class="ia u">' + ibtn('insedit:' + i, 'pen', 'Edit') + (m.text ? jrnlBtn(i, true) : '') + '</div>') + insTherapyCard(m);
   }
   var last = i === msgs.length - 1;
   if (busy && regen && last) return ''; // its replacement is streaming in below; the old text comes back as version 1/2 when it finishes
@@ -2666,7 +2666,9 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     (open ? row : '') + insLogCard(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
     insJobHtml(m, i) + insViewChips(m, last);
 }
-// ---- Chat as journal (Oliver-only): each of his messages can be saved to his journal or as a tweet. Saved state paints on the tap and
+// ---- Chat as journal (Oliver-only): each of his messages can be saved as a tweet (star). The book button (save to journal, kind ':j')
+// was removed 2026-12-21: only journal -> Together matters to him, not the reverse. The ':j' kind stays in jrnlBtn/the handler/the queue
+// so a journal save queued before the removal still drains instead of sitting in St.ins forever. Saved state paints on the tap and
 // lives in St.ins x.jrnl = {saved: {key: 1}, q: [{key,text,tweet,ts}]}; the queue is written before any network call, drained oldest
 // first (online, foreground, boot, the tap) and an entry leaves it only after the box answers 2xx. The key is stable per message+kind, so
 // every resend is the same /drop idempotency key and a replay after a lost response files nothing twice. No unsave. ----

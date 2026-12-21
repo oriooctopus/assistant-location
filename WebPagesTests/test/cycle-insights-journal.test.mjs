@@ -171,18 +171,20 @@ test('save as tweet: saved state paints at once with the network blocked, the qu
   await context.close();
 });
 
-test('save to journal: failure leaves the queue and shows Retry; Retry resends the same key and clears it', async () => {
+test('save failure leaves the queue and shows Retry; Retry resends the same key and clears it; no save-to-journal (book) button is offered', async () => {
   const { context, page } = await open();
   await send(page, 'private thought');
+  // Only the star is offered: journal -> Together matters, Together -> journal was dropped (2026-12-21).
+  assert.equal(await page.locator('[data-a^="jrnl:"][data-a$=":j"]').count(), 0, 'no book button on his message');
   box.jrStatus = 502;
-  await page.click('[data-a^="jrnl:"][data-a$=":j"]');
+  await page.click('[data-a^="jrnl:"][data-a$=":t"]');
   await page.waitForSelector('.im.err[data-a="insredo"]');
   const key = box.jr[0].key;
   box.jrStatus = 200;
   await page.click('[data-a="insredo"]');
   await page.waitForFunction(() => !document.querySelector('[data-a="insredo"]'));
   assert.equal(box.jr.length, 2); assert.equal(box.jr[1].key, key, 'same idempotency key on every resend');
-  assert.equal(box.jr[1].tweet, false);
+  assert.equal(box.jr[1].tweet, true);
   await page.click('[data-a="tab:todo"]'); await page.click('[data-a="tab:insights"]');
   await page.waitForTimeout(400);
   assert.equal(box.jr.length, 2, 'queue empty after 2xx: nothing replays');
