@@ -3467,8 +3467,8 @@ function chipChange(cid, sid, op, index, text) {
     render();
     return insTry('Couldn’t save chip', function () {
       return St.ins.call('POST', '/insights/chips', body).then(function (r) { return St.ins.setX('chips', r.chips).then(function () { return St.ins.setX('chiphist', r.chiphist); }).then(render); }, function (e) {
-        if (e.status === 409) { delete ui.insXFor.chips; delete ui.insXFor.chiphist; insX(['chips', 'chiphist']); }
-        throw e;
+        if (e.status !== 409) throw e;
+        delete ui.insXFor.chips; delete ui.insXFor.chiphist; insX(['chips', 'chiphist']);
       });
     });
   });
