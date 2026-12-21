@@ -161,6 +161,16 @@ var CycleCore = (function () {
   }
   // Timestamps from Postgres are ISO strings; held_until is normalised to ms by the store.
   // appendSpeech(base, text): a transcript joined onto what was already typed, one space between, no stray ones.
+  // Live dictation strip: on-device recognition restarts its text after a pause, so the raw text shrinks to just the new segment.
+  // state {done, prev} (prev = last raw text, done = earlier segments). A restart is a big collapse (prev >= 12 chars, new text under half of it) that is
+  // not a prefix of prev; small revisions ("I want to" -> "I want two go") never trip it. Empty text after text keeps prev too.
+  function liveStitch(state, text) {
+    text = String(text || '').trim();
+    var prev = state.prev || '';
+    if (prev && (!text || (prev.length >= 12 && text.length < prev.length * 0.5 && prev.indexOf(text) !== 0))) state.done = ((state.done || '') + ' ' + prev).trim();
+    state.prev = text;
+    return ((state.done || '') + ' ' + text).replace(/\s+/g, ' ').trim();
+  }
   function appendSpeech(base, text) {
     var b = String(base || '').replace(/\s+$/, ''), t = String(text || '').trim();
     return b && t ? b + ' ' + t : b || t;
@@ -946,7 +956,7 @@ var CycleCore = (function () {
     upsetStills: upsetStills, upsetPassedAns: upsetPassedAns, upsetNextCheck: upsetNextCheck, upsetNags: upsetNags, upsetSnoozeApply: upsetSnoozeApply, UP_SNOOZE_GRID: UP_SNOOZE_GRID, upsetCheckBody: upsetCheckBody, upsetNextPayload: upsetNextPayload, upsetLasted: upsetLasted, upsetLabel: upsetLabel, upsetMid: upsetMid, upsetMedianLabel: upsetMedianLabel,
     timeState: timeState, timeOpen: timeOpen, timeSolo: timeSolo, timeSave: timeSave, timeAgreePatch: timeAgreePatch, timeClearPatch: timeClearPatch, timeNotify: timeNotify,
     localDay: localDay, addDays: addDays, dayDiff: dayDiff, dow: dow, weekStart: weekStart,
-    appendSpeech: appendSpeech, dueInfo: dueInfo, holdMinutes: holdMinutes, heldUntil: heldUntil, countdown: countdown, heldLabel: heldLabel, durText: durText, ms: ms,
+    appendSpeech: appendSpeech, liveStitch: liveStitch, dueInfo: dueInfo, holdMinutes: holdMinutes, heldUntil: heldUntil, countdown: countdown, heldLabel: heldLabel, durText: durText, ms: ms,
     isScheduled: isScheduled, buildItem: buildItem, askToTodo: askToTodo, mineTodo: mineTodo,
     zonedMs: zonedMs, deliverAt: deliverAt, issueHeldUntil: issueHeldUntil, sectionNudges: sectionNudges,
     RULES: { STREAK_CAP: STREAK_CAP, STREAK_WEEK_OLD: STREAK_WEEK_OLD, STREAK_MONTH: STREAK_MONTH, REBAL_DAY: REBAL_DAY, CALM_PAY: CALM_PAY, FREE_WEEK_STEP: FREE_WEEK_STEP, FREE_WEEK_CAP: FREE_WEEK_CAP, MONTH_MISS: MONTH_MISS, FIGHT_COST: FIGHT_COST, HIT_FIRST: HIT_FIRST, HIT_LATER: HIT_LATER },

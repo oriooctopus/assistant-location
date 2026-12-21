@@ -2695,7 +2695,7 @@ function livePaint() {
   var r = ui.rec; if (!r) return;
   var el = document.querySelector('[data-live="' + r.field + '"]'); if (!el) return;
   el.textContent = r.live || ''; el.hidden = !r.live;
-  // The strip is capped at ~4 lines; keep the newest words in view as he keeps talking.
+  // The strip is capped at ~8 lines; keep the newest words in view as he keeps talking.
   el.scrollTop = el.scrollHeight;
 }
 // Icon button under a message. data-tip is the long-press label (see the tip block); aria-label is the name.
@@ -7464,7 +7464,7 @@ window.cycleNative = {
   // stop). Only Talk acts on it; a dictated field waits for its mic tap.
   speechSilence: function () { if (ui.rec && ui.rec.field === 'talk') guard(talkEndTurn)(); else if (ui.rec && ui.rec.field === 'vm') guard(vmEndTurn)(); },
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
-  speechText: function (text) { if (ui.rec) { ui.rec.live = String(text || ''); livePaint(); } },
+  speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); },
   foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };

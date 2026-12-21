@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+// GL_WEBKIT_PW / GL_WEBKIT_EXEC (see cycle-actions.test.mjs) switch this file to WebKit.
+const WK = process.env.GL_WEBKIT_PW && process.env.GL_WEBKIT_EXEC ? (await import(process.env.GL_WEBKIT_PW)).webkit : null;
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web');
 const URL_ = 'https://app.test/index.html';
@@ -23,7 +25,7 @@ const seed = () => ({
 });
 
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true }); });
+before(async () => { browser = WK ? await WK.launch({ headless: true, executablePath: process.env.GL_WEBKIT_EXEC }) : await chromium.launch({ headless: true }); });
 after(async () => { await browser.close(); });
 
 // box state, reset per open(): said = what /transcribe returns ('' = 422), tstatus, delay, net (false = the request fails like offline), asks = POST /insights bodies,
@@ -201,6 +203,26 @@ test('live speech text: speechText shows in the composer while recording, in pla
   await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value === 'final words');
   assert.equal(await page.$('.inslive'), null, 'cleared once the transcript arrives');
   await context.close();
+});
+
+const S1 = 'I went to the shop this morning.', S2 = 'Then I came back and made coffee.', S3 = 'After that I sat down to write.';
+test('live speech text: the strip keeps earlier sentences after the recogniser restarts, and does not duplicate a revision', async () => {
+  const { context, page } = await open();
+  await page.click('.insbar .mic');
+  await page.waitForSelector('.insbar .mic.rec');
+  const say = async (t) => { await page.evaluate((x) => window.cycleNative.speechText(x), t); };
+  const strip = async () => (await page.textContent('.inslive')).trim();
+  await say('I want to'); await say('I want two go');
+  assert.equal(await strip(), 'I want two go', 'a revision is not a restart');
+  await say('I want two go home.');
+  await say('And'); await say('And then I');
+  assert.equal(await strip(), 'I want two go home. And then I');
+  await context.close();
+  const b = await open();
+  await b.page.click('.insbar .mic'); await b.page.waitForSelector('.insbar .mic.rec');
+  for (const t of [S1.slice(0, 20), S1, 'Then', S2.slice(0, 18), S2, 'After', S3]) await b.page.evaluate((x) => window.cycleNative.speechText(x), t);
+  assert.equal((await b.page.textContent('.inslive')).trim(), S1 + ' ' + S2 + ' ' + S3);
+  await b.context.close();
 });
 
 test('live speech text: with no recording nothing shows and no error', async () => {

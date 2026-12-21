@@ -1294,3 +1294,12 @@ test('linkFights: "Jun 25 fight" links to the real fight on that day, an unmatch
     assert.equal(C.upsetSnoozeApply(E('2026-11-20', 23, 55), cell('+10m'), TZ, now), E('2026-11-21', 0, 5));
   });
 }
+
+test('liveStitch keeps earlier segments when recognition restarts, ignores ordinary revisions', () => {
+  const run = (...xs) => { const s = { done: '', prev: '' }; let out = ''; for (const x of xs) out = C.liveStitch(s, x); return out; };
+  assert.equal(run('I went to the shop this morning', 'And', 'And then I came back'), 'I went to the shop this morning And then I came back');
+  assert.equal(run('I want to', 'I want two go'), 'I want two go');
+  assert.equal(run('I went to the shop this morning', 'I went to the shop this'), 'I went to the shop this');
+  assert.equal(run('I went to the shop this morning', ''), 'I went to the shop this morning');
+  assert.equal(run('hi there', 'ok'), 'ok');
+});
