@@ -63,6 +63,7 @@ async function setup(sessions, opts = {}) {
   await page.clock.install();
   await page.goto(SESSION_URL);
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   return { context, page, h };
 }
@@ -164,6 +165,7 @@ test('reload inside the window keeps the row hidden with no toast, and the close
   await swipeClose(page, DONE.name);
   await page.clock.fastForward(1000);
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   assert.equal(await visible(page, DONE.name), false);
   assert.equal(await toast(page).isVisible(), false);
@@ -183,6 +185,7 @@ test('reload after the window sends the close at boot', async () => {
     localStorage.setItem(k, JSON.stringify(m));
   }, CLOSES_KEY);
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await settle(page);
   assert.equal(await visible(page, DONE.name), false);
@@ -274,6 +277,7 @@ test('pinned and searched rows close too, and the pinned saved copy stays hidden
   const { context, page } = await setup(ALL);
   await page.evaluate(([k, s]) => localStorage.setItem(k, JSON.stringify({ [s.sessionId]: s })), ['gl-session-pins-v1', DONE]);
   await page.reload();
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   assert.equal(await row(page, DONE.name).evaluate((e) => !!e.closest('.gl-recent-group')?.textContent.startsWith('Pinned')), true);
   await swipeClose(page, DONE.name);
