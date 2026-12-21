@@ -3212,7 +3212,7 @@ var GEM_ICONS = ['i-fight', 'i-moon', 'msg', 'hg', 'bolt', 'pin', 'cupid', 'tlk'
 var TECH_STATUS = [['untried', 'Untried'], ['trying', 'Trying'], ['works', 'Works'], ['mixed', 'Mixed'], ['doesnt', 'Doesn’t work']];
 var TECH_TAGS = ['mid-fight', 'after-fight', 'money', 'scheduled-talk', 'requests', 'taking-space', 'rumination', 'general'];
 var TRIAL_STATUS = { try: 'trying', works: 'works', doesnt: 'doesnt', mixed: 'mixed', reset: 'untried' };
-var INS_X = { therapy: '/insights/therapy', views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', chips: '/insights/chips', followup: '/insights/followup' };
+var INS_X = { therapy: '/insights/therapy', views: '/insights/views', gems: '/insights/gems', techniques: '/insights/techniques', rules: '/insights/rules', lessons: '/insights/lessons', changelog: '/insights/changelog', text: '/insights/rita', chips: '/insights/chips', chiphist: '/insights/chips/history', followup: '/insights/followup' };
 // Paints the cached copy at once and re-reads the box once per opening of a page (insto clears the flags).
 function insX(keys) {
   ui.insXFor = ui.insXFor || {};
@@ -3429,6 +3429,50 @@ function logRow(c) {
 // ({label, body}: why line + bullets, served by the box).
 var REM_LIST = 'Good things about the relationship';
 function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
+function chipBullets(body) { return body.split('\n').filter(function (l) { return /^- /.test(l); }).map(function (l) { return l.slice(2).trimEnd(); }); }
+// Edit view of one block (the chip itself, sid '', or one sub): a row per bullet, then the New row. A parent bullet that names a sub is the link to it, so it has no Edit/Delete.
+function chipBlockHtml(cid, sid, t, links) {
+  var k = cid + '|' + sid;
+  return chipBullets(t.body).map(function (b, i) {
+    var bk = k + '|' + i;
+    if (ui.chipBulletEdit === bk) return '<div class="row"><input class="inp fill" data-d="chip_edit" value="' + esc(val('chip_edit', b)) + '" aria-label="Bullet"><span class="txtbtn" data-a="chipbsave:' + esc(bk) + '">Save</span></div>';
+    return '<div class="row insrow"><span class="grow rt">' + esc(b) + '</span>' + (links.indexOf(b.trim().toLowerCase()) >= 0 ? '' : '<span class="txtbtn" data-a="chipbedit:' + esc(bk) + '">Edit</span><span class="txtbtn" data-a="chipbdel:' + esc(bk) + '">Delete</span>') + '</div>';
+  }).join('') + '<div class="row"><input class="inp fill" data-d="chipn:' + esc(k) + '" value="' + esc(val('chipn:' + k)) + '" placeholder="New" aria-label="New bullet"><span class="txtbtn" data-a="chipbadd:' + esc(k) + '">Add</span></div>';
+}
+function chipEditHtml(cid, c) {
+  var subs = c.subs || [];
+  return chipBlockHtml(cid, '', c, subs.map(function (x) { return x.label.trim().toLowerCase(); })) + subs.map(function (x) {
+    return '<p class="chipsh">' + esc(x.label) + '</p>' + chipBlockHtml(cid, encodeURIComponent(x.label.trim().toLowerCase()), x, []);
+  }).join('');
+}
+function chipHistHtml(c) {
+  var l = xs('chiphist').filter(function (e) { return e.chip === c.label; });
+  return '<div class="chipb">' + (l.length ? l.map(function (e) {
+    return '<div class="lg"><div class="meta">' + insDay(e.at) + (e.sub ? ' &middot; ' + esc(e.sub) : '') + '</div>' + (e.before != null ? '<p class="op">\u2212 ' + esc(e.before) + '</p>' : '') + (e.after != null ? '<p class="op">+ ' + esc(e.after) + '</p>' : '') + '</div>';
+  }).join('') : '<p class="empty">None</p>') + '</div>';
+}
+// One bullet change: the cached chips and history change first and the screen redraws, then the box is told; a 409 (the guide moved on) reloads the box's copy.
+function chipChange(cid, sid, op, index, text) {
+  var chips = St.ins.x('chips'), c = chips.filter(function (x) { return encodeURIComponent(x.label.toLowerCase()) === cid; })[0],
+    sub = sid ? c.subs.filter(function (x) { return encodeURIComponent(x.label.trim().toLowerCase()) === sid; })[0] : null, t = sub || c,
+    lines = t.body.split('\n'), at = lines.reduce(function (a, l, i) { if (/^- /.test(l)) a.push(i); return a; }, []),
+    before = op === 'add' ? null : lines[at[index]].slice(2).trimEnd();
+  if (op === 'add') lines.splice(at.length ? at[at.length - 1] + 1 : lines.length, 0, '- ' + text);
+  else if (op === 'del') lines.splice(at[index], 1);
+  else lines[at[index]] = '- ' + text;
+  t.body = lines.join('\n');
+  var body = { chip: c.label, sub: sub ? sub.label : null, op: op, index: op === 'add' ? undefined : index, text: op === 'del' ? undefined : text, before: before == null ? undefined : before };
+  var hist = [{ id: 'tmp' + Date.now(), at: new Date().toISOString(), chip: c.label, sub: body.sub, op: op, before: before, after: op === 'del' ? null : text }].concat(xs('chiphist'));
+  return St.ins.setX('chips', chips).then(function () { return St.ins.setX('chiphist', hist); }).then(function () {
+    render();
+    return insTry('Couldn’t save chip', function () {
+      return St.ins.call('POST', '/insights/chips', body).then(function (r) { return St.ins.setX('chips', r.chips).then(function () { return St.ins.setX('chiphist', r.chiphist); }).then(render); }, function (e) {
+        if (e.status === 409) { delete ui.insXFor.chips; delete ui.insXFor.chiphist; insX(['chips', 'chiphist']); }
+        throw e;
+      });
+    });
+  });
+}
 function chipLists(all) {
   var rem = chipRem(), out = [];
   all.forEach(function (c) {
@@ -3438,6 +3482,7 @@ function chipLists(all) {
   all.forEach(function (c) {
     if (c.label.trim().toLowerCase() === REM_LIST.toLowerCase()) return;
     var id = encodeURIComponent(c.label.toLowerCase()), subs = {};
+    if (ui.chipEdit === id) { out.push({ id: id, name: c.label, n: chipBullets(c.body).length, edit: true, chip: c, html: chipEditHtml(id, c) }); return; }
     (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
     // A bullet whose text equals a sub-chip's label opens that sub inline, under the bullet (instant, no network).
     var html = C.mdToHtml(c.body).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
@@ -3445,17 +3490,17 @@ function chipLists(all) {
       var key = id + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === key;
       return '<li class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';
     });
-    out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: html });
+    out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, chip: c, html: html });
   });
   return out;
 }
 function chipRow(l) {
   var open = ui.chipOpen === l.id;
   return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + esc(l.id) + '" role="button" aria-expanded="' + open + '"><b>' + esc(l.name) + '</b><small>' + l.n + '</small></div>' +
-    (open ? '<div class="chipb">' + l.html + '</div>' : '') + '</div>';
+    (open ? '<div class="chipb">' + l.html + (l.chip ? '<div class="chipf"><span class="txtbtn" data-a="chipedit:' + esc(l.id) + '">' + (l.edit ? 'Done' : 'Edit') + '</span><span class="txtbtn" data-a="chiphist:' + esc(l.id) + '">History</span></div>' : '') + '</div>' + (l.chip && ui.chipHist === l.id ? chipHistHtml(l.chip) : '') : '') + '</div>';
 }
 SCREEN.chips = function () {
-  var ready = insBoot(); if (ready) insX(['chips']);
+  var ready = insBoot(); if (ready) insX(['chips', 'chiphist']);
   var all = ready && St.ins.x('chips'), rows = chipLists(all || []);
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Chips</h2></div></header>' + insRedoHtml() +
     (!all ? '<div class="im a ld"><i class="spin"></i></div>' : rows.length ? '<div class="list">' + rows.map(chipRow).join('') + '</div>' : '<p class="empty">None</p>'));
@@ -5776,6 +5821,12 @@ var ACT = {
   inspick: function () { if ((ui.insImgs || []).length + (ui.insImgBusy || 0) >= INS_MAX_IMG) return; insFile().click(); },
   chipsub: function (k) { ui.chipSub = ui.chipSub === k ? null : k; render(); },
   chipopen: function (k) { ui.chipOpen = ui.chipOpen === k ? null : k; render(); },
+  chipedit: function (id) { ui.chipEdit = ui.chipEdit === id ? null : id; ui.chipBulletEdit = null; ui.d = {}; render(); },
+  chiphist: function (id) { ui.chipHist = ui.chipHist === id ? null : id; render(); },
+  chipbedit: function (k) { ui.chipBulletEdit = k; ui.d = {}; render(); },
+  chipbsave: function (k) { var p = k.split('|'), t = (ui.d.chip_edit || '').trim(); ui.chipBulletEdit = null; if (!t) { render(); return; } return chipChange(p[0], p[1], 'edit', +p[2], t); },
+  chipbdel: function (k) { var p = k.split('|'); return chipChange(p[0], p[1], 'del', +p[2]); },
+  chipbadd: function (k) { var p = k.split('|'), t = (ui.d['chipn:' + k] || '').trim(); if (!t) return; ui.d['chipn:' + k] = ''; return chipChange(p[0], p[1], 'add', 0, t); },
   hotretry: function (n) {
     if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }
     render();

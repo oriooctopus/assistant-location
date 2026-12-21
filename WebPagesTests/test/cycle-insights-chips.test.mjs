@@ -177,6 +177,82 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  // A box that holds every POST /insights/chips until `release()`, so the screen is read while the write is still in flight.
+  const editBox = (fail = false, hist = []) => {
+    let release; const gate = new Promise((r) => { release = r; });
+    const chips = structuredClone(CHIPS);
+    return { release, box: async (r) => {
+      if (r.path === '/insights/chips/history') return { status: 200, body: { chiphist: hist } };
+      if (r.path !== '/insights/chips') return undefined;
+      if (r.method === 'GET') return { status: 200, body: { chips } };
+      await gate; return fail ? { status: 500, body: { error: 'x' } } : { status: 200, body: { chips, chiphist: [] } };
+    } };
+  };
+  const posts = (o) => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights/chips').map((c) => c.body);
+
+  test('edit mode: add, edit and delete each show on screen before the box replies and POST the right body; sub bullets too; the sub link has no Edit/Delete; Good things has no Edit', async () => {
+    const e = editBox(), o = await open({ convs: conv(), box: e.box, nudges: NUDGES }), p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=Good things about her');
+    assert.equal(await p.$('[data-a^="chipedit"]'), null, 'no Edit on Good things');
+    await p.click('.chiph >> text=Make her feel better');
+    assert.equal(await p.$('.chipb .remlist, .chipb input'), null, 'read view has no inputs');
+    await p.click('[data-a^="chipedit:"]');
+    assert.equal(await p.textContent('[data-a^="chipedit:"]'), 'Done');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['one', 'two', 'three']);
+    await p.fill('[data-d^="chipn:"]', 'four'); await p.click('[data-a^="chipbadd:"]');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['one', 'two', 'three', 'four'], 'add shows before the reply');
+    assert.equal(await p.inputValue('[data-d^="chipn:"]'), '', 'New input cleared');
+    await p.click('.chipb .insrow:nth-of-type(2) [data-a^="chipbedit:"]');
+    await p.fill('[data-d="chip_edit"]', 'TWO'); await p.click('[data-a^="chipbsave:"]');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['one', 'TWO', 'three', 'four'], 'edit shows before the reply');
+    await p.click('.chipb .insrow:nth-of-type(3) [data-a^="chipbdel:"]');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['one', 'TWO', 'four'], 'delete shows before the reply');
+    await p.waitForFunction(() => document.querySelectorAll('.chipb .rt').length === 3);
+    assert.deepEqual(posts(o), [
+      { chip: 'Make her feel better', sub: null, op: 'add', text: 'four' },
+      { chip: 'Make her feel better', sub: null, op: 'edit', index: 1, text: 'TWO', before: 'two' },
+      { chip: 'Make her feel better', sub: null, op: 'del', index: 2, before: 'three' }]);
+    await p.click('.chiph >> text=Calm down');
+    await p.click('[data-a^="chipedit:"]');
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['Get Closure', 'walk', 'Make her feel better', 'Set a check-in', 'Write how you feel']);
+    assert.equal(await p.$$eval('.chipb .insrow', (l) => l.filter((r) => r.querySelector('.rt').textContent === 'Get Closure')[0].querySelectorAll('.txtbtn').length), 0, 'the link to the sub is not editable');
+    assert.equal(await p.textContent('.chipsh'), 'Get closure');
+    await p.fill('[data-d$="get%20closure|"], [data-d^="chipn:calm%20down|get"]', 'sub new'); await p.click('[data-a^="chipbadd:calm%20down|get"]');
+    assert.equal(await p.$$eval('.chipb .rt', (l) => l[l.length - 1].textContent), 'sub new');
+    await p.waitForFunction(() => document.querySelectorAll('.chipb .rt').length === 6);
+    assert.deepEqual(posts(o)[3], { chip: 'Calm down', sub: 'Get closure', op: 'add', text: 'sub new' });
+    e.release(); await p.waitForTimeout(300);
+    await o.context.close();
+  });
+
+  test('History lists that chip\'s entries newest first (edit shows both lines, sub label shown); None when empty', async () => {
+    const H = [{ id: 'h2', at: '2026-11-22T12:00:00Z', chip: 'Calm down', sub: 'Get closure', op: 'edit', before: 'old', after: 'new' }, { id: 'h1', at: '2026-11-20T12:00:00Z', chip: 'Calm down', sub: null, op: 'del', before: 'gone', after: null }, { id: 'h0', at: '2026-11-19T12:00:00Z', chip: 'Why not be cold', sub: null, op: 'add', before: null, after: 'other chip' }];
+    const o = await open({ convs: conv(), box: editBox(false, H).box }), p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=Calm down');
+    await p.waitForFunction(() => window.CycleStore.ins.x('chiphist'));
+    await p.click('[data-a^="chiphist:"]');
+    const lg = await p.$$eval('.chipr .lg', (l) => l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+    assert.equal(lg.length, 2, 'only this chip\'s entries');
+    assert.match(lg[0], /Sun 22 Nov · Get closure − old \+ new/i); assert.match(lg[1], /Fri 20 Nov − gone$/i);
+    await p.click('.chiph >> text=Calm down'); await p.click('.chiph >> text=Make her feel better'); await p.click('[data-a^="chiphist:"]');
+    assert.equal(await p.textContent('.chipr .empty'), 'None');
+    await o.context.close();
+  });
+
+  test('a failing POST keeps the change on screen and shows Retry', async () => {
+    const e = editBox(true), o = await open({ convs: conv(), box: e.box }), p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=Make her feel better'); await p.click('[data-a^="chipedit:"]');
+    await p.click('.chipb .insrow:nth-of-type(1) [data-a^="chipbdel:"]');
+    e.release();
+    await p.waitForSelector('[data-a="insredo"]');
+    assert.match(await p.textContent('[data-a="insredo"]'), /Couldn’t save chip.*Retry/);
+    assert.deepEqual(await p.$$eval('.chipb .rt', (l) => l.map((x) => x.textContent)), ['two', 'three']);
+    await o.context.close();
+  });
+
   test('no nudges and no guide chips shows None', async () => {
     const o = await open({ convs: conv(), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [] } } : undefined) });
     await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.empty');
