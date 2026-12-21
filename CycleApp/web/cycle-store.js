@@ -369,6 +369,7 @@ var CycleStore = (function () {
     // vents (ventImported[id]), so a vent he deletes here is not re-added. Same rules as checkins; followupsOk is set by St.followups on a 200.
     if (!p.followups) p.followups = {};
     if (!p.ventImported) p.ventImported = {};
+    if (!p.fightCtx) p.fightCtx = {}; // Oliver's per-fight Context from the box (fightId -> { at, items }); never St.insert/outbox
     p.upsets.forEach(function (u) { if (!u.log) u.log = [{ at: u.created_at, kind: 'created' }]; });
     if (!p.tt) p.tt = { started: {}, at: {}, applied: {}, reqs: {} }; // a priv saved before Talk it through has no tt, and every ttX helper reads it unconditionally
     if (!p.affirmations) return;

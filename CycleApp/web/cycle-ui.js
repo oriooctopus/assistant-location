@@ -24,7 +24,7 @@ var ui = {
   // doneOpen: the To-dos Done section is expanded. Starts false on every launch so Open is all the tab shows; kept in memory only,
   // since remembering an open Done would bring back the long list this exists to hide.
   todoSeg: 'todo', remView: 'lib', fz: null, fr: '1m', fmenu: false, fpick: null, notesOpen: null, doneOpen: false,
-  updPrev: 0, updShown: 30, updOpen: -1, clips: [], clipRetry: null, ntier: 'esme', tip: false, nid: null, nedit: null, nfor: 'esme', sendId: null
+  fcBusy: {}, fcFor: null, updPrev: 0, updShown: 30, updOpen: -1, clips: [], clipRetry: null, ntier: 'esme', tip: false, nid: null, nedit: null, nfor: 'esme', sendId: null
 };
 // Minutes after submitting during which the author can still fix a to-do or a delivered ask, (the owner still sees Edited on the row).
 // 15 is a guessed starting value (no measurement of how long typos take to notice); change it here only.
@@ -1881,6 +1881,40 @@ function followupsHtml(mk) {
     }).join('') + '</section>';
   }).join('');
 }
+// Oliver's private per-fight Context (the box's /insights/fight-context: what the chat and the texts told it about this fight). Kept only in
+// S.priv.fightCtx[fightId] = { items } and on the box; never St.insert/patch. Owner-only: the box answers 403 to anyone else and only
+// Oliver's account ever asks (C.isInsightsUser), so for her nothing is fetched, cached or drawn.
+var FCTX_SRC = { chat: 'Chat', texts: 'Texts' };
+function fctxItems(fightId) { var c = S.priv.fightCtx[fightId]; return c ? c.items : null; }
+async function fctxLoad(fightId) {
+  if (!C.isInsightsUser(St.me())) return;
+  var first = fctxItems(fightId) == null;
+  if (first) { ui.fcBusy[fightId] = true; render(); }
+  try {
+    var r = await St.ins.call('GET', '/insights/fight-context?fight=' + encodeURIComponent(fightId));
+    S.priv.fightCtx[fightId] = { at: Date.now(), items: r.items }; St.savePriv();
+  } catch (e) { if (!(e instanceof TypeError)) throw e; } // offline: the cached list stays
+  finally { delete ui.fcBusy[fightId]; render(); }
+}
+function fctxSection(mk) {
+  var items = fctxItems(mk.id), busy = ui.fcBusy[mk.id];
+  if (!C.isInsightsUser(St.me()) || (!(items && items.length) && !busy)) return '';
+  return '<section class="fcx"><p class="lab">Context' + (busy ? ' <span class="spin" role="progressbar" aria-label="Loading"></span>' : '') + '</p>' + (items || []).map(function (it) {
+    var ms = C.ms(it.at);
+    return '<div class="srow fcr" role="button" data-a="fcopen:' + it.id + '"><div><span class="fcm">' + fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fmtTime(ms) + ' &middot; ' + (FCTX_SRC[it.source] || esc(it.source)) + '</span><span class="fct">' + esc(it.text) + '</span></div>' + ic('chevr', 'sm chv') + '</div>';
+  }).join('') + '</section>';
+}
+// Edit or delete: the list changes on this frame, then the box's returned items replace it; a failure puts the old list back and throws to guard.
+async function fctxApply(fightId, body, change) {
+  var cache = S.priv.fightCtx[fightId], prev = cache.items;
+  cache.items = change(prev); St.savePriv(); ui.sheet = null; ui.d = {}; render();
+  try {
+    var r = await St.ins.call('POST', '/insights/fight-context', Object.assign({ fight: fightId }, body));
+    cache.items = r.items;
+  } catch (e) { cache.items = prev; throw e; }
+  finally { St.savePriv(); render(); }
+}
+function fctxEntry(id) { return (fctxItems(ui.fightId) || []).filter(function (it) { return it.id === id; })[0]; }
 SCREEN.fightdetail = function () {
   var mk = S.rows.fight_markers[ui.fightId];
   // An approved delete (possibly from the other phone while this page is open) takes the fight off every screen.
@@ -1922,6 +1956,8 @@ SCREEN.fightdetail = function () {
   var sh = '';
   if (ui.sheet && ui.sheet.type === 'notedit' && S.rows.fight_notes[ui.sheet.id] && !S.rows.fight_notes[ui.sheet.id].deleted_at) {
     sh = sheet('t3', '<div class="bsh"><h3>Edit note</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div>' + micTa('nedit', 'nt', '', 'noteditsave') + '<div class="acts"><div class="save" data-a="noteditsave">Save</div></div>');
+  } else if (ui.sheet && ui.sheet.type === 'fcedit' && fctxEntry(ui.sheet.id)) {
+    sh = sheet('t3', '<div class="bsh"><h3>Edit context</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div>' + micTa('fcedit', 'nt', '', 'fcsave') + '<div class="acts"><div class="save" data-a="fcsave">Save</div><div class="tdrop" data-a="fcdel">Delete</div></div>');
   } else if (ui.sheet && ui.sheet.type === 'notedel' && S.rows.fight_notes[ui.sheet.id] && !S.rows.fight_notes[ui.sheet.id].deleted_at) {
     sh = sheet('t3 nf dq', '<div class="bsh"><h3>Delete note?</h3><span class="xb" data-a="sheet:close">&#x2715;</span></div><div class="acts"><div class="save" data-a="notedelok">Delete</div><div class="tdrop" data-a="sheet:close">Cancel</div></div>');
   } else if (ui.sheet && ui.sheet.type === 'ventdel' && ventById(ui.sheet.id)) {
@@ -1936,7 +1972,7 @@ SCREEN.fightdetail = function () {
   return phone('p2 fd', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Fight</h2><p class="dl">' + noteStamp(C.ms(mk.at)) + (mk.backfilled ? ' &middot; Logged later' : '') + '</p></div></header>' +
     intensityPicker(myRating(mk), 'fightint') + (fightEditable(mk) ? fightForm(mk) : '') +
     (chips ? '<section class="meta2"><div class="rcs">' + chips + '</div></section>' : '') + ttCard(mk) +
-    story + gapHtml + qHtml + textsHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
+    story + gapHtml + qHtml + textsHtml(mk) + fctxSection(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
     '<section><p class="lab">' + (ui.d.fq ? esc(ui.d.fq) : !me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
     // Save shows only once the note box has text: pinned to the screen bottom, it covered the summary while Oliver read it
     // (2026-11-03), and with no text it only went back. The input handler toggles `hidden` as he types (a re-render would drop the keyboard).
@@ -2403,6 +2439,13 @@ function insLogCard(m) {
   return '<div class="inslog' + (up ? ' up' : '') + '" aria-label="' + kinds.map(function (k) { return names[k]; }).join(', ') + '"' + (tap ? ' role="button" data-a="updetail:' + uid + '"' : '') + '><i class="gl">' + badges + '</i><div>' +
     lines.map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + nt.map(function (t) { return '<span class="nt">' + esc(t) + '</span>'; }).join('') + '</div>' + (tap ? ic('chevr', 'chv') : '') + '</div>';
 }
+// One row per context entry the chat saved while answering (answer.fightCtx: {id, fight, text}); the row opens that fight while it still exists here.
+function insFightCtxRows(m) {
+  return (m.fightCtx || []).map(function (c) {
+    var mk = S.rows.fight_markers[c.fight], tap = mk && !mk.deleted_at;
+    return '<div class="inslog" aria-label="Fight context"' + (tap ? ' role="button" data-a="openfight:' + c.fight + '"' : '') + '><i class="gl"><b class="logged">' + ic('i-fight') + '</b></i><div><span class="nt">' + esc(c.text) + '</span></div>' + (tap ? ic('chevr', 'chv') : '') + '</div>';
+  }).join('');
+}
 // Under a message where he asked to discuss something with his therapist: the box (therapy.mjs) sets m.therapy = {state: pending|added|none, brief, item, title}.
 // Pending shows the spinner until the brief is built; added opens the Therapy screen; none says plainly it did not make the brief.
 function insTherapyCard(m) {
@@ -2663,7 +2706,7 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     ibtn('insfb:' + i + ':+', 'i-up', 'Good', fbOn('+')) + ibtn('insfb:' + i + ':-', 'i-down', 'Bad', fbOn('-')) + fbDots(m, i) + '</div>';
   return (m.thought ? '<div class="thw">' + insThoughtHtml(m.thought, (ui.insTh || {})['T' + ui.insId + '.' + i], 'insth:T' + ui.insId + '.' + i, 'm' + ui.insId + '.' + i + '.') + '</div>' : '') + '<div class="aiw"><div class="im a' + (m.mode === 'upset' ? ' up' : '') + (CycleBlocks.hasBlocks(m.text) ? ' hasbk' : '') + '">' + insBody(m.text, i, sel, m.bstate, false) + '</div>' +
     '<span class="more' + (open ? ' on' : '') + '" data-a="insmore:' + i + '" role="button" aria-label="More" aria-expanded="' + open + '">' + ic('i-more') + '</span></div>' +
-    (open ? row : '') + insLogCard(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
+    (open ? row : '') + insLogCard(m) + insFightCtxRows(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
     insJobHtml(m, i) + insViewChips(m, last);
 }
 // ---- Chat as journal (Oliver-only): each of his messages can be saved as a tweet (star). The book button (save to journal, kind ':j')
@@ -4008,7 +4051,7 @@ async function insGo(id, p, regen) {
       else if (ev.t === 'done') {
         vmFeed(id, ev.answer, true);
         var conv = St.ins.local(id), at = new Date().toISOString(), nm = { role: 'assistant', text: ev.answer, mode: ev.mode, model: ev.model, stopped: !!ev.stopped, at: at };
-        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.ventNudge) nm.ventNudge = ev.ventNudge; if (ev.sources) nm.sources = ev.sources;
+        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.fightCtx) nm.fightCtx = ev.fightCtx; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.ventNudge) nm.ventNudge = ev.ventNudge; if (ev.sources) nm.sources = ev.sources;
         if (insCount(run.items)) nm.thought = { secs: insSecs(run), items: run.items.filter(insShown).map(function (x) { return { k: x.k, text: x.text.trim() }; }) };
         insSpendImages(conv, ev.images);
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
@@ -5059,6 +5102,8 @@ function render() {
   else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); }
   if (currentScreen() !== 'fightdetail') ui.fuFor = null;
   else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; guard(St.followups)(ui.fightId); }
+  if (currentScreen() !== 'fightdetail') ui.fcFor = null;
+  else if (ui.fcFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fcFor = ui.fightId; guard(fctxLoad)(ui.fightId); }
   var sc = document.querySelector('.scr'), top = sc ? sc.scrollTop : 0, name = currentScreen(), key = name + (ui.sheet ? 's' : '');
   // A tapped control must not close the keyboard: hand focus to the field's twin after the swap (else .scr grows and clamps scrollTop).
   var fa = document.activeElement, fk = typing() && (fa.getAttribute('data-d') || fa.getAttribute('data-t') || fa.getAttribute('data-s')), fs = fk && fa.selectionStart, fe = fk && fa.selectionEnd;
@@ -6527,6 +6572,21 @@ var ACT = {
     ui.sheet = null; St.patch('fight_notes', id, { deleted_at: nowIso() }); render();
   }),
   // 2026-11-05: the author may rewrite their own note's body any time; the server stamps edited_at so the partner sees "Edited".
+  fcopen: guard(function (id) {
+    var it = fctxEntry(id); if (!it) throw new Error('Cannot edit');
+    ui.sheet = { type: 'fcedit', id: id }; ui.d = { fcedit: it.text }; render();
+  }),
+  fcsave: guard(function () {
+    var id = ui.sheet.id, it = fctxEntry(id), t = (ui.d.fcedit || '').trim();
+    if (!it) throw new Error('Cannot edit');
+    if (!t) throw new Error('Text needed');
+    if (t === it.text) { ui.sheet = null; ui.d = {}; render(); return; }
+    return fctxApply(ui.fightId, { op: 'edit', id: id, text: t }, function (l) { return l.map(function (x) { return x.id === id ? Object.assign({}, x, { text: t }) : x; }); });
+  }),
+  fcdel: guard(function () {
+    var id = ui.sheet.id; if (!fctxEntry(id)) throw new Error('Cannot delete');
+    return fctxApply(ui.fightId, { op: 'del', id: id }, function (l) { return l.filter(function (x) { return x.id !== id; }); });
+  }),
   notedit: guard(function (id) {
     var n = S.rows.fight_notes[id];
     if (!n || n.author_id !== St.me() || n.deleted_at) throw new Error('Cannot edit');
