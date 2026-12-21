@@ -78,22 +78,33 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   const openChips = async (o) => { await o.page.click('[data-a="tab:insights"]'); await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr'); };
   const box = async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined);
 
-  test('landing has a Chips pill; collapsed rows: Good things about her (live Me nudges) first, then one per guide chip in guide order; no filter row', async () => {
+  test('landing has a Chips pill; collapsed rows: Good things about the relationship (live Me nudges) first, then one per guide chip in guide order; no filter row', async () => {
     const o = await open({ convs: conv(), box, nudges: NUDGES });
     await o.page.click('[data-a="tab:insights"]');
     assert.equal(await o.page.textContent('[data-a="insto:chips"]'), 'Chips');
     await o.page.click('[data-a="insto:chips"]'); await o.page.waitForSelector('.chipr');
     const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent]));
-    assert.deepEqual(rows, [['Good things about her', '2'], ['Make her feel better', '3'], ['Calm down', '3'], ['Why not be cold', '1']], 'deleted and archived nudges excluded; one row per guide chip, guide order');
+    assert.deepEqual(rows, [['Good things about the relationship', '2'], ['Make her feel better', '3'], ['Calm down', '3'], ['Why not be cold', '1']], 'deleted and archived nudges excluded; one row per guide chip, guide order');
     assert.equal(await o.page.$('.chipb'), null, 'bodies start collapsed');
     assert.equal(await o.page.$('.chipf'), null, 'no filter row');
+    await o.context.close();
+  });
+
+  test('the guide chip labelled Good things about the relationship is merged into the single first row after the nudges, not a row of its own', async () => {
+    const GOOD = { label: ' Good things about the Relationship ', body: 'Why line dropped.\n- She is kind\n* She <b>laughs</b>' };
+    const o = await open({ convs: conv(), nudges: NUDGES, box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [CHIPS[0], GOOD, CHIPS[2]] } } : undefined) });
+    await openChips(o);
+    const rows = await o.page.$$eval('.chipr', (els) => els.map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent]));
+    assert.deepEqual(rows, [['Good things about the relationship', '4'], ['Make her feel better', '3'], ['Why not be cold', '1']], 'one merged row first, count = 2 nudges + 2 bullets, no row for the guide chip');
+    await o.page.click('.chiph >> text=Good things about the relationship');
+    assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => e.textContent)), ['You are safe here.', 'You can wait.', 'She is kind', 'She <b>laughs</b>'], 'nudges, then bullets, escaped, why line dropped');
     await o.context.close();
   });
 
   test('tapping a row expands it in place, a second tap closes it; no Open chat anywhere; Good things shows even with no chat chips', async () => {
     const o = await open({ convs: conv(), box, nudges: NUDGES });
     await openChips(o);
-    await o.page.click('.chiph >> text=Good things about her');
+    await o.page.click('.chiph >> text=Good things about the relationship');
     assert.deepEqual(await o.page.$$eval('.chipb .remlist li', (l) => l.map((e) => [e.textContent, e.className])), [['You are safe here.', ''], ['You can wait.', '']], 'live nudges in order, no highlight');
     await o.page.click('.chiph >> text=Make her feel better');
     assert.equal((await o.page.$$('.chipb')).length, 1, 'one open at a time');
@@ -105,17 +116,17 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
     const e = await open({ convs: conv(), nudges: NUDGES, box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [] } } : undefined) });
     await openChips(e);
-    assert.deepEqual(await e.page.$$eval('.chipr b', (l) => l.map((x) => x.textContent)), ['Good things about her']);
+    assert.deepEqual(await e.page.$$eval('.chipr b', (l) => l.map((x) => x.textContent)), ['Good things about the relationship']);
     await e.context.close();
   });
 
-  test('a box-delivered Me nudge appears in Good things about her once, stays deleted after Oliver deletes it, and is in the persisted private store', async () => {
+  test('a box-delivered Me nudge appears in Good things about the relationship once, stays deleted after Oliver deletes it, and is in the persisted private store', async () => {
     const INBOX = [{ id: 'bn-1', body: 'FAKE-BOX-NUDGE-ZQX', created_at: '2026-12-21T10:00:00Z' }];
     const o = await open({ convs: conv(), nudges: NUDGES, box: async (r) => (r.path === '/nudges/inbox' ? { status: 200, body: { nudges: INBOX } } : r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined) });
     const p = o.page, stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('cycle:priv.' + CycleStore.S.session.user.id)));
     await openChips(o);
     await p.waitForFunction(() => document.querySelector('.chiph small') && document.querySelector('.chiph small').textContent === '3');
-    await p.click('.chiph >> text=Good things about her');
+    await p.click('.chiph >> text=Good things about the relationship');
     assert.deepEqual(await p.$$eval('.remlist li', (l) => l.map((x) => x.textContent)), ['You are safe here.', 'You can wait.', 'FAKE-BOX-NUDGE-ZQX']);
     let pv = await stored(); // the persisted store, not memory
     const row = pv.nudges.find((n) => n.id === 'bn-1');

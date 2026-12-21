@@ -3424,13 +3424,19 @@ function logRow(c) {
     (c.reasoning ? '<p class="sm">' + esc(c.reasoning) + '</p>' : '') + (c.rejected ? '<p class="sm">' + esc(c.rejected) + '</p>' : '') +
     (c.ops || []).map(function (o) { return '<p class="op">' + opLine(o) + '</p>'; }).join('') + (undoable ? '<span class="txtbtn" data-a="logrev:' + c.id + '">Revert</span>' : '') + '</div>';
 }
-// Chips: generic lists, independent of any chat. "Good things about her" is his live Me nudges in their own order; then one row per chip in the
-// Situation guide's ## Chips section, in guide order ({label, body}: why line + bullets, served by the box).
-var REM_LIST = 'Good things about her';
+// Chips: generic lists, independent of any chat. "Good things about the relationship" is his live Me nudges in their own order, then the bullets of the
+// guide chip of that label (merged here, no row of its own); then one row per other chip in the Situation guide's ## Chips section, in guide order
+// ({label, body}: why line + bullets, served by the box).
+var REM_LIST = 'Good things about the relationship';
 function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
 function chipLists(all) {
-  var rem = chipRem(), out = rem.length ? [{ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' }] : [];
+  var rem = chipRem(), out = [];
   all.forEach(function (c) {
+    if (c.label.trim().toLowerCase() === REM_LIST.toLowerCase()) c.body.split('\n').forEach(function (l) { if (/^\s*[-*]\s/.test(l)) rem.push(l.replace(/^\s*[-*]\s+/, '')); });
+  });
+  if (rem.length) out.push({ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' });
+  all.forEach(function (c) {
+    if (c.label.trim().toLowerCase() === REM_LIST.toLowerCase()) return;
     var id = encodeURIComponent(c.label.toLowerCase()), subs = {};
     (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
     // A bullet whose text equals a sub-chip's label opens that sub inline, under the bullet (instant, no network).
@@ -5143,7 +5149,7 @@ function render() {
   else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); }
   if (currentScreen() !== 'fightdetail') ui.fuFor = null;
   else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; guard(St.followups)(ui.fightId); }
-  // Box-delivered Me nudges ("Good things about her"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
+  // Box-delivered Me nudges ("Good things about the relationship"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
   if (currentScreen() !== 'chips') ui.nbFor = false;
   else if (!ui.nbFor) { ui.nbFor = true; guard(St.nudgeInbox)(); }
   if (currentScreen() !== 'fightdetail') ui.fcFor = null;
