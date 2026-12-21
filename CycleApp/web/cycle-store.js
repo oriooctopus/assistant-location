@@ -369,6 +369,7 @@ var CycleStore = (function () {
     // vents (ventImported[id]), so a vent he deletes here is not re-added. Same rules as checkins; followupsOk is set by St.followups on a 200.
     if (!p.followups) p.followups = {};
     if (!p.ventImported) p.ventImported = {};
+    if (!p.nudgeImported) p.nudgeImported = {}; // box-delivered Me nudge ids already merged into nudges (St.nudgeInbox), so one he deletes is not re-added
     if (!p.fightCtx) p.fightCtx = {}; // Oliver's per-fight Context from the box (fightId -> { at, items }); never St.insert/outbox
     p.upsets.forEach(function (u) { if (!u.log) u.log = [{ at: u.created_at, kind: 'created' }]; });
     if (!p.tt) p.tt = { started: {}, at: {}, applied: {}, reqs: {} }; // a priv saved before Talk it through has no tt, and every ttX helper reads it unconditionally
@@ -806,6 +807,28 @@ var CycleStore = (function () {
       if (changed) savePriv();
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { delete followupBusy[fightId]; }
+  }
+  // GET /nudges/inbox: Oliver's box-delivered Me nudges, same gates and silence as /followups (404 for anyone else, nothing set or shown). Each item merges
+  // once into S.priv.nudges (nudgeImported[id] keeps a deleted one gone). Private tier: never St.insert / outbox; the body is never logged.
+  var nudgeInboxBusy = false;
+  async function nudgeInbox() {
+    if (!cfg.boxUrl || !S.session || nudgeInboxBusy || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    nudgeInboxBusy = true;
+    try {
+      await ensureFresh();
+      var r = await fetch(cfg.boxUrl + '/nudges/inbox', { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+      if (r.status !== 200) return;
+      var body; try { body = await r.json(); } catch (e) { throw new Error('nudgeInbox: unreadable body'); } // never the parser's message: it can quote the text
+      var changed = false;
+      body.nudges.forEach(function (n) {
+        if (S.priv.nudgeImported[n.id]) return;
+        S.priv.nudgeImported[n.id] = true; changed = true;
+        S.priv.nudges.push({ id: n.id, body: n.body, pinned: false, sort_order: S.priv.nudges.reduce(function (m, x) { return Math.max(m, x.sort_order); }, -1) + 1,
+          archived_at: null, created_at: n.created_at, updated_at: n.created_at, deleted_at: null });
+      });
+      if (changed) savePriv();
+    } catch (e) { if (!(e instanceof TypeError)) throw e; }
+    finally { nudgeInboxBusy = false; }
   }
   // ---- talk -----------------------------------------------------------------------------------
   // One turn of the spoken fight conversation. Throws (with .status for HTTP failures) so the UI can keep the person's
@@ -1260,6 +1283,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
   };
 })();

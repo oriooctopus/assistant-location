@@ -5143,6 +5143,9 @@ function render() {
   else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); }
   if (currentScreen() !== 'fightdetail') ui.fuFor = null;
   else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; guard(St.followups)(ui.fightId); }
+  // Box-delivered Me nudges ("Good things about her"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
+  if (currentScreen() !== 'chips') ui.nbFor = false;
+  else if (!ui.nbFor) { ui.nbFor = true; guard(St.nudgeInbox)(); }
   if (currentScreen() !== 'fightdetail') ui.fcFor = null;
   else if (ui.fcFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fcFor = ui.fightId; guard(fctxLoad)(ui.fightId); }
   var sc = document.querySelector('.scr'), top = sc ? sc.scrollTop : 0, name = currentScreen(), key = name + (ui.sheet ? 's' : '');
@@ -5301,7 +5304,7 @@ function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.t
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
-window.addEventListener('online', function () { if (ui.ready) { render(); guard(recoverClips)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
+window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
 window.addEventListener('offline', function () { if (ui.ready) render(); });
 St.on(function () {
   if (pendingRoute && ui.ready && S.session && S.couple) { var pr = pendingRoute; pendingRoute = null; guard(applyRoute)(pr); }
@@ -7583,7 +7586,7 @@ window.cycleNative = {
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); },
-  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
+  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 

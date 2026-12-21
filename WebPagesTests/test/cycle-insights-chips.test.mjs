@@ -56,7 +56,7 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await context.route('https://box.test/**', async (route) => {
       const req = route.request(), u = new URL(req.url()), rec = { method: req.method(), path: u.pathname, query: u.search, body: req.postData() ? JSON.parse(req.postData()) : null };
       boxCalls.push(rec);
-      const r = box && u.pathname.startsWith('/insights') ? await box(rec) : undefined; // other box paths (state backups) are refused, as when offline
+      const r = box && (u.pathname.startsWith('/insights') || u.pathname === '/nudges/inbox') ? await box(rec) : undefined; // other box paths (state backups) are refused, as when offline
       if (!r) return route.abort();
       if (r.sse) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: r.sse.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join('') });
       return route.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.body) });
@@ -107,6 +107,32 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await openChips(e);
     assert.deepEqual(await e.page.$$eval('.chipr b', (l) => l.map((x) => x.textContent)), ['Good things about her']);
     await e.context.close();
+  });
+
+  test('a box-delivered Me nudge appears in Good things about her once, stays deleted after Oliver deletes it, and is in the persisted private store', async () => {
+    const INBOX = [{ id: 'bn-1', body: 'FAKE-BOX-NUDGE-ZQX', created_at: '2026-12-21T10:00:00Z' }];
+    const o = await open({ convs: conv(), nudges: NUDGES, box: async (r) => (r.path === '/nudges/inbox' ? { status: 200, body: { nudges: INBOX } } : r.path === '/insights/chips' ? { status: 200, body: { chips: CHIPS } } : undefined) });
+    const p = o.page, stored = () => p.evaluate(() => JSON.parse(localStorage.getItem('cycle:priv.' + CycleStore.S.session.user.id)));
+    await openChips(o);
+    await p.waitForFunction(() => document.querySelector('.chiph small') && document.querySelector('.chiph small').textContent === '3');
+    await p.click('.chiph >> text=Good things about her');
+    assert.deepEqual(await p.$$eval('.remlist li', (l) => l.map((x) => x.textContent)), ['You are safe here.', 'You can wait.', 'FAKE-BOX-NUDGE-ZQX']);
+    let pv = await stored(); // the persisted store, not memory
+    const row = pv.nudges.find((n) => n.id === 'bn-1');
+    assert.deepEqual([row.body, row.created_at, row.sort_order, row.deleted_at, pv.nudgeImported['bn-1']], ['FAKE-BOX-NUDGE-ZQX', '2026-12-21T10:00:00Z', 1, null, true]);
+    // a second fetch does not duplicate it
+    await p.evaluate(() => CycleStore.nudgeInbox());
+    assert.equal((await stored()).nudges.filter((n) => n.id === 'bn-1').length, 1);
+    // deleted on the phone (what the Me editor does), then a further fetch does not bring it back
+    await p.evaluate(() => { CycleStore.S.priv.nudges.find((n) => n.id === 'bn-1').deleted_at = new Date().toISOString(); CycleStore.savePriv(); });
+    await p.evaluate(() => CycleStore.nudgeInbox());
+    await p.waitForTimeout(300); // persist() is debounced 50 ms
+    pv = await stored();
+    assert.equal(pv.nudges.filter((n) => n.id === 'bn-1').length, 1);
+    assert.ok(pv.nudges.find((n) => n.id === 'bn-1').deleted_at, 'still deleted');
+    assert.equal(await p.$$eval('.remlist li', (l) => l.some((x) => x.textContent.includes('ZQX'))), false);
+    assert.equal(o.boxCalls.filter((c) => c.path === '/nudges/inbox').length >= 3, true);
+    await o.context.close();
   });
 
   test('a sub-chip is not a top-level row; its bullet in the parent opens it inline and a second tap closes it; other bullets stay plain', async () => {
