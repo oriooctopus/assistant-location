@@ -273,6 +273,9 @@
   /* The Started card's bell (#session-clarify-notify) is the same toggle for a Start already sent. */
   #session-notify-btn, #session-clarify-notify { border: 1.5px solid transparent; color: var(--gl-text-dim); }
   #session-notify-btn[aria-pressed="true"], #session-clarify-notify[aria-pressed="true"] { background: var(--gl-accent); color: var(--gl-bg); }
+  /* Tapped but not yet sent: accent outline, no fill. Send commits it. */
+  #session-clarify-notify[data-armed] { box-shadow: inset 0 0 0 2px var(--gl-accent); background: none; color: var(--gl-text-dim); }
+  #session-clarify-notify[data-armed][aria-pressed="true"] { color: var(--gl-accent); }
   .gl-icon-btn:disabled { opacity: 0.5; }
   /* While a stopped clip is transcribed the tapped mic shows a spinning accent ring in place of its icon. */
   .gl-icon-btn.busy { pointer-events: none; }
@@ -3727,6 +3730,7 @@
     clarifyLaunches.write(inFlight);
     if (voiceClarifyKey === oldKey) voiceClarifyKey = newKey;
     if (clarifyStartKey === oldKey) clarifyStartKey = newKey;
+    if (cardBellArmed === oldKey) armCardBell(newKey);
     setCardBell(newKey, cardBells()[oldKey] === true);
     writeQueue(PENDING_START_NOTIFY_KEY, readQueue(PENDING_START_NOTIFY_KEY).map(function (n) { if (n.startKey === oldKey) n.startKey = newKey; return n; }));
     rerenderRecent();
@@ -3964,7 +3968,9 @@
   function sendClarification() {
     var text = clarifyTextEl.value.trim();
     var shots = clarifyShots.slice();
-    if ((!text && !shots.length) || !clarifyStartKey) return;
+    if (!clarifyStartKey) return;
+    commitCardBell(); // an armed bell goes out with Send, clarification or not
+    if (!text && !shots.length) return;
     // The blobs must be on disk before the queued clarification can refer to them.
     Promise.all(shots.map(function (a) { return storedWrites[a.localId]; })).then(function () {
       if (!enqueue(PENDING_CLARIFY_KEY, { key: randomIdempotencyKey(), startKey: clarifyStartKey, text: text, pending: shots.map(function (a) { return { localId: a.localId, id: null }; }) })) {
@@ -4071,7 +4077,8 @@
   // --- the Started card's bell: the composer's one-shot bell, still flippable
   // once the Start is sent. Its state per Start key lives in CARD_BELLS_KEY
   // (seeded from the composer bell when the Start is created), so the card
-  // paints it on any reload; each tap queues POST /sessions/start-notify,
+  // paints it on any reload. A tap only arms the flip (cardBellArmed); Send
+  // commits it and queues POST /sessions/start-notify,
   // which like a clarification waits here until the Start has left this
   // device's queue, and on the box until a spawn in flight has finished.
   var CARD_BELLS_KEY = 'gl-session-card-bells-v1';
@@ -4087,13 +4094,30 @@
     keys.slice(0, Math.max(keys.length - CARD_BELLS_KEEP, 0)).forEach(function (k) { delete map[k]; });
     try { localStorage.setItem(CARD_BELLS_KEY, JSON.stringify(map)); } catch (e) { console.error('card bell not saved', e); }
   }
+  // Start key whose bell was tapped and awaits Send. Kept in sessionStorage so a
+  // reload (shell swap, WebContent kill) brings the card back still armed.
+  var CARD_BELL_ARMED_KEY = 'gl-session-card-bell-armed-v1';
+  var cardBellArmed = sessionStorage.getItem(CARD_BELL_ARMED_KEY);
+  function armCardBell(key) {
+    cardBellArmed = key;
+    if (key) sessionStorage.setItem(CARD_BELL_ARMED_KEY, key); else sessionStorage.removeItem(CARD_BELL_ARMED_KEY);
+  }
   function paintCardBell() {
-    var on = cardBells()[clarifyStartKey] === true;
+    var armed = cardBellArmed === clarifyStartKey;
+    var on = (cardBells()[clarifyStartKey] === true) !== armed;
     clarifyNotifyBtn.setAttribute('aria-pressed', String(on));
     clarifyNotifyBtn.setAttribute('aria-label', on ? 'Stop notifying' : 'Notify');
+    clarifyNotifyBtn.toggleAttribute('data-armed', armed);
   }
   clarifyNotifyBtn.addEventListener('click', function () {
     if (!clarifyStartKey) return;
+    armCardBell(cardBellArmed === clarifyStartKey ? null : clarifyStartKey);
+    paintCardBell();
+  });
+  /** Send's half of the bell: applies an armed flip to this Start and queues it for the box. No-op when nothing is armed. */
+  function commitCardBell() {
+    if (cardBellArmed !== clarifyStartKey) return;
+    armCardBell(null);
     var on = cardBells()[clarifyStartKey] !== true;
     setCardBell(clarifyStartKey, on);
     paintCardBell(); // this frame; the box catches up below
@@ -4107,7 +4131,7 @@
       return;
     }
     flushStartNotify();
-  });
+  }
 
   var flushingStartNotify = false;
   function flushStartNotify() {
