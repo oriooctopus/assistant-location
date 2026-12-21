@@ -737,7 +737,7 @@ async function recoverClips() {
     var clips = await St.strandedClips();
     for (var i = 0; i < clips.length; i++) {
       var c = clips[i], text;
-      try { text = await St.uploadClip(c); } catch (e) { St.logErr('voice clip', e); continue; }
+      try { text = await St.uploadClip(c); } catch (e) { St.logErr('voice clip', e); if (ui.clipRetry === c.id) showErr('Couldn\u2019t transcribe'); continue; } // a tapped Retry that fails says so
       if (!text) { if (ui.clipRetry === c.id) showErr('No words heard'); continue; } // kept: only Discard drops a clip with no words
       {
         var el = document.querySelector('[data-d="' + c.field + '"]');

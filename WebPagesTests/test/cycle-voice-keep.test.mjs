@@ -275,6 +275,11 @@ test('a failed /transcribe keeps the clip and the fight shows Retry; Retry puts 
   await page.waitForSelector('.vclip [data-a^="clipretry"]');
   assert.equal((await kept(page)).length, 1, 'the clip is still kept');
   assert.equal(await outbox(page), 0);
+  // A Retry that fails again must say so: it used to spin and fall back to "Retry" with no message (the 2026-12-21 box outage).
+  await page.click('[data-a^="clipretry"]');
+  await page.waitForFunction(() => document.body.textContent.includes('Couldn\u2019t transcribe'));
+  await page.waitForSelector('.vclip [data-a^="clipretry"]:not(.busy)');
+  assert.equal((await kept(page)).length, 1, 'still kept after the failed Retry');
   status = 200; said = 'at dinner';
   await page.click('[data-a^="clipretry"]');
   await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'We argued at dinner');
