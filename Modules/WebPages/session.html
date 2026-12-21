@@ -627,6 +627,14 @@
   #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-right: 16px; }
   body.queue-on #sw-cells { padding-right: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   #sw-cells::-webkit-scrollbar { display: none; }
+  /* Project filter on the Sessions list: the switcher's cells, one per project. 8px + the cell's own 8px puts the first avatar on the 16px gutter. */
+  #recent-projects { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 0 8px 0; padding: 0 8px; }
+  #recent-projects::-webkit-scrollbar { display: none; }
+  #recent-projects.gl-hidden { display: none; }
+  /* Cells grow to the project name; the selected label keeps its weight so a tap never changes a cell's width. */
+  #recent-projects .gl-sw-cell { flex: 0 0 auto; width: auto; min-width: 56px; max-width: 104px; }
+  #recent-projects .gl-sw-label { padding: 0 3px; box-sizing: border-box; }
+  #recent-projects .gl-sw-cell.cur .gl-sw-label { font-weight: inherit; }
   .gl-sw-cell {
     flex: 0 0 56px; width: 56px; box-sizing: border-box; padding: 5px 0 2px 0; border: 0; background: none; color: var(--gl-text-dim);
     display: flex; flex-direction: column; align-items: center; gap: 3px;
@@ -958,6 +966,7 @@
     <input id="session-recent-search" type="search" placeholder="Search sessions" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <button id="session-recent-search-clear" type="button" aria-label="Clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
   </div>
+  <div id="recent-projects" class="gl-hidden"></div>
   <div id="session-recent-saved" class="gl-saved-mark gl-hidden">Saved copy</div>
   <div id="icon-bar-launcher" class="gl-ib gl-hidden"></div>
   <div id="session-recent-list"></div>
@@ -4808,6 +4817,51 @@
   }
 
   /** Renders the grouped list; returns the sessions in on-screen order. */
+  // Project filter strip above the list: one cell per project among the listed sessions,
+  // newest activity first. Tapping a cell shows only that project; tapping it again clears.
+  var recentProjectsEl = document.getElementById('recent-projects');
+  var recentProject = '';
+  var recentProjectsSig = '';
+  function inRecentProject(s) { return !recentProject || projectOf(s) === recentProject; }
+  function renderRecentProjects(sessions) {
+    var latest = {};
+    sessions.forEach(function (s) {
+      var p = projectOf(s);
+      if (p) latest[p] = Math.max(latest[p] || 0, s.activityAt || s.startedAt || 0);
+    });
+    var projects = Object.keys(latest).sort(function (a, b) { return latest[b] - latest[a] || (a < b ? -1 : 1); });
+    if (projects.indexOf(recentProject) === -1) recentProject = '';
+    recentProjectsEl.classList.toggle('gl-hidden', projects.length < 2);
+    var sig = JSON.stringify(projects.map(function (p) { return [p, p === recentProject, iconData.projects[p], jobRunning(p)]; }));
+    if (sig === recentProjectsSig) return;
+    recentProjectsSig = sig;
+    var left = recentProjectsEl.scrollLeft;
+    recentProjectsEl.innerHTML = '';
+    projects.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'gl-sw-cell' + (p === recentProject ? ' cur' : '');
+      b.dataset.project = p;
+      b.setAttribute('aria-pressed', String(p === recentProject));
+      var wrap = document.createElement('span');
+      wrap.className = 'gl-sw-avwrap';
+      var av = avatarEl(p, iconData.projects[p], 40, '');
+      if (jobRunning(p)) av.classList.add('spin');
+      wrap.appendChild(av);
+      var lab = document.createElement('span');
+      lab.className = 'gl-sw-label';
+      lab.textContent = p;
+      b.appendChild(wrap);
+      b.appendChild(lab);
+      b.addEventListener('click', function () {
+        recentProject = recentProject === p ? '' : p;
+        rerenderRecent();
+      });
+      recentProjectsEl.appendChild(b);
+    });
+    recentProjectsEl.scrollLeft = left;
+  }
+
   function renderRecent(sessions) {
     lastSessions = sessions;
     if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
@@ -4824,6 +4878,7 @@
     var relatedShown = [];
     if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).concat(Object.keys(readHidden()).map(function (id) { return readHidden()[id]; })).filter(notClosed).length) {
       recentEmptyEl.textContent = 'No sessions yet.';
+      recentProjectsEl.classList.add('gl-hidden');
       recentListEl.classList.add('gl-hidden');
       recentEmptyEl.classList.remove('gl-hidden');
       return shown;
@@ -4844,13 +4899,15 @@
         if (!sessions.some(function (s) { return m[2](s) && rowSessionId(s) === id; })) sessions.push(saved[id]);
       });
     });
+    renderRecentProjects(sessions);
+    sessions = sessions.filter(inRecentProject);
     if (q) {
       sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
       // Rows the box returned for this query are matches by definition; only the local rows are filtered here.
-      searchExtra.filter(notClosed).forEach(function (x) {
+      searchExtra.filter(notClosed).filter(inRecentProject).forEach(function (x) {
         if (!sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) sessions.push(x);
       });
-      relatedShown = relatedRows.filter(notClosed).filter(function (x) {
+      relatedShown = relatedRows.filter(notClosed).filter(inRecentProject).filter(function (x) {
         return !sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); });
       });
       if (!sessions.length && !relatedShown.length) {

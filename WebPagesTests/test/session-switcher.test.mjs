@@ -98,12 +98,12 @@ test('row order: blocked then done, oldest first, working dimmed last; labels an
   await openRow(page, 'launcher - session toggle design');
   assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'd-new', 'w-1']);
   assert.equal(await curId(page), 'b-new');
-  assert.deepEqual(await page.$$eval('.gl-sw-label', (els) => els.map((e) => e.textContent)), ['chips', 'toggle', 'scenario', 'icon', 'delete']);
+  assert.deepEqual(await page.$$eval('#sw-cells .gl-sw-label', (els) => els.map((e) => e.textContent)), ['chips', 'toggle', 'scenario', 'icon', 'delete']);
   assert.equal(await cell(page, 'w-1').evaluate((e) => e.classList.contains('dim')), true);
   assert.equal(await cell(page, 'b-old').evaluate((e) => e.classList.contains('dim')), false);
   // avatar: project letter; same project -> same color; no project -> gray with the name's first letter
   assert.equal(await cell(page, 'b-new').locator('.gl-av').textContent(), 'L');
-  const colors = await page.$$eval('.gl-sw-cell .gl-av', (els) => els.map((e) => e.style.background));
+  const colors = await page.$$eval('#sw-cells .gl-sw-cell .gl-av', (els) => els.map((e) => e.style.background));
   assert.equal(colors[1], colors[3], 'launcher sessions share a color');
   assert.notEqual(colors[0], colors[1]);
   assert.equal(await cell(page, 'd-old').locator('.gl-av').textContent(), 'S');
