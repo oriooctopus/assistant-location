@@ -7274,6 +7274,12 @@ app.addEventListener('mousedown', function (e) {
 // A re-render between pointerdown and pointerup (a title event, a sync, an online event) replaces the pressed element, and the browser then
 // sends NO click at all (down and up landed on different nodes), so the tap was lost (seen on Insights Send). pointerdown remembers the pressed
 // action; at pointerup, if that node is gone and the same action sits under the finger, the tap is delivered to the new node as a click.
+// Desktop: a mouse drag that selected text on a control is a selection, so its click runs no action.
+var selDown = null;
+app.addEventListener('pointerdown', function (e) { selDown = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; }, true);
+app.addEventListener('click', function (e) {
+  if (selDown && Math.abs(e.clientX - selDown.x) + Math.abs(e.clientY - selDown.y) > 5 && !getSelection().isCollapsed) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
 var pdAct = null;
 app.addEventListener('pointerdown', function (e) { var d = e.target.closest && e.target.closest('[data-a]'); pdAct = d ? { el: d, a: d.getAttribute('data-a'), t: Date.now() } : null; }, true);
 app.addEventListener('pointerup', function (e) {

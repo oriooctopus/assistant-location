@@ -4,6 +4,8 @@ html,body{background:#0a0a0a;height:100%;overflow:hidden;overscroll-behavior:non
 body{color:#fff;font-family:"Space Grotesk",sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #app{height:100%}
 input,textarea{-webkit-user-select:text;user-select:text}
+/* Desktop mouse: all text is drag-selectable (touch stays none: long-presses there are app gestures). Drag surfaces keep their own none. */
+@media (hover:hover) and (pointer:fine){body{-webkit-user-select:text;user-select:text}.tabbar,[data-grip],.nd .gr{-webkit-user-select:none;user-select:none}}
 
 /* Screen shell. --st / --sb are the safe-area-aware status and home-bar heights; in a plain
    browser (no inset) they equal the mockup's fixed 50px / 34px, so screenshots line up 1:1.

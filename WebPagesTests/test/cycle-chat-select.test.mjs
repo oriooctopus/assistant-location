@@ -158,4 +158,55 @@ describe('answer select with a mouse (chromium)', () => {
     if (process.env.SHOT) await page.locator('.im.a').screenshot({ path: process.env.SHOT });
     await browser.close();
   });
+
+  test('Chips page: bullets are drag-selectable, dragging across a row header selects without toggling it, a plain click still toggles', async () => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+    await context.clock.setFixedTime(new Date(NOW));
+    await context.addInitScript(({ sd }) => {
+      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
+      if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k])); }
+    }, { sd: seed(OLIVER) });
+    await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
+    await context.route('https://x.test/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(new URL(r.request().url()).pathname.endsWith('couples') ? [COUPLE] : new URL(r.request().url()).pathname.endsWith('members') ? MEMBERS : []) }));
+    const chips = [{ label: 'Calm down', body: 'Why this helps.\n- Breathe slowly for a minute.\n- Go for a short walk outside.' }];
+    await context.route('https://box.test/**', async (route) => {
+      if (route.request().method() === 'GET' && new URL(route.request().url()).pathname === '/insights/chips') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chips }) });
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.tabbar');
+    await page.click('[data-a="tab:insights"]');
+    await page.click('[data-a="insto:chips"]');
+    await page.waitForSelector('.chiph');
+    await page.click('.chiph');
+    await page.waitForSelector('.chipb');
+    const drag = async (loc) => {
+      const bb = await loc.boundingBox();
+      await page.mouse.move(bb.x + 2, bb.y + bb.height / 2); await page.mouse.down();
+      await page.mouse.move(bb.x + bb.width - 2, bb.y + bb.height / 2, { steps: 8 }); await page.mouse.up();
+    };
+    const sel = () => page.evaluate(() => String(getSelection()));
+    const li = page.locator('.chipb li').first();
+    assert.equal(await li.evaluate((e) => getComputedStyle(e).userSelect), 'text');
+    await drag(li);
+    assert.ok((await sel()).trim().length > 5, 'bullet drag selected: ' + JSON.stringify(await sel()));
+    // Drag inside the header label: selects its text, does not toggle the row.
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await drag(page.locator('.chiph b'));
+    assert.ok((await sel()).trim().length > 3, 'header drag selected: ' + JSON.stringify(await sel()));
+    assert.equal(await page.locator('.chipb').count(), 1, 'drag did not toggle the row');
+    // A plain click still toggles.
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await page.click('.chiph');
+    await page.waitForFunction(() => !document.querySelector('.chipb'));
+    if (process.env.SHOT2) {
+      await page.click('.chiph'); await page.waitForSelector('.chipb');
+      await drag(page.locator('.chipb li').first());
+      await page.screenshot({ path: process.env.SHOT2 });
+    }
+    await browser.close();
+  });
 });
