@@ -7229,3 +7229,79 @@ test('tabs: the control top edge is at the same y in New, Sessions and the chat;
   assert.ok(clear >= 6, 'dot to label gap was ' + clear);
   await context.close();
 });
+
+// --- demo-hub links: chip in the transcript, in-app sheet instead of Safari -----
+
+const HUB = 'http://192.0.2.88:8000'; // TEST-NET-1 again; every hub request is routed below
+const HUB_TABS = [
+  { id: 'compact-viewer', title: 'launcher - compact view', url: '/demos/compact-viewer/index.html' },
+  { id: 'ext-tab', title: 'external thing', url: 'http://localhost:8212/remote' },
+];
+
+async function openDemoDetail(opts = {}) {
+  const hub = { gate: null, frames: [] };
+  const text = `Screenshots: ${HUB}/demos/index.html?tab=compact-viewer and see https://example.com/page ${opts.extra || ''}`;
+  const { context, page } = await openDetailPage({
+    ...opts,
+    messages: [{ uuid: 'm1', role: 'assistant', text, tools: [], at: '2026-10-04T10:01:00Z' }],
+    beforeNav: async (ctx) => {
+      await ctx.route(`${HUB}/demos/tabs.json`, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ tabs: HUB_TABS }) }));
+      await ctx.route(`${HUB}/demos/**/*.html`, async (r) => {
+        hub.frames.push(r.request().url());
+        if (hub.gate) await hub.gate;
+        return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>demo</title><body>demo page</body>' });
+      });
+    },
+  });
+  return { context, page, hub };
+}
+
+test('a hub link renders as a chip with the tab title and host; other links stay plain', async () => {
+  const { context, page } = await openDemoDetail();
+  const chip = page.locator('#detail-scroll a.gl-demo-chip');
+  assert.equal(await chip.count(), 1);
+  await page.waitForFunction(() => document.querySelector('.gl-demo-chip-title').textContent === 'launcher - compact view');
+  assert.equal(await chip.locator('.gl-demo-chip-host').textContent(), '192.0.2.88:8000');
+  const plain = page.locator('#detail-scroll a:not(.gl-demo-chip)');
+  assert.equal(await plain.count(), 1);
+  assert.equal(await plain.getAttribute('href'), 'https://example.com/page');
+  assert.equal(await plain.getAttribute('target'), '_blank');
+  assert.equal(await page.locator('#demo-sheet').isVisible(), false);
+  await context.close();
+});
+
+test('tapping the chip opens the sheet at once with a spinner, frames the bare demo page, and closes via the control and the backdrop', async () => {
+  const { context, page, hub } = await openDemoDetail();
+  let release; hub.gate = new Promise((r) => { release = r; });
+  await page.locator('a.gl-demo-chip').click();
+  assert.equal(await page.locator('#demo-sheet').isVisible(), true);
+  assert.equal(await page.locator('#demo-spin').isVisible(), true, 'spinner until the iframe loads');
+  await page.waitForFunction(() => document.getElementById('demo-frame').getAttribute('src'));
+  assert.equal(await page.locator('#demo-frame').getAttribute('src'), `${HUB}/demos/compact-viewer/index.html`, 'bare page, not the hub shell');
+  assert.equal(await page.locator('#demo-open').getAttribute('href'), `${HUB}/demos/index.html?tab=compact-viewer`);
+  assert.equal(await page.locator('#demo-title').textContent(), 'launcher - compact view');
+  release();
+  await page.waitForFunction(() => document.getElementById('demo-spin').hidden);
+  await page.click('#demo-close');
+  assert.equal(await page.locator('#demo-sheet').isVisible(), false);
+  assert.equal(await page.locator('#demo-frame').getAttribute('src'), null);
+  await page.locator('a.gl-demo-chip').click();
+  assert.equal(await page.locator('#demo-sheet').isVisible(), true);
+  await page.mouse.click(195, 20); // the dim strip above the sheet
+  assert.equal(await page.locator('#demo-sheet').isVisible(), false);
+  await context.close();
+});
+
+test('a demo link that is already a bare page is framed as-is; a tab with an external url keeps the hub shell', async () => {
+  const { context, page } = await openDemoDetail({ extra: `${HUB}/demos/other/page.html ${HUB}/demos/index.html?tab=ext-tab` });
+  const chips = page.locator('a.gl-demo-chip');
+  assert.equal(await chips.count(), 3);
+  await chips.nth(1).click();
+  await page.waitForFunction(() => document.getElementById('demo-frame').getAttribute('src'));
+  assert.equal(await page.locator('#demo-frame').getAttribute('src'), `${HUB}/demos/other/page.html`);
+  await page.click('#demo-close');
+  await chips.nth(2).click();
+  await page.waitForFunction(() => document.getElementById('demo-frame').getAttribute('src'));
+  assert.equal(await page.locator('#demo-frame').getAttribute('src'), `${HUB}/demos/index.html?tab=ext-tab`);
+  await context.close();
+});

@@ -594,6 +594,34 @@
     background: rgba(127, 127, 127, 0.16); font-size: 12.5px; line-height: 1.4;
     white-space: pre; display: block;
   }
+  /* Demo-hub links: a chip in the transcript, tapped open in a bottom sheet. */
+  a.gl-demo-chip {
+    display: flex; align-items: center; gap: 10px; width: 100%; margin: 8px 0 2px 0; padding: 10px 12px;
+    border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; background: var(--gl-surface);
+    color: var(--gl-text); text-decoration: none; text-align: left; font-size: 15px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  a.gl-demo-chip:active { background: rgba(127, 127, 127, 0.18); }
+  .gl-demo-chip-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; background: rgba(10, 132, 255, 0.14); color: var(--gl-accent); display: flex; align-items: center; justify-content: center; }
+  .gl-demo-chip-icon svg { width: 18px; height: 18px; }
+  .gl-demo-chip-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .gl-demo-chip-title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .gl-demo-chip-host { font-size: 12px; color: var(--gl-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-demo-chip-go { flex: 0 0 auto; color: var(--gl-text-dim); display: flex; }
+  .gl-demo-chip-go svg { width: 16px; height: 16px; }
+  #demo-sheet { z-index: 14; }
+  #demo-sheet .tray-sheet { height: 90vh; height: 90dvh; padding-bottom: 0; animation: gl-demo-up 0.18s ease-out; }
+  @keyframes gl-demo-up { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
+  .gl-demo-bar { display: flex; align-items: center; padding: 0 8px 6px 8px; flex: 0 0 auto; border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
+  .gl-demo-title { flex: 1; min-width: 0; text-align: center; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-demo-btn { width: 36px; height: 36px; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; padding: 0; flex: 0 0 auto; }
+  .gl-demo-btn svg { width: 19px; height: 19px; }
+  a.gl-demo-btn { color: var(--gl-accent); }
+  .gl-demo-body { flex: 1 1 auto; min-height: 0; position: relative; }
+  #demo-frame { border: 0; width: 100%; height: 100%; display: block; background: var(--gl-bg); }
+  #demo-spin { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 3px solid rgba(127, 127, 127, 0.3); border-top-color: var(--gl-accent); animation: gl-demo-spin 0.7s linear infinite; pointer-events: none; }
+  #demo-spin[hidden] { display: none; }
+  @keyframes gl-demo-spin { to { transform: rotate(360deg); } }
   .gl-md-p { margin: 0 0 10px 0; }
   .gl-md-p:last-child { margin-bottom: 0; }
   .gl-md-h { font-weight: 700; margin: 14px 0 6px 0; }
@@ -1135,6 +1163,17 @@
       <button id="session-photo-confirm-record" class="gl-btn" type="button">Record</button>
       <button id="session-photo-confirm-send" class="gl-btn" type="button">Send</button>
     </div>
+  </div>
+</div>
+<div class="tray-backdrop" id="demo-sheet" hidden>
+  <div class="tray-sheet" role="dialog" aria-modal="true" aria-labelledby="demo-title">
+    <div class="tray-handle"></div>
+    <div class="gl-demo-bar">
+      <button class="gl-demo-btn" id="demo-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div class="gl-demo-title" id="demo-title"></div>
+      <a class="gl-demo-btn" id="demo-open" target="_blank" rel="noopener" aria-label="Open in browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
+    </div>
+    <div class="gl-demo-body"><iframe id="demo-frame" title="Demo"></iframe><div id="demo-spin" hidden></div></div>
   </div>
 </div>
 <div class="tray-backdrop" id="session-project-tray-backdrop" hidden>
@@ -5127,6 +5166,75 @@
   function replyDraftKey() { return REPLY_DRAFT_PREFIX + detail.sessionId; }
   function isBusyState(st) { return st === 'working' || st === 'busy'; }
 
+  // Demo-hub links (port 8000, /demos/) render as a chip and open in a sheet
+  // instead of leaving the app. The chip stays an <a target=_blank> so the
+  // click handler below must intercept it before the native Safari handoff.
+  var DEMO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>';
+  var DEMO_GO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  function parseDemoUrl(url) {
+    var u = new URL(url);
+    if (u.port !== '8000' || u.pathname.indexOf('/demos/') !== 0) return null;
+    var tab = /\/demos\/index\.html$/.test(u.pathname) ? u.searchParams.get('tab') : null;
+    return { origin: u.origin, tab: tab, label: tab || u.pathname.split('/').filter(Boolean).slice(1).join('/') };
+  }
+  var demoTabsByOrigin = {};
+  function demoTabs(origin) {
+    if (!demoTabsByOrigin[origin]) {
+      demoTabsByOrigin[origin] = fetch(origin + '/demos/tabs.json').then(function (r) { return r.json(); }).then(function (j) { return j.tabs; });
+    }
+    return demoTabsByOrigin[origin];
+  }
+  function demoChip(url, demo) {
+    var a = document.createElement('a');
+    a.className = 'gl-demo-chip';
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.innerHTML = '<span class="gl-demo-chip-icon">' + DEMO_ICON + '</span><span class="gl-demo-chip-text"><span class="gl-demo-chip-title"></span><span class="gl-demo-chip-host"></span></span><span class="gl-demo-chip-go">' + DEMO_GO + '</span>';
+    var titleEl = a.querySelector('.gl-demo-chip-title');
+    titleEl.textContent = demo.label;
+    a.querySelector('.gl-demo-chip-host').textContent = new URL(url).host;
+    a.setAttribute('data-demo-title', demo.label);
+    // Title from the hub's tab list when it is reachable; the tab id otherwise.
+    demoTabs(demo.origin).then(function (tabs) {
+      var t = demo.tab && tabs.filter(function (x) { return x.id === demo.tab; })[0];
+      if (t) { titleEl.textContent = t.title; a.setAttribute('data-demo-title', t.title); }
+    }, function () {});
+    return a;
+  }
+  var demoSheetEl = document.getElementById('demo-sheet');
+  var demoFrameEl = document.getElementById('demo-frame');
+  var demoSpinEl = document.getElementById('demo-spin');
+  var demoSeq = 0;
+  function openDemoSheet(chip) {
+    var url = chip.href, demo = parseDemoUrl(url), seq = ++demoSeq;
+    document.getElementById('demo-title').textContent = chip.getAttribute('data-demo-title');
+    document.getElementById('demo-open').href = url;
+    demoSpinEl.hidden = false;
+    demoSheetEl.hidden = false;
+    demoFrameEl.onload = function () { demoSpinEl.hidden = true; };
+    // Hub shell links frame the bare demo page (the shell has its own bar); a tab whose
+    // url is not a /demos/ path (an external or localhost url) cannot be framed bare.
+    var bare = demo.tab ? demoTabs(demo.origin).then(function (tabs) {
+      var t = tabs.filter(function (x) { return x.id === demo.tab; })[0];
+      return t && t.url.indexOf('/demos/') === 0 ? demo.origin + t.url : url;
+    }, function () { return url; }) : Promise.resolve(url);
+    bare.then(function (src) { if (seq === demoSeq) demoFrameEl.src = src; });
+  }
+  function closeDemoSheet() {
+    demoSeq++;
+    demoSheetEl.hidden = true;
+    demoFrameEl.onload = null;
+    demoFrameEl.removeAttribute('src');
+  }
+  document.addEventListener('click', function (e) {
+    var chip = e.target.closest && e.target.closest('a.gl-demo-chip');
+    if (chip) { e.preventDefault(); openDemoSheet(chip); }
+  });
+  document.getElementById('demo-close').addEventListener('click', closeDemoSheet);
+  demoSheetEl.addEventListener('click', function (e) { if (e.target === demoSheetEl) closeDemoSheet(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !demoSheetEl.hidden) closeDemoSheet(); });
+
   // http(s) URLs become tappable links. target=_blank is what hands the URL to
   // Safari natively (GLWebModuleViewController createWebViewWithConfiguration);
   // this page is file://, so a same-frame navigation would replace the app UI.
@@ -5137,11 +5245,16 @@
     while ((m = URL_RE.exec(text))) {
       var url = m[0].replace(/[.,;:!?]+$/, '');
       if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
-      var a = document.createElement('a');
-      a.href = url;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.textContent = url;
+      var demo = parseDemoUrl(url), a;
+      if (demo) {
+        a = demoChip(url, demo);
+      } else {
+        a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = url;
+      }
       parent.appendChild(a);
       last = m.index + url.length;
       URL_RE.lastIndex = last;
@@ -5174,11 +5287,16 @@
         el = document.createElement('strong');
         appendInline(el, m[2]);
       } else if (m[3] !== undefined) {
-        el = document.createElement('a');
-        el.href = m[4];
-        el.target = '_blank'; // same reason as appendTextWithLinks: hands the URL to Safari
-        el.rel = 'noopener';
-        appendInline(el, m[3]);
+        var demo = parseDemoUrl(m[4]);
+        if (demo) {
+          el = demoChip(m[4], demo);
+        } else {
+          el = document.createElement('a');
+          el.href = m[4];
+          el.target = '_blank'; // same reason as appendTextWithLinks: hands the URL to Safari
+          el.rel = 'noopener';
+          appendInline(el, m[3]);
+        }
       } else if (m[5] !== undefined) {
         el = document.createElement('em');
         appendInline(el, m[5]);
