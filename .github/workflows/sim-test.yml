@@ -1093,6 +1093,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: "Default tab: cold launch, resume, and negative-resume"
+        # Independent of the main step (does its own launches), so a miss
+        # there must not hide this result.
+        if: ${{ !cancelled() }}
         run: |
           set -x
           FAIL=0
@@ -1198,14 +1201,14 @@ jobs:
           fi
 
           echo "=== journal holds: Journal on screen, backgrounded past a 0s threshold, must NOT reset ==="
-          # Journal (index 6, a More-overflow module) opts out of the reset
+          # Journal (index 7, a More-overflow module) opts out of the reset
           # via +moduleHoldsTabOnResume. The UITEST_TAB hook re-selects the tab
           # after the decision, so the log line is the proof, not the screenshot.
           xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
           sleep 1
           PRE_HOLD=$(grep -c "GLDefaultTab: resume after [0-9]*s -> current screen holds" /tmp/defaulttab.log || true)
           PRE_SEL=$(grep -c "Module registry: default tab ->" /tmp/defaulttab.log || true)
-          SIMCTL_CHILD_UITEST_TAB=6 SIMCTL_CHILD_UITEST_RESUME_THRESHOLD_SECONDS=0 \
+          SIMCTL_CHILD_UITEST_TAB=7 SIMCTL_CHILD_UITEST_RESUME_THRESHOLD_SECONDS=0 \
             SIMCTL_CHILD_UITEST_DEFAULT_TAB_COOLDOWN_SECONDS=0 \
             xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
           wait_for_app_process || true
