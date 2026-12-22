@@ -584,6 +584,26 @@
   .gl-bubble.pending { opacity: 0.55; }
   .gl-bubble.failed { background: var(--gl-danger); color: #fff; cursor: pointer; }
   .gl-bubble-note { font-size: 11px; color: var(--gl-danger); margin-top: 3px; }
+  .gl-bubble.added { background: rgba(127, 127, 127, 0.18); color: var(--gl-text); border: 1px solid var(--gl-accent); }
+  .gl-added-tag { font-size: 11px; color: var(--gl-text-dim); margin-top: 3px; }
+  /* Compact view, session busy: the live card under the last message (tools so far, ticking time). */
+  .gl-working {
+    max-width: min(92%, 420px); padding: 10px 13px; margin-bottom: 14px; border-radius: 16px 16px 16px 4px;
+    background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3);
+  }
+  .gl-working-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--gl-accent); margin-bottom: 4px; }
+  .gl-working-time { margin-left: auto; color: var(--gl-text-dim); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .gl-working-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; color: var(--gl-text-dim); }
+  .gl-working-row.done { opacity: 0.6; }
+  .gl-working-row.running { color: var(--gl-text); font-weight: 600; }
+  .gl-working-row > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .gl-working-check { width: 14px; text-align: center; color: var(--gl-accent); flex: none; }
+  .gl-working-spin {
+    width: 14px; height: 14px; border-radius: 50%; flex: none; box-sizing: border-box;
+    border: 2px solid rgba(127, 127, 127, 0.3); border-top-color: var(--gl-accent);
+    animation: gl-working-spin 0.8s linear infinite;
+  }
+  @keyframes gl-working-spin { to { transform: rotate(360deg); } }
   .gl-msg-assistant { font-size: 15px; line-height: 1.45; color: var(--gl-text); }
   .gl-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .gl-msg-text a { color: var(--gl-accent); text-decoration: underline; }
@@ -2352,7 +2372,7 @@
   function replyLaunchBubble(d, rec) {
     var entry = d.local.filter(function (l) { return l.key === rec.localId; })[0];
     if (!entry) {
-      entry = { text: '', draft: '', status: 'pending', key: rec.localId, baseline: 0, model: rec.model, pending: rec.shots.map(function (a) { return { localId: a.localId, id: null }; }) };
+      entry = { text: '', draft: '', status: 'pending', key: rec.localId, at: Date.now(), baseline: 0, model: rec.model, pending: rec.shots.map(function (a) { return { localId: a.localId, id: null }; }) };
       d.local.push(entry);
     }
     if (!entry.text) entry.text = rec.prefix ? rec.prefix + ' …' : 'Transcribing…'; // placeholder until the transcript exists
@@ -5472,9 +5492,69 @@
     return btn;
   }
 
+  function fmtElapsed(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  /** A reply sent mid-turn: the message before it is an assistant message of tool calls only (no text
+   *  has ended the turn). Only this shape is tagged "Added". */
+  function isAddedAfter(prev) {
+    return !!prev && prev.role !== 'user' && !prev.text && Array.isArray(prev.tools) && prev.tools.length > 0;
+  }
+
+  function addedTag(sentAt, turnStartAt) {
+    var tag = document.createElement('div');
+    tag.className = 'gl-added-tag';
+    tag.textContent = 'Added' + (turnStartAt === null ? '' : ' \u00b7 ' + fmtElapsed(sentAt - turnStartAt));
+    return tag;
+  }
+
+  var workingTimer = null;
+  /** The busy card: last 3 calls of the trailing run (newest spinning, earlier ones checked), "Starting"
+   *  with none yet. The clock text is updated in place every second, no re-render. */
+  function workingCardEl(tools, startAt) {
+    var card = document.createElement('div');
+    card.className = 'gl-working';
+    var head = document.createElement('div');
+    head.className = 'gl-working-head';
+    var label = document.createElement('span');
+    label.textContent = 'Working';
+    var time = document.createElement('span');
+    time.className = 'gl-working-time';
+    head.appendChild(label);
+    head.appendChild(time);
+    card.appendChild(head);
+    function row(text, running) {
+      var r = document.createElement('div');
+      r.className = 'gl-working-row ' + (running ? 'running' : 'done');
+      var mark = document.createElement('span');
+      if (running) mark.className = 'gl-working-spin';
+      else { mark.className = 'gl-working-check'; mark.textContent = '\u2713'; }
+      var t = document.createElement('span');
+      t.textContent = text;
+      r.appendChild(mark);
+      r.appendChild(t);
+      card.appendChild(r);
+    }
+    if (!tools.length) row('Starting', true);
+    else tools.slice(-3).forEach(function (t, i, last) { row(toolLineText(t), i === last.length - 1); });
+    function tick() { time.textContent = fmtElapsed(Date.now() - startAt); }
+    tick();
+    workingTimer = setInterval(function () {
+      if (!time.isConnected) { clearInterval(workingTimer); return; }
+      tick();
+    }, 1000);
+    return card;
+  }
+
   function renderDetailMessages() {
     var el = detailScrollEl;
     el.innerHTML = '';
+    clearInterval(workingTimer);
+    var busy = isBusyState(detail.info.state);
+    // Start of the turn: the latest user message that is not an "Added" reply.
+    var turnStartAt = null;
     // Compact view: tool calls pile up here across consecutive assistant messages (the box sends a
     // tool-only message per batch of calls) until a reply's text, a user message or the end flushes
     // them as one line.
@@ -5514,12 +5594,15 @@
       }
       if (m.role === 'user') {
         flushRun();
+        var added = isAddedAfter(detail.messages[i - 1]);
         wrap.classList.add('gl-msg', 'gl-msg-user');
         var b = document.createElement('div');
-        b.className = 'gl-bubble';
+        b.className = 'gl-bubble' + (added ? ' added' : '');
         b.textContent = m.text || '';
         wrap.appendChild(b);
         appendImagesNote(wrap, m.images);
+        if (added) wrap.appendChild(addedTag(Date.parse(m.at), turnStartAt));
+        else turnStartAt = Date.parse(m.at);
       } else {
         wrap.classList.add('gl-msg', 'gl-msg-assistant');
         if (Array.isArray(m.tools) && m.tools.length) {
@@ -5537,18 +5620,24 @@
       }
       el.appendChild(wrap);
     });
-    flushRun();   // a working session's latest calls, with no reply after them yet
+    var cardTools = null;
+    if (busy && compactView) { cardTools = run ? run.tools : []; run = null; }   // the card replaces the trailing run's line
+    flushRun();   // a finished session's latest calls, with no reply after them yet
+    var lastMsg = detail.messages[detail.messages.length - 1];
     detail.local.forEach(function (l) {
+      var added = isAddedAfter(lastMsg);
       var wrap = document.createElement('div');
       wrap.className = 'gl-msg gl-msg-user';
       var b = document.createElement('div');
-      b.className = 'gl-bubble' + (l.status === 'pending' ? ' pending' : l.status === 'failed' ? ' failed' : '');
+      b.className = 'gl-bubble' + (added ? ' added' : '') + (l.status === 'pending' ? ' pending' : l.status === 'failed' ? ' failed' : '');
       b.textContent = l.text;
       if (l.status === 'failed') {
         b.addEventListener('click', function () { sendReply(l); });
       }
       wrap.appendChild(b);
       appendImagesNote(wrap, l.pending ? l.pending.length : 0);
+      if (added) wrap.appendChild(addedTag(l.at, turnStartAt));
+      else turnStartAt = l.at;
       if (l.status === 'failed') {
         var n = document.createElement('div');
         n.className = 'gl-bubble-note';
@@ -5557,6 +5646,10 @@
       }
       el.appendChild(wrap);
     });
+    if (cardTools) {
+      if (turnStartAt === null) turnStartAt = detail.seenBusyAt || (detail.seenBusyAt = Date.now());   // nothing from me in view: since this page saw it busy
+      el.appendChild(workingCardEl(cardTools, turnStartAt));
+    }
   }
 
   // 'blocked' from the agent means waiting on Oliver, not an error; only 'failed' is a failure.
@@ -5594,7 +5687,9 @@
     var hint = '';
     if (info.kind === 'interactive') hint = 'Open in Claude to reply';
     var disabled = !!hint;
-    if (!disabled && isBusyState(info.state)) hint = 'Working… a reply now goes in as a clarification';
+    var busy = !disabled && isBusyState(info.state);
+    replyEl.placeholder = busy ? 'Add to this turn…' : 'Reply…';
+    sendBtn.textContent = busy ? 'Add' : 'Send';
     replyEl.disabled = disabled;
     detailAttachBtn.disabled = disabled || (detail.attachments || []).length >= MAX_ATTACHMENTS;
     // A recording owned by the launcher blocks this mic; one owned by this reply box stays stoppable.
@@ -5824,7 +5919,7 @@
     readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
       if (item.sessionId !== detail.sessionId) return;
       var itemDraft = item.text === SHOT_ONLY_TEXT ? '' : item.text;
-      detail.local.push({ text: item.text, draft: itemDraft, status: 'pending', key: item.key, baseline: 0, model: item.model || '', pending: item.pending || [] });
+      detail.local.push({ text: item.text, draft: itemDraft, status: 'pending', key: item.key, at: Date.now(), baseline: 0, model: item.model || '', pending: item.pending || [] });
       if (draft && draft === itemDraft) draft = '';
     });
     replyEl.value = draft; sizeReply();
@@ -6818,7 +6913,7 @@
     var text = typed || SHOT_ONLY_TEXT;
     function commit() {
       entry = {
-        text: text, draft: typed, status: 'pending', key: randomIdempotencyKey(),
+        text: text, draft: typed, status: 'pending', key: randomIdempotencyKey(), at: Date.now(),
         baseline: d.messages.filter(function (m) { return m.role === 'user' && m.text === text; }).length,
         model: '',
         pending: shots.map(function (a) { return { localId: a.localId, id: null }; })

@@ -2488,17 +2488,90 @@ test('composer is disabled with a hint for interactive sessions', async () => {
   await context.close();
 });
 
-test('composer stays ENABLED while working or busy, with the clarification hint; enabled and hint-free when done', async () => {
+test('composer stays ENABLED while working or busy ("Add to this turn…" / Add, no hint); enabled and hint-free as Reply… / Send when done', async () => {
   for (const state of ['working', 'busy']) {
     const { context, page } = await openDetailPage({ sess: { state } });
     assert.equal(await page.locator('#detail-send').isDisabled(), false, state);
     assert.equal(await page.locator('#detail-reply').isDisabled(), false, state);
-    assert.equal(await page.locator('#detail-hint').textContent(), 'Working… a reply now goes in as a clarification');
+    assert.equal(await page.locator('#detail-reply').getAttribute('placeholder'), 'Add to this turn…');
+    assert.equal(await page.locator('#detail-send').textContent(), 'Add');
+    assert.equal(await page.locator('#detail-hint').isVisible(), false);
     await context.close();
   }
   const { context, page } = await openDetailPage({ sess: { state: 'done' } });
   assert.equal(await page.locator('#detail-send').isDisabled(), false);
   assert.equal(await page.locator('#detail-hint').isVisible(), false);
+  assert.equal(await page.locator('#detail-reply').getAttribute('placeholder'), 'Reply…');
+  assert.equal(await page.locator('#detail-send').textContent(), 'Send');
+  await context.close();
+});
+
+// --- the busy card (compact view) and the "Added" tag ---------------------------------------------------
+
+const isoAgo = (s) => new Date(Date.now() - s * 1000).toISOString();
+const wTool = (name, summary) => ({ name, summary });
+const turnMessages = (toolNames) => [
+  { uuid: 'u1', role: 'user', text: 'research this', tools: [], at: isoAgo(65) },
+  ...toolNames.map((n, i) => ({ uuid: 't' + i, role: 'assistant', text: '', tools: [wTool(n, 'arg' + i)], at: isoAgo(60 - i) })),
+];
+
+test('busy, no calls yet: the card shows Starting with a spinner and a ticking clock; no collapsed run line', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'working' }, messages: turnMessages([]) });
+  const card = page.locator('#detail-scroll .gl-working');
+  assert.equal(await card.count(), 1);
+  assert.equal(await card.locator('.gl-working-head span').first().textContent(), 'Working');
+  assert.equal(await card.locator('.gl-working-row').count(), 1);
+  assert.equal(await card.locator('.gl-working-row').textContent(), 'Starting');
+  assert.equal(await card.locator('.gl-working-spin').count(), 1);
+  assert.equal(await card.locator('.gl-working-spin').evaluate((e) => getComputedStyle(e).animationName), 'gl-working-spin');
+  const t0 = await card.locator('.gl-working-time').textContent();
+  assert.match(t0, /^1:0\d$/, 'measured from the last user message (65s ago)');
+  await page.waitForFunction((t) => document.querySelector('.gl-working-time').textContent !== t, t0);
+  assert.equal(await page.locator('#detail-scroll .gl-tool-run').count(), 0);
+  assert.equal(await page.evaluate(() => document.querySelector('#detail-scroll').lastElementChild.className), 'gl-working', 'last element of the transcript');
+  await context.close();
+});
+
+test('busy with 5 calls: the card shows the last 3, the newest running and the older ones checked; leaving busy swaps it for the collapsed line', async () => {
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: turnMessages(['Read', 'Grep', 'Bash', 'WebSearch', 'WebFetch']) });
+  const rows = page.locator('#detail-scroll .gl-working-row');
+  assert.deepEqual(await rows.allTextContents(), ['\u2713Bash \u00b7 arg2', '\u2713WebSearch \u00b7 arg3', 'WebFetch \u00b7 arg4']);
+  assert.deepEqual(await rows.evaluateAll((els) => els.map((e) => e.className)), ['gl-working-row done', 'gl-working-row done', 'gl-working-row running']);
+  assert.equal(await page.locator('.gl-working-spin').count(), 1);
+  assert.equal(await page.locator('#detail-scroll .gl-tool-run').count(), 0);
+
+  h.sessionState = 'done';
+  await page.click('#gl-refresh-btn');
+  await page.waitForFunction(() => !document.querySelector('.gl-working'));
+  assert.equal(await page.locator('#detail-scroll .gl-tool-run').textContent(), '5 steps \u00b7 Read, Grep, Bash, WebSearch, WebFetch');
+  assert.equal(await page.locator('#detail-send').textContent(), 'Send');
+  assert.equal(await page.locator('#detail-reply').getAttribute('placeholder'), 'Reply\u2026');
+  await context.close();
+});
+
+test('a reply sent after tool calls and before the turn ended is tagged Added with its time into the turn; other replies are not', async () => {
+  const at = (s) => isoAgo(s);
+  const messages = [
+    { uuid: 'u1', role: 'user', text: 'first ask', tools: [], at: at(100) },
+    { uuid: 't1', role: 'assistant', text: '', tools: [wTool('Read', 'a')], at: at(90) },
+    { uuid: 'u2', role: 'user', text: 'also this', tools: [], at: at(70) },
+    { uuid: 'a1', role: 'assistant', text: 'done', tools: [], at: at(60) },
+    { uuid: 'u3', role: 'user', text: 'next ask', tools: [], at: at(50) },
+  ];
+  const { context, page } = await openDetailPage({ sess: { state: 'done' }, messages });
+  assert.deepEqual(await page.locator('#detail-scroll .gl-added-tag').allTextContents(), ['Added \u00b7 0:30']);
+  assert.equal(await page.locator('.gl-bubble.added').textContent(), 'also this');
+  assert.equal(await page.locator('.gl-bubble:not(.added)').count(), 2);
+  await context.close();
+});
+
+test('a reply sent while busy shows its pending bubble tagged Added, and the card sits below it', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'working' }, messages: turnMessages(['Read']), replyStatus: 500, replyBody: {} });
+  await page.fill('#detail-reply', 'one more thing');
+  await page.click('#detail-send');
+  await page.waitForSelector('.gl-bubble.added');
+  assert.match(await page.locator('.gl-added-tag').textContent(), /^Added \u00b7 1:0\d$/);
+  assert.equal(await page.evaluate(() => document.querySelector('#detail-scroll').lastElementChild.className), 'gl-working');
   await context.close();
 });
 
