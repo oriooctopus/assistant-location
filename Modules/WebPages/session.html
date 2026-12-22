@@ -528,6 +528,8 @@
   #gl-back-btn svg { width: 24px; height: 24px; }
   #gl-refresh-btn { margin-right: -9px; color: var(--gl-text-dim); }
   #gl-refresh-btn svg { width: 19px; height: 19px; }
+  #gl-refresh-btn.spinning { color: var(--gl-accent); }
+  #gl-refresh-btn.spinning svg { animation: glmicspin 0.8s linear infinite; }
   .gl-detail-icons { flex: 0 0 auto; display: flex; align-items: center; margin-right: -7px; }
   #detail-icons > a, #detail-icons > button { width: 32px; } /* 32px boxes leave the project label room at phone width */
   .gl-detail-icons #gl-refresh-btn { margin-right: 0; }
@@ -6877,7 +6879,16 @@
     } catch (e) { /* ignore */ }
   });
 
-  refreshBtn.addEventListener('click', function () { if (shownView === 'detail' && detail) fetchTranscript(); else loadRecent(); });
+  // The icon spins from the tap until the answer is in (and at least REFRESH_SPIN_MS, so a fast answer still shows).
+  var REFRESH_SPIN_MS = 600;
+  var refreshSeq = 0;
+  refreshBtn.addEventListener('click', function () {
+    var seq = ++refreshSeq;
+    refreshBtn.classList.add('spinning');
+    var shown = new Promise(function (resolve) { setTimeout(resolve, REFRESH_SPIN_MS); });
+    var load = shownView === 'detail' && detail ? fetchTranscript() : loadRecent();
+    Promise.all([load, shown]).then(function () { if (seq === refreshSeq) refreshBtn.classList.remove('spinning'); });
+  });
   // Sessions is a tab root (no navigation stack to pop), so Back only exists
   // in the detail view; CSS hides it on the list via body.detail-mode.
   backBtn.addEventListener('click', function () {

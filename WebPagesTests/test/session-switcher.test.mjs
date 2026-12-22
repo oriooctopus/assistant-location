@@ -732,3 +732,38 @@ test('an armed cell that is held and dragged reorders instead of closing', async
   assert.deepEqual(await closes(page), {});
   await context.close();
 });
+
+test('Refresh in a chat spins from the tap until the transcript answer is in, and shows the new message', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await context.route(new RegExp(`${API_BASE}/sessions/b-new/transcript`), async (r) => {
+    await gate;
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      session: h.sessions.find((s) => s.sessionId === 'b-new'), truncated: false,
+      messages: [{ uuid: 'm-b-new', role: 'assistant', text: 'transcript of b-new', tools: [], at: '2026-10-04T10:01:00Z' },
+        { uuid: 'm-2', role: 'assistant', text: 'arrived on refresh', tools: [], at: '2026-10-04T10:02:00Z' }],
+    }) });
+  });
+  const btn = page.locator('#gl-refresh-btn');
+  await btn.click();
+  assert.equal(await btn.evaluate((e) => e.classList.contains('spinning') && getComputedStyle(e.querySelector('svg')).animationName), 'glmicspin');
+  await page.waitForTimeout(900); // past the minimum spin: still waiting on the box
+  assert.equal(await btn.evaluate((e) => e.classList.contains('spinning')), true);
+  release();
+  await page.waitForSelector('#detail-scroll .gl-msg:has-text("arrived on refresh")');
+  await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning'));
+  await context.close();
+});
+
+test('Refresh offline still spins on the tap, then stops', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  h.offline = true;
+  const btn = page.locator('#gl-refresh-btn');
+  await btn.click();
+  assert.equal(await btn.evaluate((e) => e.classList.contains('spinning')), true);
+  await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning'));
+  await context.close();
+});
