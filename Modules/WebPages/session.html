@@ -831,6 +831,12 @@
   #detail-reply:disabled, #detail-send:disabled { opacity: 0.45; }
   /* Detail composer icons reuse .gl-icon-btn; the thumb row is the launcher's, minus its page margins. */
   #detail-composer .gl-icon-btn { flex: 0 0 auto; }
+  /* Reply row: photo and mic are 32px wide (44px tall) and touch, so the input gets the width. */
+  .gl-reply-row > #detail-attach-btn, .gl-reply-row > #detail-record-btn { width: 32px; }
+  /* -7px left puts the 18px glyph on the 16px page gutter (the 32px box has 7px of air each side). */
+  .gl-reply-row > #detail-attach-btn { margin: 0 -8px 0 -7px; }
+  /* Recording: the red fill is a 40px circle (44 touched the photo glyph and the input); the margins keep the row from shifting. */
+  .gl-reply-row > #detail-record-btn.recording { width: 40px; height: 40px; margin: 2px -4px; }
   #detail-record-btn.recording { background: var(--gl-danger); color: #fff; }
   #detail-thumbs { margin: 0 2px 8px 2px; }
   #detail-thumbs:empty { margin: 0; }

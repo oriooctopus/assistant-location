@@ -2502,6 +2502,31 @@ test('composer stays ENABLED while working or busy, with the clarification hint;
   await context.close();
 });
 
+test('reply row: photo and mic are compact and adjacent, so the input takes most of a 390px row', async () => {
+  const { context, page } = await openDetailPage();
+  const box = (id) => page.evaluate((i) => { const r = document.getElementById(i).getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height }; }, id);
+  const [photo, mic, reply] = [await box('detail-attach-btn'), await box('detail-record-btn'), await box('detail-reply')];
+  assert.equal(photo.w, 32); assert.equal(mic.w, 32);
+  assert.equal(photo.h, 44, 'tap height kept'); assert.equal(mic.h, 44, 'tap height kept');
+  assert.equal(mic.l, photo.r, 'icons touch, no overlap');
+  // 177px here before the icons were narrowed, 216px after.
+  assert.ok(reply.w >= 212, 'input width, got ' + reply.w);
+  assert.equal(photo.l, 9, 'glyph (7px inside the box) sits on the 16px gutter');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/reply-row-390.png' });
+  // Recording paints a 40px circle and must not move the input.
+  await page.evaluate(() => document.getElementById('detail-record-btn').classList.add('recording'));
+  const rec = await box('detail-record-btn');
+  assert.equal(rec.w, 40); assert.equal(rec.h, 40);
+  assert.equal((await box('detail-reply')).l, reply.l, 'input does not shift while recording');
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: process.env.SHOT_DIR + '/reply-row-recording-390.png' });
+    await page.evaluate(() => document.getElementById('detail-record-btn').classList.remove('recording'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: process.env.SHOT_DIR + '/reply-row-1440.png' });
+  }
+  await context.close();
+});
+
 test('reply box grows with its text up to 40% of the screen, shrinks back, and a restored draft opens tall', async () => {
   const { context, page } = await openDetailPage();
   const h = () => page.evaluate(() => document.getElementById('detail-reply').getBoundingClientRect().height);
