@@ -361,8 +361,9 @@ and again on a foreground resume once the app has been backgrounded past a
 threshold (`UITEST_RESUME_THRESHOLD_SECONDS`, default 180s); a quick
 app-switch below that threshold leaves the current tab alone. A default
 module in the More overflow is opened by selecting More and pushing it,
-exactly like a tile tap. Todos is the default, always; Growth no longer
-opts in.
+exactly like a tile tap. No module opts in today (Todos did until
+2026-12-22): a cold launch opens on the first tab and a resume keeps the tab
+the user left.
 
 ## Web pages: bundle floor + server updates
 

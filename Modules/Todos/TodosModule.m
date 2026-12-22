@@ -261,8 +261,7 @@ static NSTimeInterval const kTodosDoubleTapWindow = 0.4;
     return YES;
 }
 
-// The tab the app opens on, cold and on a resume after a real absence
-// (2026-11-30, Oliver: "I would want to land on the to do section").
-+ (BOOL)moduleIsDefaultTab { return YES; }
+// No +moduleIsDefaultTab: nothing auto-selects Todos, on a cold launch or on
+// a resume (2026-12-22, Oliver: "It shouldn't have this autofocus thing anymore").
 
 @end

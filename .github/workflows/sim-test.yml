@@ -1148,28 +1148,23 @@ jobs:
           DT_LOG_PID=$!
           sleep 2
 
-          echo "=== cold launch: no UITEST_TAB set, must open on Todos ==="
+          echo "=== cold launch: no UITEST_TAB set, no module is the default tab, stays on the first tab ==="
           xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
           sleep 1
-          # The cooldown start is persisted, and earlier steps launched this
-          # app in the same simulator, so clear it or this cold launch is skipped.
           SIMCTL_CHILD_UITEST_RESET_DEFAULT_TAB_COOLDOWN=1 \
             xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
           wait_for_app_process || true
           sleep 4
           xcrun simctl io "$SIM_UDID" screenshot "$GITHUB_WORKSPACE/growth-defaulttab-cold-screen.png" || true
           check_not_home_screen "$GITHUB_WORKSPACE/growth-defaulttab-cold-screen.png" "growth-defaulttab-cold"
-          grep -q "GLDefaultTab: cold launch -> Todos (index 2)" /tmp/defaulttab.log || {
-            echo "MISS: cold launch did not open on Todos"; FAIL=1;
+          grep -qE "GLDefaultTab: cold launch -> kept current tab \(.*, index 0\)" /tmp/defaulttab.log || {
+            echo "MISS: cold launch did not stay on the first tab"; FAIL=1;
           }
 
-          echo "=== resume: backgrounded past a 0s threshold must reset to Todos ==="
+          echo "=== resume: backgrounded past a 0s threshold must NOT jump to Todos (or any tab) ==="
           xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
           sleep 1
-          # UITEST_TAB starts this run on Football (index 3) instead, so the
-          # resume path is the ONLY thing that can put it back on Todos --
-          # a suite that only ever launched fresh (always UITEST_TAB unset)
-          # couldn't tell "always opens on Todos" from "resume works".
+          # Starts on Football (index 3); the resume must leave it there.
           SIMCTL_CHILD_UITEST_TAB=3 SIMCTL_CHILD_UITEST_RESUME_THRESHOLD_SECONDS=0 \
             SIMCTL_CHILD_UITEST_DEFAULT_TAB_COOLDOWN_SECONDS=0 \
             xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
@@ -1195,38 +1190,11 @@ jobs:
           fi
           xcrun simctl io "$SIM_UDID" screenshot "$GITHUB_WORKSPACE/growth-defaulttab-resume-screen.png" || true
           check_not_home_screen "$GITHUB_WORKSPACE/growth-defaulttab-resume-screen.png" "growth-defaulttab-resume"
-          grep -qE "GLDefaultTab: resume after [0-9]+s -> Todos \(index 2\)" /tmp/defaulttab.log || {
-            echo "MISS: resume past the threshold did not reset to Todos"; FAIL=1;
+          grep -qE "GLDefaultTab: resume after [0-9]+s -> kept current tab \(.*, index 3\)" /tmp/defaulttab.log || {
+            echo "MISS: resume past the threshold did not keep the current tab"; FAIL=1;
           }
-
-          echo "=== cooldown: second resume inside the cooldown must NOT reset again ==="
-          # Cooldown 20s, threshold 0. The cold launch selects Todos and starts
-          # the cooldown; resume #1 happens >20s later (selects default again),
-          # resume #2 a few seconds after that (inside the cooldown).
-          xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" || true
-          sleep 1
-          CD_PRE_SEL=$(grep -c "GLDefaultTab: resume after [0-9]*s -> Todos" /tmp/defaulttab.log || true)
-          CD_PRE_REC=$(grep -c "GLDefaultTab: resume after [0-9]*s -> default shown recently" /tmp/defaulttab.log || true)
-          SIMCTL_CHILD_UITEST_TAB=3 SIMCTL_CHILD_UITEST_RESUME_THRESHOLD_SECONDS=0 \
-            SIMCTL_CHILD_UITEST_DEFAULT_TAB_COOLDOWN_SECONDS=20 \
-            xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
-          wait_for_app_process || true
-          sleep 22
-          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari
-          sleep 2
-          xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
-          sleep 3
-          xcrun simctl launch "$SIM_UDID" com.apple.mobilesafari
-          sleep 2
-          xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID"
-          sleep 3
-          CD_POST_SEL=$(grep -c "GLDefaultTab: resume after [0-9]*s -> Todos" /tmp/defaulttab.log || true)
-          CD_POST_REC=$(grep -c "GLDefaultTab: resume after [0-9]*s -> default shown recently" /tmp/defaulttab.log || true)
-          if [ "$CD_POST_SEL" -ne $((CD_PRE_SEL + 1)) ]; then
-            echo "MISS: cooldown scenario expected exactly one resume reset to Todos ($CD_PRE_SEL -> $CD_POST_SEL)"; FAIL=1
-          fi
-          if [ "$CD_POST_REC" -ne $((CD_PRE_REC + 1)) ]; then
-            echo "MISS: cooldown scenario expected exactly one 'default shown recently' ($CD_PRE_REC -> $CD_POST_REC)"; FAIL=1
+          if grep -q "Module registry: default tab ->" /tmp/defaulttab.log; then
+            echo "MISS: a default tab was auto-selected; no module should opt in"; FAIL=1
           fi
 
           echo "=== journal holds: Journal on screen, backgrounded past a 0s threshold, must NOT reset ==="
@@ -1251,9 +1219,7 @@ jobs:
           if [ "$POST_HOLD" -le "$PRE_HOLD" ]; then
             echo "MISS: resume with Journal on screen did not log 'current screen holds'"; FAIL=1
           fi
-          # The cold launch of this sub-test selects Todos once (+1); a
-          # resume reset would add a second.
-          if [ "$POST_SEL" -gt $((PRE_SEL + 1)) ]; then
+          if [ "$POST_SEL" -gt "$PRE_SEL" ]; then
             echo "MISS: resume with Journal on screen still selected the default tab ($PRE_SEL -> $POST_SEL)"; FAIL=1
           fi
 
@@ -1334,7 +1300,7 @@ jobs:
           cp /tmp/defaulttab.log "$GITHUB_WORKSPACE/defaulttab.log" 2>/dev/null || true
 
           if [ $FAIL -eq 0 ]; then
-            echo "PASS: cold launch and a long resume both open on Todos; a short resume keeps the current tab; a Journal deep link shows Journal"
+            echo "PASS: no tab is auto-selected on a cold launch or a resume, long or short; a Journal deep link shows Journal"
           else
             echo "FAIL: a default-tab signal was missing"; exit 1
           fi
