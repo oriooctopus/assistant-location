@@ -596,7 +596,7 @@
   }
   /* Demo-hub links: a chip in the transcript, tapped open in a bottom sheet. */
   a.gl-demo-chip {
-    display: flex; align-items: center; gap: 10px; width: 100%; margin: 8px 0 2px 0; padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; margin: 14px 0; padding: 10px 12px;
     border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; background: var(--gl-surface);
     color: var(--gl-text); text-decoration: none; text-align: left; font-size: 15px; cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -605,17 +605,19 @@
   .gl-demo-chip-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px; background: rgba(10, 132, 255, 0.14); color: var(--gl-accent); display: flex; align-items: center; justify-content: center; }
   .gl-demo-chip-icon svg { width: 18px; height: 18px; }
   .gl-demo-chip-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-  .gl-demo-chip-title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .gl-demo-chip-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-demo-chip-host { font-size: 12px; color: var(--gl-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-demo-chip-go { flex: 0 0 auto; color: var(--gl-text-dim); display: flex; }
   .gl-demo-chip-go svg { width: 16px; height: 16px; }
   #demo-sheet { z-index: 14; }
+  @media (min-width: 700px) { #demo-sheet .tray-sheet { max-width: none; width: min(1100px, 90vw); } }
   #demo-sheet .tray-sheet { height: 90vh; height: 90dvh; padding-bottom: 0; animation: gl-demo-up 0.18s ease-out; }
   @keyframes gl-demo-up { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
-  .gl-demo-bar { display: flex; align-items: center; padding: 0 8px 6px 8px; flex: 0 0 auto; border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
-  .gl-demo-title { flex: 1; min-width: 0; text-align: center; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .gl-demo-btn { width: 36px; height: 36px; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; padding: 0; flex: 0 0 auto; }
+  .gl-demo-bar { display: flex; align-items: center; padding: 0 2px 6px 2px; flex: 0 0 auto; border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
+  .gl-demo-title { flex: 1; min-width: 0; padding: 0 8px; text-align: center; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-demo-btn { width: 44px; height: 44px; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; padding: 0; flex: 0 0 auto; }
   .gl-demo-btn svg { width: 19px; height: 19px; }
+  .gl-demo-btn svg.gl-demo-x { width: 24px; height: 24px; }
   a.gl-demo-btn { color: var(--gl-accent); }
   .gl-demo-body { flex: 1 1 auto; min-height: 0; position: relative; }
   #demo-frame { border: 0; width: 100%; height: 100%; display: block; background: var(--gl-bg); }
@@ -1169,7 +1171,7 @@
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-labelledby="demo-title">
     <div class="tray-handle"></div>
     <div class="gl-demo-bar">
-      <button class="gl-demo-btn" id="demo-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button class="gl-demo-btn" id="demo-close" type="button" aria-label="Close"><svg class="gl-demo-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
       <div class="gl-demo-title" id="demo-title"></div>
       <a class="gl-demo-btn" id="demo-open" target="_blank" rel="noopener" aria-label="Open in browser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
     </div>
