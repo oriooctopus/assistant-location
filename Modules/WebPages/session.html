@@ -685,6 +685,25 @@
   body.queue-on #detail-send::after { content: '\00a0\203A'; }
   #detail-avatar { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; margin: 0; border: 0; background: none; border-radius: 50%; display: flex; }
   .gl-sw-loading { display: flex; justify-content: center; padding: 24px 0; }
+  /* Last in the header's meta row (so showing and hiding it never moves the project name) while a saved copy of the conversation is on screen and the box is being asked for
+     the current one ("updating", with a spinner), then briefly "updated" once a changed one has replaced it. */
+  .gl-detail-sync { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--gl-text-dim); }
+  .gl-detail-sync.gl-hidden { display: none; }
+  .gl-detail-sync.updating::before {
+    content: ''; box-sizing: border-box; width: 10px; height: 10px;
+    border: 2px solid rgba(127, 127, 127, 0.35); border-top-color: var(--gl-accent); border-radius: 50%;
+    animation: glmicspin 0.8s linear infinite;
+  }
+  .gl-detail-sync.updated { color: var(--gl-accent); font-weight: 600; }
+  /* Messages the refresh added to a saved copy: tinted, fading out over the time the "updated" chip shows. */
+  /* The box-shadow is the tint's padding: it widens the tinted block past the text without moving any layout. */
+  @keyframes glmsgfresh {
+    from { background: color-mix(in srgb, var(--gl-accent) 24%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--gl-accent) 24%, transparent); }
+    to { background: transparent; box-shadow: 0 0 0 6px transparent; }
+  }
+  .gl-msg.fresh { border-radius: 6px; animation: glmsgfresh 2.5s ease-out; }
+  /* Hug the text: on a desktop-wide page a full-row tint reads as a selected row. User rows keep their width, the bubble is right-aligned inside it. */
+  .gl-msg-assistant.fresh { width: fit-content; max-width: 100%; }
   #sw-sent { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px 0; padding: 0 4px 0 14px; min-height: 44px; border-radius: 14px; font-size: 14px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); }
   #sw-sent.gl-hidden { display: none; }
   #sw-sent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1006,7 +1025,7 @@
   <div class="gl-detail-head">
     <div class="gl-detail-title-row">
       <button id="detail-avatar" type="button" aria-label="Session menu"></button>
-      <div class="gl-detail-meta"><span id="detail-state" class="gl-state-pill"></span><span id="detail-project"></span></div>
+      <div class="gl-detail-meta"><span id="detail-state" class="gl-state-pill"></span><span id="detail-project"></span><span id="detail-sync" class="gl-detail-sync gl-hidden"></span></div>
       <div class="gl-detail-icons" id="detail-icons">
         <a id="detail-open-claude" class="gl-hidden" target="_blank" rel="noopener" aria-label="Open in Claude">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>
@@ -5009,7 +5028,8 @@
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: sessions }));
       recentSavedEl.classList.add('gl-hidden');
       recentShown = true;
-      prefetchTranscripts(renderRecent(sessions));
+      recentTop = renderRecent(sessions);
+      preloadTranscripts();
       // A successful load clears any earlier error THIS SAME FUNCTION raised
       // (e.g. a prior refresh that 401'd) -- without this, a stale banner
       // from a transient failure sits on screen forever even after a later
@@ -5348,15 +5368,17 @@
       note.textContent = 'Earlier messages hidden';
       el.appendChild(note);
     }
-    detail.messages.forEach(function (m) {
+    detail.messages.forEach(function (m, i) {
       var wrap = document.createElement('div');
+      // freshFrom is set only while the "updated" chip shows (see applyTranscript); undefined compares false.
+      if (i >= detail.freshFrom) wrap.classList.add('fresh');
       if (m.role !== 'user' && compactView) {
         if (Array.isArray(m.tools) && m.tools.length) {
           if (!run) run = { key: m.uuid, tools: [] };
           run.tools = run.tools.concat(m.tools);
         }
         if (!m.text) return;   // tool-only message: its calls ride on the run line
-        wrap.className = 'gl-msg gl-msg-assistant';
+        wrap.classList.add('gl-msg', 'gl-msg-assistant');
         flushRun(wrap);
         wrap.appendChild(renderRichText(m.text));
         el.appendChild(wrap);
@@ -5364,14 +5386,14 @@
       }
       if (m.role === 'user') {
         flushRun();
-        wrap.className = 'gl-msg gl-msg-user';
+        wrap.classList.add('gl-msg', 'gl-msg-user');
         var b = document.createElement('div');
         b.className = 'gl-bubble';
         b.textContent = m.text || '';
         wrap.appendChild(b);
         appendImagesNote(wrap, m.images);
       } else {
-        wrap.className = 'gl-msg gl-msg-assistant';
+        wrap.classList.add('gl-msg', 'gl-msg-assistant');
         if (Array.isArray(m.tools) && m.tools.length) {
           var tools = document.createElement('div');
           tools.className = 'gl-msg-tools';
@@ -5499,14 +5521,23 @@
     d.timer = setTimeout(function () { if (detail === d) fetchTranscript(); }, ms);
   }
 
-  // Transcripts of the top Recent rows are fetched as soon as the list loads,
-  // so a tap paints the conversation at once instead of waiting seconds on the
-  // box (each transcript request runs `claude agents`, ~3s). Persisted, so a
-  // tap right after a cold launch is instant too. openDetail still refetches,
-  // so a cached copy is only ever on screen until the fresh one arrives.
-  var TRANSCRIPT_CACHE_KEY = 'gl-session-transcripts-v1';
-  var PREFETCH_COUNT = 8; // about one screen of rows
-  var transcriptCache = JSON.parse(localStorage.getItem(TRANSCRIPT_CACHE_KEY) || '{}'); // sessionId -> transcript json
+  // Transcripts are preloaded so opening or switching to a session paints its conversation at once instead of
+  // waiting seconds on the box (each transcript request runs `claude agents`, ~3s). Preloaded: every session in
+  // the switcher row plus the top Recent rows, re-checked on every list load and list poll, refetching only the
+  // ones whose saved copy is out of date (transcriptStale). Persisted, so a tap right after a cold launch is
+  // instant too. openDetail still refetches, so a saved copy is only on screen until the fresh one arrives; while
+  // a copy known to be old is up, the header shows "updating" (setSync).
+  var TRANSCRIPT_CACHE_KEY = 'gl-session-transcripts-v2';
+  localStorage.removeItem('gl-session-transcripts-v1'); // v1 held bare transcript json; unread now, and it counts against the quota
+  var PREFETCH_COUNT = 8; // about one screen of Recent rows
+  var PRELOAD_MAX = 24; // guessed bound on saved transcripts (up to 150 messages each) so the copy stays well inside localStorage's ~5MB
+  var BUSY_REFETCH_MS = 15000; // same pace as the idle transcript poll; a working session writes messages without its activityAt moving
+  var SYNC_SHOWN_MS = 2500; // how long "updated" and the tint on new messages stay; matches the glmsgfresh animation
+  var transcriptCache = JSON.parse(localStorage.getItem(TRANSCRIPT_CACHE_KEY) || '{}'); // sessionId -> { json, at: the activityAt it covers, fetchedAt }
+  var preloading = {}; // sessionId -> true while its preload request is out, so a 4s poll never stacks requests
+  var recentTop = []; // the rows Recent last painted, top first
+  var detailSyncEl = document.getElementById('detail-sync');
+  var syncTimer = null;
 
   // Replying to an idle session makes the box `claude stop` + `rm` it and then
   // `--bg --resume` it under the same id. The CLI rewrites the transcript file
@@ -5518,25 +5549,75 @@
   var RESUME_GAP_MS = 30000;
   var resumeGapUntil = {}; // sessionId -> ms timestamp
 
+  /** Saves the cache. Past the quota the saved copy is dropped instead: the in-memory one still serves this page, and only the cold-launch head start is lost. */
+  function saveTranscriptCache() {
+    try { localStorage.setItem(TRANSCRIPT_CACHE_KEY, JSON.stringify(transcriptCache)); }
+    catch (e) {
+      if (e.name !== 'QuotaExceededError') throw e;
+      localStorage.removeItem(TRANSCRIPT_CACHE_KEY);
+    }
+  }
+
   function getTranscript(sessionId) {
+    // Read before the request: a turn finishing mid-request must leave this copy looking old.
+    var entry = listEntry(sessionId);
+    var at = entry ? entry.activityAt || 0 : 0;
     return authedFetch('/sessions/' + encodeURIComponent(sessionId) + '/transcript').then(function (res) {
       if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
       return res.json();
     }).then(function (json) {
-      transcriptCache[sessionId] = json;
-      localStorage.setItem(TRANSCRIPT_CACHE_KEY, JSON.stringify(transcriptCache));
+      transcriptCache[sessionId] = { json: json, at: at, fetchedAt: Date.now() };
+      saveTranscriptCache();
       return json;
     });
   }
 
-  // In parallel: the box shares one `claude agents` call across concurrent requests.
-  function prefetchTranscripts(shown) {
-    var ids = shown.slice(0, PREFETCH_COUNT).map(function (s) { return s.sessionId; });
-    // Keep only what is near the top now, so the saved copy never grows.
-    Object.keys(transcriptCache).forEach(function (id) { if (ids.indexOf(id) === -1) delete transcriptCache[id]; });
-    localStorage.setItem(TRANSCRIPT_CACHE_KEY, JSON.stringify(transcriptCache));
-    // A failed prefetch only means no head start: the tap fetches again and reports its own error.
-    ids.forEach(function (id) { getTranscript(id).catch(function () {}); });
+  /** Whether the saved transcript of list row `s` is missing or older than what the list says the session has done. */
+  function transcriptStale(s) {
+    var c = transcriptCache[rowSessionId(s)];
+    if (!c) return true;
+    if ((s.activityAt || 0) > c.at) return true;
+    return isBusyState(s.state) && Date.now() - c.fetchedAt > BUSY_REFETCH_MS;
+  }
+
+  /**
+   * Brings the saved transcripts in line with the current list: called after every /sessions/recent answer
+   * (list load and each switcher poll). The open session is left to its own poll. Requests go out in
+   * parallel: the box shares one `claude agents` call across concurrent requests.
+   */
+  function preloadTranscripts() {
+    var curId = detail ? detail.sessionId : null;
+    var seen = {};
+    var want = switcherModel().cells.map(function (c) { return c.s; }).concat(recentTop.slice(0, PREFETCH_COUNT)).filter(function (s) {
+      var id = s.sessionId; // pending and submission rows have no transcript yet
+      if (!id || seen[id]) return false;
+      seen[id] = true;
+      return true;
+    }).slice(0, PRELOAD_MAX);
+    // Keep only what can be opened in one tap now, so the saved copy never grows.
+    Object.keys(transcriptCache).forEach(function (id) { if (!seen[id] && id !== curId) delete transcriptCache[id]; });
+    saveTranscriptCache();
+    if (document.hidden) return;
+    want.forEach(function (s) {
+      var id = s.sessionId;
+      if (id === curId || preloading[id] || !transcriptStale(s)) return;
+      preloading[id] = true;
+      // A failed preload only means no head start: the tap fetches again and reports its own error.
+      getTranscript(id).catch(function () {}).then(function () { delete preloading[id]; });
+    });
+  }
+
+  /** The chip at the end of the header's meta row: 'updating' while a stale saved copy is on screen, 'updated' briefly once a changed one replaced it, '' hidden. */
+  function setSync(state) {
+    clearTimeout(syncTimer);
+    detailSyncEl.className = 'gl-detail-sync ' + (state || 'gl-hidden');
+    detailSyncEl.textContent = state;
+    if (state !== 'updated') return;
+    var d = detail;
+    syncTimer = setTimeout(function () {
+      d.freshFrom = undefined; // or every later poll's re-render would replay the tint
+      setSync('');
+    }, SYNC_SHOWN_MS);
   }
 
   /** Puts transcript json into the open detail; `fresh` = it came from the box just now. */
@@ -5553,7 +5634,20 @@
       if (isBusyState(d.info.state) || seq > d.pendingWorking) d.pendingWorking = 0;
       else d.info.state = 'working';
     }
-    d.messages = Array.isArray(json.messages) ? json.messages : [];
+    var incoming = Array.isArray(json.messages) ? json.messages : [];
+    if (fresh && d.hydrating) {
+      // First answer from the box over a saved copy: say so when it changed anything, and tint what it added.
+      // New = everything after the saved copy's last message (matched by uuid; indexes shift once the box
+      // truncates to its last 150). A last message that itself changed tints nothing, the chip still shows.
+      d.hydrating = false;
+      if (JSON.stringify(incoming) !== JSON.stringify(d.messages)) {
+        var last = d.messages[d.messages.length - 1];
+        var at = last ? incoming.map(function (m) { return m.uuid; }).lastIndexOf(last.uuid) : -1;
+        d.freshFrom = at === -1 ? undefined : at + 1;
+        setSync('updated');
+      } else setSync('');
+    }
+    d.messages = incoming;
     d.truncated = !!json.truncated;
     // Drop sent optimistic bubbles once the server transcript shows them.
     d.local = d.local.filter(function (l) {
@@ -5574,6 +5668,7 @@
       clearError('transcript');
     }).catch(function (err) {
       if (detail !== d) return;
+      if (d.hydrating) setSync(''); // nothing is arriving; the error below (or the next poll) takes over
       if (Date.now() < (resumeGapUntil[d.sessionId] || 0)) return; // respawn gap, see RESUME_GAP_MS
       showFail("Couldn't load", err, 'transcript');
     }).then(function () { if (detail === d) { schedulePoll(); refreshSwitcher(); } });
@@ -5608,8 +5703,15 @@
     renderReplyThumbs();
     reconcileReplyLaunches(detail);
     renderDetailHeader();
+    setSync('');
     var cached = transcriptCache[detail.sessionId];
-    if (cached) applyTranscript(detail, cached, 0, false);
+    if (cached) {
+      applyTranscript(detail, cached.json, 0, false);
+      detail.hydrating = true; // a saved copy is on screen: the first fresh answer gets compared with it (applyTranscript)
+      // Only a copy known to be old announces the refresh; a current one is re-checked silently, so a switch
+      // between preloaded sessions shows no flicker, and still says "updated" if the check finds a change.
+      if (transcriptStale(Object.assign({}, listEntry(detail.sessionId) || s, { sessionId: detail.sessionId }))) setSync('updating');
+    }
     else detailScrollEl.innerHTML = '<div class="gl-sw-loading"><span class="gl-related-spin"></span></div>';
     updateDetailJump();
     fetchTranscript();
@@ -5982,6 +6084,7 @@
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: lastSessions }));
       pruneCleared(lastSessions);
       renderSwitcher();
+      preloadTranscripts();
       flushIconOps();
       if (caughtUp) renderCaughtBody();
       clearError('recent');

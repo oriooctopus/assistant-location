@@ -2572,7 +2572,9 @@ test('polling: 4s while working, stops after leaving detail and while the page i
   for (let i = 0; i < 2; i++) { await page.clock.runFor(4100); await page.waitForTimeout(150); }
   assert.equal(h.transcriptCalls, 5, 'keeps polling at 4s cadence');
   await page.click('#gl-back-btn');
-  await waitFor(() => h.transcriptCalls === 6, 'the reloaded list\'s prefetch');
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.waitForTimeout(300);
+  assert.equal(h.transcriptCalls, 5, 'the reloaded list finds the polled copy current (fetched under 15s ago, activityAt unchanged), so no refetch');
   const after = h.transcriptCalls;
   await page.clock.runFor(30000);
   await page.waitForTimeout(150);
@@ -2621,7 +2623,7 @@ async function waitFor(predicate, what, ms = 8000) {
 
 // --- transcript prefetch: a tap paints the conversation without waiting on the box ---
 
-const TRANSCRIPT_CACHE = 'gl-session-transcripts-v1';
+const TRANSCRIPT_CACHE = 'gl-session-transcripts-v2';
 
 test('a transcript prefetched when the list loads paints at once on tap, then the live fetch replaces it', async () => {
   const sess = SESS();
@@ -2653,7 +2655,7 @@ test('a cold launch paints a saved transcript on tap before /recent or the trans
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await context.addInitScript(([rk, tk, sess]) => {
     localStorage.setItem(rk, JSON.stringify({ sessions: [sess] }));
-    localStorage.setItem(tk, JSON.stringify({ [sess.sessionId]: { session: sess, messages: [{ uuid: 's1', role: 'user', text: 'saved copy', tools: [], at: 'x' }], truncated: false } }));
+    localStorage.setItem(tk, JSON.stringify({ [sess.sessionId]: { json: { session: sess, messages: [{ uuid: 's1', role: 'user', text: 'saved copy', tools: [], at: 'x' }], truncated: false }, at: 0, fetchedAt: Date.now() } }));
   }, ['gl-session-recent-cache-v1', TRANSCRIPT_CACHE, sess]);
   await routeProjects(context);
   await context.route(`${API_BASE}/sessions/recent*`, () => {}); // never answers
@@ -2667,14 +2669,14 @@ test('a cold launch paints a saved transcript on tap before /recent or the trans
 });
 
 test('prefetch covers the top 8 rows in on-screen order and drops transcripts no longer near the top', async () => {
-  // Older first in the array, so on-screen order (newest first) differs from it.
-  const sessions = Array.from({ length: 10 }, (_, i) => SESS({ id: 'id' + i, sessionId: 'sess-' + i, name: 'S' + i, activityAt: 1000 + i }));
+  // Older first in the array, so on-screen order (newest first) differs from it. Idle: not a state the switcher row shows, so only the top-8 rule applies.
+  const sessions = Array.from({ length: 10 }, (_, i) => SESS({ id: 'id' + i, sessionId: 'sess-' + i, name: 'S' + i, state: 'idle', activityAt: 1000 + i }));
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await context.addInitScript((k) => {
     if (!sessionStorage.getItem('seeded')) {
       sessionStorage.setItem('seeded', '1');
-      localStorage.setItem(k, JSON.stringify({ 'gone-sess': { session: {}, messages: [], truncated: false } }));
+      localStorage.setItem(k, JSON.stringify({ 'gone-sess': { json: { session: {}, messages: [], truncated: false }, at: 0, fetchedAt: 0 } }));
     }
   }, TRANSCRIPT_CACHE);
   await routeProjects(context);
@@ -2692,6 +2694,147 @@ test('prefetch covers the top 8 rows in on-screen order and drops transcripts no
   await page.waitForFunction((k) => Object.keys(JSON.parse(localStorage.getItem(k))).length === 8, TRANSCRIPT_CACHE);
   const kept = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k))).sort(), TRANSCRIPT_CACHE);
   assert.deepEqual(kept, ['sess-2', 'sess-3', 'sess-4', 'sess-5', 'sess-6', 'sess-7', 'sess-8', 'sess-9']);
+  await context.close();
+});
+
+// --- preload: the switcher row's sessions and the top Recent rows are kept current, and a saved copy announces its refresh ---
+
+const PRE = [
+  SESS({ id: 'pa', sessionId: 'sess-a', name: 'listen - transcript sheet', project: 'project-01', activityAt: 5000 }),
+  SESS({ id: 'pb', sessionId: 'sess-b', name: 'events - blurbs', project: 'project-02', activityAt: 4000 }),
+  SESS({ id: 'pc', sessionId: 'sess-c', name: 'growth - streaks', project: 'project-03', activityAt: 3000 }),
+];
+const preMsgs = (id) => [
+  { uuid: id + '1', role: 'user', text: 'ask of ' + id, tools: [], at: '2026-10-04T10:00:00Z' },
+  { uuid: id + '2', role: 'assistant', text: 'reply of ' + id, tools: [], at: '2026-10-04T10:01:00Z' },
+];
+
+/** Recent + transcripts for several sessions. `h.sessions` (mutable) answers /recent; per-id counts, messages and gates for transcripts. */
+async function routePreload(context, sessions = PRE) {
+  const h = { sessions: sessions.map((s) => ({ ...s })), calls: {}, messages: {}, gates: {} };
+  sessions.forEach((s) => { h.calls[s.sessionId] = 0; h.messages[s.sessionId] = preMsgs(s.sessionId); });
+  await context.route(`${API_BASE}/sessions/recent*`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: h.sessions, live: liveOf(h.sessions) }) }));
+  await context.route(`${API_BASE}/sessions/*/transcript*`, async (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[2]);
+    h.calls[id]++;
+    if (h.gates[id]) await h.gates[id];
+    const sess = h.sessions.find((s) => s.sessionId === id);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ session: sess, messages: h.messages[id], truncated: false }) });
+  });
+  return h;
+}
+
+async function preloadContext(opts = {}) {
+  const context = await browser.newContext({ viewport: opts.viewport || { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  if (opts.seed) await context.addInitScript(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [TRANSCRIPT_CACHE, opts.seed]);
+  await routeProjects(context);
+  return context;
+}
+
+const openRow = async (page, name) => {
+  await page.click('#gl-tab-list');
+  await page.click(`#session-recent-list .gl-row:has-text("${name}")`);
+};
+
+/** Records every distinct state of the header sync chip ('updating' / 'updated' / 'hidden') from now on. */
+const watchSync = (page) => page.evaluate(() => {
+  const el = document.getElementById('detail-sync');
+  window.__sync = [];
+  const note = () => {
+    const v = el.classList.contains('gl-hidden') ? 'hidden' : el.textContent;
+    if (window.__sync[window.__sync.length - 1] !== v) window.__sync.push(v);
+  };
+  new MutationObserver(note).observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
+  note();
+});
+
+test('preload: every other switcher session is fetched without a tap; later polls refetch only the one whose activityAt moved', async () => {
+  const context = await preloadContext();
+  const h = await routePreload(context);
+  const page = await context.newPage();
+  await page.clock.install();
+  await page.goto(SESSION_URL);
+  await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await waitFor(() => h.calls['sess-a'] === 1 && h.calls['sess-b'] === 1 && h.calls['sess-c'] === 1, 'every session preloaded by the list load');
+  await openRow(page, 'listen - transcript sheet');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await waitFor(() => h.calls['sess-a'] === 2, 'the open session\'s own fetch');
+  await page.waitForTimeout(300);
+  assert.deepEqual(h.calls, { 'sess-a': 2, 'sess-b': 1, 'sess-c': 1 }, 'opening refetches only the open session');
+  await page.clock.runFor(15500); // the open session's idle poll, then its /recent refresh
+  await waitFor(() => h.calls['sess-a'] === 3, 'the open session\'s poll');
+  await page.waitForTimeout(300);
+  assert.deepEqual(h.calls, { 'sess-a': 3, 'sess-b': 1, 'sess-c': 1 }, 'an unchanged activityAt is not refetched');
+  h.sessions.find((s) => s.sessionId === 'sess-b').activityAt = 4500;
+  await page.clock.runFor(15500);
+  await waitFor(() => h.calls['sess-b'] === 2, 'the session whose activityAt moved');
+  await page.waitForTimeout(300);
+  assert.deepEqual(h.calls, { 'sess-a': 4, 'sess-b': 2, 'sess-c': 1 }, 'only the bumped session is refetched');
+  await context.close();
+});
+
+test('switching to a preloaded session paints its messages at once, with no spinner, while its live fetch is still out', async () => {
+  const context = await preloadContext();
+  const h = await routePreload(context);
+  const page = await newSessionPage(context);
+  await waitFor(() => h.calls['sess-b'] === 1, 'sess-b preloaded');
+  await page.waitForFunction((k) => !!JSON.parse(localStorage.getItem(k) || '{}')['sess-b'], TRANSCRIPT_CACHE);
+  await openRow(page, 'listen - transcript sheet');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  let release;
+  h.gates['sess-b'] = new Promise((r) => { release = r; });
+  await page.click('.gl-sw-cell[data-session-id="sess-b"]');
+  await waitFor(() => h.calls['sess-b'] === 2, 'the switch\'s live fetch (held)');
+  assert.equal(await page.locator('#detail-name').textContent(), 'events - blurbs');
+  assert.deepEqual(await page.locator('#detail-scroll .gl-bubble').allTextContents(), ['ask of sess-b']);
+  assert.equal(await page.locator('#detail-scroll .gl-sw-loading').count(), 0, 'no spinner over a saved copy');
+  release();
+  await context.close();
+});
+
+// A saved copy of events - blurbs that the list says is out of date (copy covers activityAt 100, list says 4000).
+const staleSeed = () => ({ 'sess-b': { json: { session: PRE[1], messages: preMsgs('sess-b'), truncated: false }, at: 100, fetchedAt: Date.now() } });
+
+test('a saved copy known to be stale says "updating"; the fresh answer says "updated" and tints only the new message, then the chip hides', async () => {
+  const context = await preloadContext({ seed: staleSeed() });
+  const h = await routePreload(context);
+  let release;
+  h.gates['sess-b'] = new Promise((r) => { release = r; }); // holds the list load's preload and the tap's fetch alike
+  const page = await newSessionPage(context);
+  await openRow(page, 'events - blurbs');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await watchSync(page);
+  const chip = page.locator('#detail-sync');
+  assert.equal(await chip.textContent(), 'updating');
+  assert.equal(await chip.evaluate((el) => el.classList.contains('updating') && !el.classList.contains('gl-hidden')), true);
+  assert.equal(await page.locator('#detail-scroll .gl-bubble').count(), 1, 'the saved copy is on screen');
+  h.messages['sess-b'] = [...preMsgs('sess-b'), { uuid: 'sess-b3', role: 'assistant', text: 'brand new reply', tools: [], at: '2026-10-04T10:02:00Z' }];
+  release();
+  await page.waitForFunction(() => document.getElementById('detail-sync').textContent === 'updated');
+  assert.equal(await chip.evaluate((el) => el.classList.contains('updated')), true);
+  assert.deepEqual(await page.locator('#detail-scroll .gl-msg.fresh').allTextContents(), ['brand new reply']);
+  assert.equal(await page.locator('#detail-scroll .gl-msg').count(), 3, 'ask, reply, new reply: only the last is fresh');
+  await page.waitForFunction(() => document.getElementById('detail-sync').classList.contains('gl-hidden'), null, { timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => window.__sync), ['updating', 'updated', 'hidden']);
+  await context.close();
+});
+
+test('a stale copy that the box confirms unchanged: the chip goes from "updating" to hidden and never says "updated"', async () => {
+  const context = await preloadContext({ seed: staleSeed() });
+  const h = await routePreload(context);
+  let release;
+  h.gates['sess-b'] = new Promise((r) => { release = r; });
+  const page = await newSessionPage(context);
+  await openRow(page, 'events - blurbs');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await watchSync(page);
+  assert.equal(await page.locator('#detail-sync').textContent(), 'updating');
+  release();
+  await page.waitForFunction(() => document.getElementById('detail-sync').classList.contains('gl-hidden'));
+  assert.deepEqual(await page.evaluate(() => window.__sync), ['updating', 'hidden']);
+  assert.equal(await page.locator('#detail-scroll .gl-msg.fresh').count(), 0);
   await context.close();
 });
 
