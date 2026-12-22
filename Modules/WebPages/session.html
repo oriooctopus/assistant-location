@@ -659,6 +659,17 @@
   }
   .gl-sw-cell.dim .gl-av, .gl-sw-cell.dim .gl-sw-label { opacity: 0.4; }
   .gl-sw-cell.held { background: rgba(127, 127, 127, 0.18); border-radius: 12px; }
+  /* The lifted cell stays opaque and drops its caption: a see-through avatar or a label over the neighbour's reads as a glitch. */
+  .gl-sw-cell.drag { position: relative; z-index: 5; }
+  .gl-sw-cell.drag .gl-sw-avwrap { transform: scale(1.12); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5)); }
+  .gl-sw-cell.drag .gl-sw-label { visibility: hidden; }
+  /* The X replaces the selected ring (else it fringes the disc) and sits under the status dot so the dot keeps its ring. */
+  .gl-sw-cell.armed .gl-sw-avwrap::before { display: none; }
+  .gl-sw-cell.armed .gl-sw-dot { z-index: 4; }
+  .gl-sw-cell.armed .gl-sw-avwrap::after {
+    content: ''; position: absolute; inset: 0; border-radius: 50%; z-index: 3; pointer-events: none;
+    background: var(--gl-danger) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7L7 17'/%3E%3C/svg%3E") center / 22px 22px no-repeat;
+  }
   .gl-sw-avwrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
   .gl-av { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; box-sizing: border-box; }
   .gl-av > svg { width: 55%; height: 55%; }
@@ -5613,6 +5624,8 @@
   var CLEARED_SHOW_MS = 24 * 3600 * 1000; // a cleared done session stays in the row (dimmed) this long
   var SENT_BAR_MS = 5000;
   var SWITCH_HOLD_MS = 500;
+  var ORDER_KEY = 'gl-session-switcher-order-v1'; // session ids in the order the row was last dragged into
+  var CLOSE_ARM_MS = 2500;
   var CAUGHT_POLL_MS = 15000;
   var LABEL_STOPWORDS = ' a an the of for to in on and did we do is it my with session design fix add update actually just really can you this that are was how why what i me be not up out new ';
   var swCellsEl = document.getElementById('sw-cells');
@@ -5636,6 +5649,7 @@
   var repliedAt = {}; // sessionId -> activityAt when replied: the row shows it working until the box says otherwise
   var swSig = ''; // what the row last painted, so a poll that changes nothing leaves the cells (and a press on one) alone
   var swSentTimer = null, swPollTimer = null, swMenuOpenedAt = 0, swRenameId = null;
+  var swArmedId = null, swArmTimer = null, swDragging = false;
 
   function readMap(key) { return JSON.parse(localStorage.getItem(key) || '{}'); }
   function writeMap(key, map) { localStorage.setItem(key, JSON.stringify(map)); }
@@ -5719,7 +5733,12 @@
       if (st === 'done' && !ready && !cur && rank !== 0 && now - at > CLEARED_SHOW_MS) return;
       cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, rank: rank, group: st === 'blocked' ? 0 : ready ? 1 : 2 });
     });
-    cells.sort(function (a, b) { return a.rank - b.rank || a.group - b.group || a.at - b.at; });
+    var order = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]');
+    function placed(c) { var i = order.indexOf(c.id); return i === -1 ? Infinity : i; }
+    cells.sort(function (a, b) {
+      var pa = placed(a), pb = placed(b);
+      return a.rank - b.rank || (pa === pb ? 0 : pa - pb) || a.group - b.group || a.at - b.at;
+    });
     return { cells: cells, ready: cells.filter(function (c) { return c.ready; }) };
   }
   /** The ready session after `curId` in queue order, wrapping; null when there is none besides it. */
@@ -5743,6 +5762,7 @@
   }
 
   function renderSwitcher() {
+    if (swDragging) return; // the dragged cell must outlive the poll
     document.body.classList.toggle('queue-on', queueMode);
     swToggleEl.setAttribute('aria-pressed', String(queueMode));
     var model = switcherModel();
@@ -5779,23 +5799,92 @@
     lab.textContent = label;
     b.appendChild(wrap);
     b.appendChild(lab);
-    var timer = null, held = false, sx = 0, sy = 0;
+    if (c.cur && c.id === swArmedId) b.classList.add('armed');
+    b.dataset.rank = c.rank;
+    // Hold opens the menu; moving while still held turns the hold into a drag that reorders the row.
+    var timer = null, held = false, down = false, dragging = false, sx = 0, sy = 0, anchorX = 0;
     function stop() { clearTimeout(timer); timer = null; }
+    function swappable(el) { return el && el.dataset.rank === b.dataset.rank ? el : null; }
+    function centre(el) { var r = el.getBoundingClientRect(); return r.left + r.width / 2; }
+    /** Moves a neighbour to the other side of the dragged cell (the dragged cell itself never leaves the DOM, which would drop its pointer capture). */
+    function swap(neighbour, before) {
+      var was = b.offsetLeft;
+      swCellsEl.insertBefore(neighbour, before);
+      anchorX += b.offsetLeft - was;
+    }
+    function endDrag() {
+      down = false;
+      if (!dragging) return;
+      dragging = false;
+      swDragging = false;
+      localStorage.setItem(ORDER_KEY, JSON.stringify(Array.prototype.map.call(swCellsEl.children, function (el) { return el.dataset.sessionId; })));
+      swSig = '';
+      renderSwitcher();
+    }
     b.addEventListener('pointerdown', function (e) {
-      held = false; sx = e.clientX; sy = e.clientY;
+      held = false; down = true; sx = e.clientX; sy = e.clientY;
       stop();
-      timer = setTimeout(function () { timer = null; held = true; openSwitchMenu(c.s, b, true); }, SWITCH_HOLD_MS);
+      timer = setTimeout(function () {
+        timer = null; held = true;
+        disarmClose();
+        b.setPointerCapture(e.pointerId);
+        openSwitchMenu(c.s, b, true);
+      }, SWITCH_HOLD_MS);
     });
-    b.addEventListener('pointermove', function (e) { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) stop(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) { b.addEventListener(t, stop); });
+    b.addEventListener('pointermove', function (e) {
+      var moved = Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8;
+      if (!held) { if (moved) stop(); return; }
+      if (!down) return;
+      if (!dragging) {
+        if (!moved) return;
+        dragging = true;
+        swDragging = true;
+        anchorX = sx; // the press point, so the cell sits under the finger rather than 8px behind it
+        closeSwitchMenu();
+        b.classList.add('drag');
+      }
+      b.style.transform = 'translateX(' + (e.clientX - anchorX) + 'px)';
+      var prev = swappable(b.previousElementSibling), next = swappable(b.nextElementSibling);
+      if (prev && centre(b) < centre(prev)) swap(prev, b.nextSibling);
+      else if (next && centre(b) > centre(next)) swap(next, b);
+      b.style.transform = 'translateX(' + (e.clientX - anchorX) + 'px)';
+    });
+    // A held finger that moves would otherwise scroll the row and cancel the pointer.
+    b.addEventListener('touchmove', function (e) { if (held && down) e.preventDefault(); }, { passive: false });
+    ['pointerup', 'pointercancel'].forEach(function (t) { b.addEventListener(t, function () { stop(); endDrag(); }); });
+    b.addEventListener('pointerleave', stop);
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     b.addEventListener('click', function () {
       if (held) { held = false; return; }
-      if (c.cur) return;
+      if (c.cur) {
+        if (swArmedId === c.id) closeFromSwitcher(c); else armClose(c.id, b);
+        return;
+      }
       if (queueMode) clearIfDone(switcherModel().cells.filter(function (x) { return x.cur; })[0]);
       switchTo(c.s);
     });
     return b;
+  }
+
+  // A tap on the open session's cell shows an X over it for a moment; a tap on the X closes the session.
+  function disarmClose() {
+    clearTimeout(swArmTimer);
+    swArmedId = null;
+    Array.prototype.forEach.call(swCellsEl.querySelectorAll('.armed'), function (el) { el.classList.remove('armed'); });
+  }
+  function armClose(id, cellEl) {
+    disarmClose();
+    swArmedId = id;
+    cellEl.classList.add('armed');
+    swArmTimer = setTimeout(disarmClose, CLOSE_ARM_MS);
+  }
+  function closeFromSwitcher(c) {
+    disarmClose();
+    var cells = switcherModel().cells;
+    var i = cells.map(function (x) { return x.id; }).indexOf(c.id);
+    var next = cells[i + 1] || cells[i - 1];
+    commitClose(c.s);
+    if (next) switchTo(next.s); else closeDetail();
   }
 
   /** Keeps the current cell fully visible without moving the row when it already is. */
@@ -5814,6 +5903,7 @@
   }
   /** Opens another session in place: no launcher flash, the old one's draft is already saved per session. */
   function switchTo(s) {
+    disarmClose();
     leaveDetail();
     clearError('transcript');
     clearError('reply');

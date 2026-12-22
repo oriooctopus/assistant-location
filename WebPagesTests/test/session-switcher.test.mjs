@@ -630,3 +630,105 @@ test('avatar menu offline: Hide on a pinned session drops the pin and moves its 
   assert.deepEqual(await cellIds(page), ['d-new', 'b-old', 'b-new', 'd-old', 'w-1']);
   await context.close();
 });
+
+// ---- tap-to-close + hold-drag reorder --------------------------------------
+const armed = (page, id) => cell(page, id).evaluate((e) => e.classList.contains('armed'));
+const closes = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-closes-v1') || '{}'));
+async function dragCell(page, id, toId) {
+  const box = await cell(page, id).boundingBox();
+  const to = await cell(page, toId).boundingBox();
+  const y = box.y + 20;
+  await page.mouse.move(box.x + 20, y);
+  await page.mouse.down();
+  await page.waitForSelector('#sw-menu-backdrop:not([hidden])');
+  const tx = to.x - 10; // well past the target's centre
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 20 + ((tx - box.x - 20) * i) / 10, y);
+  await page.mouse.up();
+}
+
+test('tap on the current cell arms the close X, other cells only switch, and it disarms by itself', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await cell(page, 'd-old').click();
+  assert.equal(await armed(page, 'd-old'), false, 'a switching tap does not arm');
+  await cell(page, 'b-new').click();
+  assert.equal(await armed(page, 'b-new'), false);
+  await cell(page, 'b-new').click();
+  assert.equal(await armed(page, 'b-new'), true);
+  await page.waitForTimeout(2700);
+  assert.equal(await armed(page, 'b-new'), false);
+  assert.equal(await curId(page), 'b-new');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('detail-mode')), true);
+  await context.close();
+});
+
+test('tap, tap on the current cell closes it and opens the neighbour', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await cell(page, 'b-new').click();
+  await cell(page, 'b-new').click();
+  assert.ok('b-new' in await closes(page), 'close recorded');
+  assert.deepEqual(await cellIds(page), ['b-old', 'd-old', 'd-new', 'w-1']);
+  assert.equal(await curId(page), 'd-old');
+  assert.equal(await page.locator('#detail-name').textContent(), 'scenario simulator eval calibration');
+  await context.close();
+});
+
+test('offline, tap-tap close still updates the row and the detail', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await cell(page, 'd-old').click(); // cache d-old's transcript
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  await cell(page, 'b-new').click();
+  h.offline = true;
+  await context.setOffline(true);
+  await cell(page, 'b-new').click();
+  assert.equal(await armed(page, 'b-new'), true);
+  await cell(page, 'b-new').click();
+  assert.deepEqual(await cellIds(page), ['b-old', 'd-old', 'd-new', 'w-1']);
+  assert.equal(await curId(page), 'd-old');
+  assert.equal(await page.locator('#detail-name').textContent(), 'scenario simulator eval calibration');
+  await context.close();
+});
+
+test('closing the only session in the row returns to the list', async () => {
+  const { context, page } = await setup([BLOCKED_NEW]);
+  await openRow(page, 'launcher - session toggle design');
+  await cell(page, 'b-new').click();
+  await cell(page, 'b-new').click();
+  assert.ok('b-new' in await closes(page));
+  await page.waitForFunction(() => !document.body.classList.contains('detail-mode'));
+  await context.close();
+});
+
+test('hold then drag: menu closes, the cell reorders, the order survives a reload and clicks still work', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await dragCell(page, 'd-new', 'b-old');
+  await page.waitForSelector('#sw-menu-backdrop', { state: 'hidden' });
+  const ids = await cellIds(page);
+  assert.equal(ids[0], 'd-new', 'dragged past b-old: ' + ids);
+  assert.equal(await cell(page, 'd-new').evaluate((e) => e.classList.contains('drag')), false);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-switcher-order-v1'))), ids);
+  await cell(page, 'd-old').click();
+  assert.equal(await curId(page), 'd-old', 'no swallowed click after the drag');
+  await page.reload();
+  await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
+  await openRow(page, 'launcher - session toggle design');
+  assert.deepEqual(await cellIds(page), ids);
+  await context.close();
+});
+
+test('an armed cell that is held and dragged reorders instead of closing', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'launcher - session toggle design');
+  await cell(page, 'b-new').click();
+  assert.equal(await armed(page, 'b-new'), true);
+  await dragCell(page, 'b-new', 'b-old');
+  await page.waitForSelector('#sw-menu-backdrop', { state: 'hidden' });
+  assert.equal((await cellIds(page))[0], 'b-new');
+  assert.equal(await armed(page, 'b-new'), false);
+  assert.equal(await curId(page), 'b-new');
+  assert.deepEqual(await closes(page), {});
+  await context.close();
+});
