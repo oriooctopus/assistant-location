@@ -2216,9 +2216,61 @@ test('the jump caret shows only while my last message is off-screen, points towa
   await context.close();
 });
 
+test('compact view (default) folds each run of tool calls into one line; a tap opens the run; the header toggle shows every call and persists', async () => {
+  const at = '2026-10-04T10:01:00Z';
+  const tool = (name, summary) => ({ name, summary });
+  const messages = [
+    { uuid: 'u1', role: 'user', text: 'research it', tools: [], at },
+    { uuid: 'a1', role: 'assistant', text: 'Looking into it.', tools: [tool('ToolSearch', 'select:WebSearch')], at },
+    // tool-only messages, as the box sends one per batch of calls
+    { uuid: 'a2', role: 'assistant', text: '', tools: [tool('WebSearch', 'q1'), tool('WebSearch', 'q2'), tool('mcp__claude_ai_Wispr_Flow__search_meetings', 'x')], at },
+    { uuid: 'a3', role: 'assistant', text: '', tools: [tool('WebFetch', 'https://a.example')], at },
+    { uuid: 'a4', role: 'assistant', text: 'Research is done.', tools: [tool('Bash', 'Read the rules')], at },
+    { uuid: 'a5', role: 'assistant', text: '', tools: [tool('Write', '/tmp/note.md'), tool('Write', '/tmp/b.md')], at },
+  ];
+  const { context, page } = await openDetailPage({ messages });
+  const runs = page.locator('#detail-scroll .gl-tool-run');
+  assert.equal(await page.locator('#detail-compact').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await runs.allTextContents(), [
+    'ToolSearch · select:WebSearch',
+    '5 steps · WebSearch ×2, search_meetings, WebFetch, Bash',
+    '2 steps · Write ×2',                       // trailing calls with no reply yet still show
+  ]);
+  assert.equal(await page.locator('#detail-scroll .gl-tool-line').count(), 0);
+  assert.equal(await page.locator('#detail-scroll .gl-msg-assistant').count(), 3, 'tool-only messages leave no empty block');
+  // The run line sits directly above the reply it led to.
+  assert.equal(await runs.nth(1).evaluate((el) => el.nextElementSibling.textContent), 'Research is done.');
+
+  // A tap opens that run only, with the network down (nothing to fetch), and a second tap closes it.
+  await context.setOffline(true);
+  await runs.nth(1).click();
+  assert.deepEqual(await runs.nth(1).locator('.gl-tool-line').allTextContents(), [
+    'WebSearch · q1', 'WebSearch · q2', 'mcp__claude_ai_Wispr_Flow__search_meetings · x', 'WebFetch · https://a.example', 'Bash · Read the rules',
+  ]);
+  assert.equal(await runs.nth(0).locator('.gl-tool-line').count(), 0);
+  await runs.nth(1).click();
+  assert.equal(await runs.nth(1).textContent(), '5 steps · WebSearch ×2, search_meetings, WebFetch, Bash');
+
+  // Header toggle: every call back on its own line, at once and offline.
+  await page.click('#detail-compact');
+  assert.equal(await page.locator('#detail-compact').getAttribute('aria-pressed'), 'false');
+  assert.equal(await runs.count(), 0);
+  assert.equal(await page.locator('#detail-scroll .gl-tool-line').count(), 8);
+  await context.setOffline(false);
+
+  // The choice survives a reload.
+  await page.reload();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.equal(await page.locator('#detail-compact').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('#detail-scroll .gl-tool-line').count(), 8);
+  await context.close();
+});
+
 test('assistant text is escaped, fenced blocks and inline code are formatted, tools render as muted lines, truncation note shows', async () => {
   const { context, page } = await openDetailPage({ truncated: true });
-  assert.equal(await page.locator('.gl-tool-line').textContent(), 'Bash · git status');
+  assert.equal(await page.locator('.gl-tool-run').textContent(), 'Bash · git status');
   assert.equal(await page.locator('.gl-codeblock').textContent(), 'const a = "<b>x</b>";');
   assert.equal(await page.locator('.gl-msg-assistant code:not(.gl-codeblock)').textContent(), 'npm test');
   assert.equal(await page.locator('#detail-scroll b').count(), 0, 'transcript text must never become markup');
