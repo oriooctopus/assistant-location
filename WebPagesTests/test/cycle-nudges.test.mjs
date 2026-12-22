@@ -54,7 +54,7 @@ describe('nudges', () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     return { context, page, requests, who };
   }
   const library = async (page) => { await page.click('[data-a="tab:todo"]'); await page.click('[data-a="todoseg:rem"]'); await page.waitForSelector('.nd [data-nid], .nd .empty'); };

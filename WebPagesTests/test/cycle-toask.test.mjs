@@ -1,7 +1,8 @@
-// Home's one pinned "To <partner>" row: it opens a composer with Do | Read (Do by default). Do makes the same to do the New to-do
+// The "To <partner>" composer (no Home button any more; opened by route): it opens a composer with Do | Read (Do by default). Do makes the same to do the New to-do
 // sheet makes for the partner; Read sends a reminder. WebKit only (set GL_WEBKIT_PW/GL_WEBKIT_EXEC); skipped without it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { openToAsk } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +58,7 @@ describe('to partner', { skip: !haveWebkit }, () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     return { context, page };
   }
   const dump = async (page) => { await page.waitForTimeout(500); return page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('cycle:')).map((k) => [k.slice(6), JSON.parse(localStorage.getItem(k))]))); };
@@ -66,11 +67,11 @@ describe('to partner', { skip: !haveWebkit }, () => {
   const shot = (page, name) => SHOTS && page.screenshot({ path: path.join(SHOTS, name) });
 
 
-  test('Home pins Log fight, To <name> and I\u2019m upset; the composer opens on Do', async () => {
+  test('Home pins only Check in; the composer opens on Do', async () => {
     const { context, page } = await open();
     const labels = await page.$$eval('.pin .row', (els) => els.map((e) => e.textContent.trim()));
-    assert.deepEqual(labels, ['Log fight', 'To Alexandria Rae', 'I\u2019m upset']);
-    await page.click('.pin [data-a="toask"]');
+    assert.deepEqual(labels, ['Check in']);
+    await openToAsk(page);
     assert.equal(await page.textContent('.seg .on'), 'Do');
     assert.equal((await page.textContent('.dchip')).trim(), '', 'unset Due is a calendar button with no text');
     assert.equal(await page.$$eval('.dchip .dcb svg', (e) => e.length), 1);
@@ -82,14 +83,16 @@ describe('to partner', { skip: !haveWebkit }, () => {
     await page.click('[data-a="tokind:read"]');
     assert.equal(await page.isVisible('.dchip'), false, 'Read hides the Due chip');
     assert.equal(await segW(), wDo, 'the switch keeps its width in Read');
-    await page.click('[data-a="back"]'); await page.click('.pin [data-a="toask"]');
+    // Open the composer again while still on it (Read picked): the route action must reset to Do. Going Back first is not used:
+    // Back is history.go(-1), which WebKit-WPE does not complete on file:// pages here, so the composer would just stay open.
+    await page.evaluate(() => { const m = document.querySelector('main'); m.insertAdjacentHTML('beforeend', '<span id="open-toask" data-a="toask">x</span>'); const el = document.getElementById('open-toask'); el.click(); el.remove(); });
     assert.equal(await page.textContent('.seg .on'), 'Do', 'Do again on every open');
     await context.close();
   });
 
   test('Due chip: a picked date shows in the chip, clear resets it, and the created task carries it', async () => {
     const { context, page } = await open();
-    await page.click('.pin [data-a="toask"]');
+    await openToAsk(page);
     await page.fill('textarea[data-d="nbody"]', 'Book paintball');
     await page.fill('.dchip input[type=date]', '2026-11-14');
     await page.waitForFunction(() => document.querySelector('.dchip.on'));
@@ -110,7 +113,7 @@ describe('to partner', { skip: !haveWebkit }, () => {
     for (const w of [375, 430]) {
       const { context, page } = await open();
       await page.setViewportSize({ width: w, height: 844 });
-      await page.click('.pin [data-a="toask"]');
+      await openToAsk(page);
       const segW = () => page.$eval('.torow .seg', (e) => e.getBoundingClientRect().width);
       const m = () => page.evaluate(() => { const d = document.querySelector('.dib').getBoundingClientRect(), p = document.querySelector('.dcb .pv').getBoundingClientRect(), x = document.querySelector('.dx').getBoundingClientRect(), xs = document.querySelector('.dx svg').getBoundingClientRect(), s = document.querySelector('.seg .on').getBoundingClientRect(), dfill = { left: d.left + 2, right: d.right - 2 }; return { dibW: d.width, dibH: d.height, fill: parseFloat(getComputedStyle(document.querySelector('.dib'), '::before').height), pill: s.height, fits: p.left >= d.left && xs.right <= d.right && p.right <= xs.left, gap: x.left - p.right, lpad: p.left - dfill.left, rpad: dfill.right - xs.right, xw: x.width, xh: x.height, label: document.querySelector('.dcb .pv').textContent.trim() }; });
       const unset = await segW();
@@ -138,7 +141,7 @@ describe('to partner', { skip: !haveWebkit }, () => {
 
   test('Send with Do creates a task for the partner', async () => {
     const { context, page } = await open();
-    await page.click('.pin [data-a="toask"]');
+    await openToAsk(page);
     await page.fill('textarea[data-d="nbody"]', 'Book paintball');
     await page.click('[data-a="toasksend"]');
     await page.waitForSelector('.pin');
@@ -152,7 +155,7 @@ describe('to partner', { skip: !haveWebkit }, () => {
 
   test('Send with Read creates a reminder and sends it to the partner', async () => {
     const { context, page } = await open();
-    await page.click('.pin [data-a="toask"]');
+    await openToAsk(page);
     await page.fill('textarea[data-d="nbody"]', 'Good day yesterday');
     await page.click('[data-a="tokind:read"]');
     assert.equal(await page.inputValue('textarea[data-d="nbody"]'), 'Good day yesterday');

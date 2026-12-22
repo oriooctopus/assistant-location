@@ -2,6 +2,7 @@
 // WebKit only (set GL_WEBKIT_PW/GL_WEBKIT_EXEC); skipped without it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,20 +62,20 @@ describe('webkit', { skip: !haveWebkit }, () => {
 
   test('fight: draft survives back, tab and relaunch; saving clears it', async () => {
     const { context, page } = await open();
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.fill('textarea[data-d="note"]', 'She said');
     await page.click('[data-a="chip:apologize"]'); // a change with no input event, after typing
     await page.click('[data-a="back"]');
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     assert.equal(await fieldVal(page, 'note'), 'She said');
     assert.ok(await page.locator('[data-a="chip:apologize"].on').count(), 'chip restored');
     await page.reload(); await page.waitForSelector('.rows .row');
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     assert.equal(await fieldVal(page, 'note'), 'She said', 'survives a relaunch');
     await page.click('.p2.s2 .save');
     await page.waitForSelector('.rows .row');
     assert.deepEqual(await drafts(page), {});
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     assert.equal(await fieldVal(page, 'note'), '');
     await context.close();
   });
@@ -174,7 +175,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
 
   test('nothing typed writes no draft, and auth fields never reach disk', async () => {
     const { context, page } = await open();
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.click('[data-a="back"]');
     assert.deepEqual(await drafts(page), {});
     await context.close();

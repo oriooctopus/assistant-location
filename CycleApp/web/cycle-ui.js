@@ -861,7 +861,7 @@ SCREEN.home = function () {
   return phone('pts', '<header class="hd"><div class="ttl"><span class="mark"><svg><use href="#arwh"/></svg></span><div><h2>Home</h2><p class="dl">' + fmtDay(t) + '</p></div></div><span class="gear" data-a="go:more">' + ic('cog') + '</span></header>' + tiles +
     '<div class="nd"><p class="lab">To do' + (nTodo ? ' <em>&middot; ' + nTodo + '</em>' : '') + '</p>' + (upRows + html || '<p class="empty">None</p>') + '</div>',
     // How to add must be obvious on opening, so the adders sit outside the scroller, pinned above the tab bar at any list length.
-    { sheet: ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : '', pin: '<div class="rows pin">' + addRow('Log fight', 'go:fight') + addRow('To ' + pn(), 'toask') + '</div><div class="rows pin up">' + addRow('Check in', 'upset') + '</div>' });
+    { sheet: ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : '', pin: '<div class="rows pin">' + addRow('Check in', 'upset') + '</div>' });
 };
 
 // The Points summary chip: muted "None" at 0/0, else pink "+earn / \u2212lose". The input listener refreshes it in place (setPtsChip).

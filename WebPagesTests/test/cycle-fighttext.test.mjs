@@ -2,6 +2,7 @@
 // Runs in WebKit only (set GL_WEBKIT_PW/GL_WEBKIT_EXEC, e.g. via ~/.claude/bin/cycle-webkit.sh); skipped without it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +52,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   test('Log a fight: no toggle; saving writes text_on true and opens the fight page, which shows Finding texts until the box writes them', async () => {
     const { context, page } = await open();
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     assert.equal(await present(page, '[data-a="texton"]'), false);
     await page.click('[data-a="fightsave"]');

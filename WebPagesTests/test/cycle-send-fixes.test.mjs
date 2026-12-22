@@ -56,7 +56,7 @@ describe('reminder send fixes', () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     return { context, page, ctl };
   }
   const nudgeCard = async (page) => {

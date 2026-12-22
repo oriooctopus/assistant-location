@@ -3,6 +3,7 @@
 // WebKit only (GL_WEBKIT_PW/GL_WEBKIT_EXEC, see ~/.claude/bin/cycle-webkit.sh); skipped without it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,7 +89,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
     return { context, page, sent };
   }
-  const ready = (page) => page.waitForSelector('[data-a="go:fight"], .errscreen');
+  const ready = (page) => page.waitForSelector('[data-a="upset"], .errscreen');
   const shared = async (page) => (await page.waitForTimeout(400), page.evaluate(() => JSON.parse(localStorage.getItem('cycle:shared.u-me'))));
   const priv = async (page) => (await page.waitForTimeout(400), page.evaluate(() => JSON.parse(localStorage.getItem('cycle:priv.u-me'))));
   const wait = (page, ms) => page.waitForTimeout(ms);
@@ -408,7 +409,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await page.locator('.errbar[role="alert"]').count(), 0, 'leaving with no note is not an error');
     assert.equal((await priv(page)).fights[0].intensity, 1, 'the picked intensity survives leaving');
     assert.deepEqual(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.fight_notes)), [], 'and no empty note is written');
-    await page.reload(); await ready(page);
+    await page.reload(); await page.waitForSelector('[data-a="tab:fights"]'); // a reload restores the Fights route, where Home's Check in pin is absent
     await page.click('[data-a="tab:fights"]'); await page.waitForSelector('.rf');
     assert.equal(await page.locator('[data-a="openfight:fm"] .ix i.f').count(), 1, 'list reflects the edit after reload');
     await context.close();
@@ -600,7 +601,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
   test('D3 a fight logged with a note shows the same date and time in the detail header and on the note', async () => {
     const { context, page } = await open({ offline: true });
     await ready(page);
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.click('[data-a="int:3"]');
     await page.fill('[data-d="note"]', 'about the dishes');
     await page.click('[data-a="fightsave"]');
@@ -613,7 +614,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     assert.ok(note.endsWith(head), 'note stamp "' + note + '" should end with header "' + head + '"');
     await context.close();
   });
-  test('D1 Home keeps Log fight / To <partner> visible above the tab bar however long the list, and the list scrolls clear of them', async () => {
+  test('D1 Home keeps Check in visible above the tab bar however long the list, and the list scrolls clear of them', async () => {
     const dues = Array.from({ length: 9 }, (_, i) => todo('due' + i, { due_date: '2026-10-21', title: 'Due thing number ' + i }));
     const { context, page } = await open({ sd: seed({ rows: { todos: dues } }), offline: true });
     await page.setViewportSize({ width: 375, height: 844 });
@@ -622,7 +623,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     const scr = await page.evaluate(() => { const s = document.querySelector('.scr'); return { sh: s.scrollHeight, ch: s.clientHeight }; });
     assert.ok(scr.sh > scr.ch + 200, 'seed must overflow the screen: ' + JSON.stringify(scr));
     const rows = await page.$$eval('.pin .row', (els) => els.map((e) => { const b = e.getBoundingClientRect(); return [e.textContent.trim(), b.top, b.bottom, b.left, b.right]; }));
-    assert.deepEqual(rows.map((r) => r[0]), ['Log fight', 'To Esme']);
+    assert.deepEqual(rows.map((r) => r[0]), ['Check in']);
     const tab = await box('.tabbar');
     for (const [name, top, bottom, left, right] of rows) {
       assert.ok(top >= 0 && bottom <= 844 && left >= 0 && right <= 375, name + ' inside the viewport');
@@ -631,7 +632,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     await page.evaluate(() => { const s = document.querySelector('.scr'); s.scrollTop = s.scrollHeight; });
     const pin = await box('.pin'), last = await box('.scr main > .nd:last-child');
     assert.ok(last.bottom <= pin.top, 'last card (' + last.bottom + ') scrolls fully clear of the pinned row (' + pin.top + ')');
-    await page.click('.pin [data-a="toask"]'); // still tappable while the list is scrolled
+    await page.click('.pin [data-a="upset"]'); // still tappable while the list is scrolled
     await page.waitForSelector('.pin', { state: 'detached' }); // navigated off Home
     await context.close();
   });

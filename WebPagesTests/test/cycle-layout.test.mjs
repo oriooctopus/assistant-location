@@ -2,6 +2,7 @@
 // sticky Save, Settings bottom room, New to do "For" segment. Chromium, plus WebKit when GL_WEBKIT_PW/GL_WEBKIT_EXEC are set.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector(couple ? '[data-a="go:fight"]' : 'input[data-d="name"]');
+    await page.waitForSelector(couple ? '[data-a="upset"]' : 'input[data-d="name"]');
     return { context, page };
   }
   // Tab-bar-less shortcut to a route: the delegated handler only needs a [data-a] element.
@@ -77,7 +78,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   test('Log fight at 375x667: the last field clears the sticky Save pill at max scroll', async () => {
     const { context, page } = await open(375, 667);
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     await page.click('[data-a="chip:custom"]');
     await maxScroll(page);
@@ -95,7 +96,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   for (const partner of ['Esme', 'Oliver', 'Alexandria Rae']) for (const [w, h] of [[375, 667], [390, 844]]) {
     test(`Log fight label and Save do not clip "${partner}" at ${w}x${h}`, async () => {
       const { context, page } = await open(w, h, true, partner);
-      await page.click('[data-a="go:fight"]');
+      await goFight(page);
       await page.waitForSelector('[data-a="fightsave"]');
       await maxScroll(page);
       const m = await page.evaluate(() => {
@@ -204,7 +205,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   test('Log fight sections are 22px apart (cycle.css wins over base.css 10px)', async () => {
     const { context, page } = await open(390, 844);
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     const gaps = await page.evaluate(() => { const s = [...document.querySelectorAll('.p2.s2 main > section')]; return s.slice(1).map((e, i) => e.getBoundingClientRect().top - s[i].getBoundingClientRect().bottom); });
     assert.deepEqual(gaps, gaps.map(() => 22));
@@ -213,7 +214,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   for (const sel of [3, 1, 5]) test(`Log fight intensity numerals clear the rule by >= 14px (selected ${sel}, 390px)`, async () => {
     const { context, page } = await open(390, 844);
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     await page.click(`[data-a="int:${sel}"]`);
     const gaps = await page.evaluate(() => {
@@ -233,7 +234,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const { context, page } = await open(393, 852);
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS.replaceAll('env(safe-area-inset-top)', inset + 'px') }));
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     // The band hangs off the header (.hd::before); a pseudo element has no bounding rect, so rotate its box by hand: the top of the rotated bounds.
     const top = await page.evaluate(() => {
       const hd = document.querySelector('.scr > main > .hd:first-child'), r = hd.getBoundingClientRect(), c = getComputedStyle(hd, '::before');

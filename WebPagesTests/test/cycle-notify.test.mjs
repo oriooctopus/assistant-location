@@ -4,6 +4,7 @@
 // kv lives in localStorage (survives reload like the native file), calls are recorded in window.__calls.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,7 +125,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
   });
 
   const logFight = async (page, note) => {
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     if (note) await page.fill('textarea[data-d="note"]', note);
     await page.click('[data-a="fightsave"]');

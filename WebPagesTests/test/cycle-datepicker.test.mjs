@@ -1,6 +1,7 @@
 // When chip: desktop mouse click opens the native picker via showPicker(); touch is left to the browser.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ describe('When chip picker', () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.click('[data-a="go:fight"]');
+    await goFight(page);
     await page.waitForSelector('[data-a="fightsave"]');
     return { context, page };
   }

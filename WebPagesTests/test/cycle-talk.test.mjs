@@ -3,6 +3,7 @@
 // (GL_WEBKIT_PW / GL_WEBKIT_EXEC), and Chromium too.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,10 +103,10 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     return { context, page, posts };
   }
-  const logFight = async (page) => { await page.click('[data-a="go:fight"]'); await page.waitForSelector('[data-a="fightsave"]'); };
+  const logFight = async (page) => { await goFight(page); await page.waitForSelector('[data-a="fightsave"]'); };
   const openTalk = async (page, field = 'note') => { await page.click(`[data-a="talk:${field}"]`); await page.waitForSelector('.tkbar'); };
   const sendTyped = async (page, text) => { await page.fill('[data-t="tk"]', text); await page.click('[data-a="tksend"]'); };
   const ok = (reply, draft = null) => ({ body: { reply, draft } });

@@ -2,6 +2,7 @@
 // Runs in Chromium, plus WebKit when GL_WEBKIT_PW/GL_WEBKIT_EXEC are set.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { goFight } from './cycle-nav.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +60,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     page.on('pageerror', (e) => { throw e; });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
     if (fight) {
-      await page.click('[data-a="go:fight"]');
+      await goFight(page);
       await page.waitForSelector('[data-a="fightsave"]');
     }
     return { context, page };
@@ -515,7 +516,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await typeNote(page);
     await page.evaluate(() => { document.querySelector('.scr').scrollTop = 0; });
     await tap(page, 'back');
-    await page.waitForSelector('[data-a="go:fight"]');
+    await page.waitForSelector('[data-a="upset"]');
     await context.close();
   });
 });

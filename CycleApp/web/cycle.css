@@ -982,7 +982,6 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .p2 .vt .vfu .lnk{display:inline-block;padding:14px 0 14px 12px;margin:-14px 0;color:var(--pk)}
 .p2 .vt .vfu .ta.nt textarea{min-height:5lh} /* the .grown floor: the box is the same height empty, focused and typed-in, so Save never moves */
 /* I'm upset: third full-width add row on Home, destination rows, reminder cards, suggestion rows. */
-.pts .rows.pin.up{padding-top:0;border-top:0}
 .tt-steps.up3{grid-template-columns:repeat(3,1fr)}
 .upk .upc{margin:0 0 16px;border:1px solid var(--ln,#2a2a2a);border-radius:16px;overflow:hidden;font-size:15px;line-height:1.45}
 .upk .upc.dis{opacity:.4}
@@ -1034,8 +1033,6 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .tt-steps.up4 .tt-s span{gap:2px}
 .tt-steps.up4 .tt-s .ic{width:11px;height:11px}
 .tt-steps .tt-s span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pts .rows.pin{gap:12px}
-.pts .rows.pin:not(.up){padding-bottom:12px}
 /* Just me: Oliver's private check-in journal on the fight page (justMeHtml) */
 .p2 .jm .jml{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:15px;border-bottom:2px solid #2a2a2a}
 .p2 .jm .jml span:last-child{font-weight:700}
