@@ -100,11 +100,18 @@ struct JournalControlBundle: WidgetBundle {
         // Lock Screen accessory widgets (accessoryCircular) — a separate
         // WidgetKit surface from the Controls above. See
         // JournalLockScreenWidget.swift.
+        LockScreenWidgets().body
+        SubwayWidget()
+        SubwayLiveActivity()
+    }
+}
+
+// Split out because a WidgetBundle body takes at most 10 widgets.
+struct LockScreenWidgets: WidgetBundle {
+    var body: some Widget {
         JournalVoiceLockScreenWidget()
         AddTodoLockScreenWidget()
         NewSessionLockScreenWidget()
         WorkOnLockScreenWidget()
-        SubwayWidget()
-        SubwayLiveActivity()
     }
 }
