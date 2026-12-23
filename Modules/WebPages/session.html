@@ -848,7 +848,7 @@
     border-top: 1px solid rgba(255, 59, 48, 0.22); border-top-left-radius: 0; border-top-right-radius: 0;
   }
   #gl-tailnet-banner:not(.gl-hidden) ~ #gl-error:not(.gl-hidden) .gl-btn-plain { font-size: 13px; padding: 0; }
-  #detail-reply:disabled, #detail-send:disabled { opacity: 0.45; }
+  #detail-reply:disabled, #detail-send:disabled, #detail-more-btn:disabled { opacity: 0.45; }
   /* Detail composer icons reuse .gl-icon-btn; the thumb row is the launcher's, minus its page margins. */
   #detail-composer .gl-icon-btn { flex: 0 0 auto; }
   /* Reply row: photo and mic are 32px wide (44px tall) and touch, so the input gets the width. */
@@ -861,6 +861,9 @@
   /* Text in the reply box: photo and mic fold into one flat plus (24px wide, 44 tall, glyph on the 16px gutter). */
   #detail-more-btn { display: none; flex: 0 0 auto; width: 24px; height: 44px; margin: 0 -2px 0 -4px; padding: 0; border: 0; background: none; color: var(--gl-text-dim); align-items: center; justify-content: center; }
   #detail-more-btn svg { width: 16px; height: 16px; display: block; }
+  /* The tap area runs to the screen edge and up to the input (40px), wider than the 24px layout box. */
+  #detail-more-btn { position: relative; }
+  #detail-more-btn::before { content: ''; position: absolute; top: 0; bottom: 0; left: -12px; right: -4px; }
   .gl-reply-row.collapsed > #detail-more-btn { display: flex; }
   .gl-reply-row.collapsed > #detail-attach-btn, .gl-reply-row.collapsed > #detail-record-btn { display: none; }
   #detail-thumbs { margin: 0 2px 8px 2px; }

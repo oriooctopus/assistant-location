@@ -2614,7 +2614,7 @@ test('reply row: typing collapses photo and mic into a flat plus, tapping it bri
   assert.ok(typingW >= emptyW + 30, 'textarea wider while typing: ' + emptyW + ' -> ' + typingW);
   await shot('a-typing-390');
   await page.focus('#detail-reply');
-  await page.click('#detail-more-btn');
+  await page.mouse.click(3, (await page.locator('#detail-more-btn').boundingBox()).y + 22); // the tap area reaches the screen edge
   assert.equal(await vis('detail-attach-btn'), true); assert.equal(await vis('detail-record-btn'), true); assert.equal(await vis('detail-more-btn'), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'detail-reply', 'focus kept');
   assert.equal(await page.inputValue('#detail-reply'), 'Please also check the second file. Then run the tests again.');
