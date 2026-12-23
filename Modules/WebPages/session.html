@@ -495,13 +495,14 @@
   #gl-close-toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Hide / Unhide at a row's right end: 44 wide and as tall as the row (the negative margins eat the row's padding, so it never grows the row). */
   .gl-row-hide {
-    flex: 0 0 auto; align-self: stretch; width: 44px; min-height: 44px; margin: -11px -10px -11px -6px; padding: 0; border: 0; background: none;
+    flex: 0 0 auto; align-self: stretch; width: 50px; min-height: 44px; margin: -11px -16px -11px -6px; padding: 0 0 0 6px; box-sizing: border-box; border: 0; background: none;
     display: flex; align-items: center; justify-content: center; color: var(--gl-text-dim);
     -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
   }
   .gl-row-hide:active { opacity: 0.5; }
-  .gl-recent-until { flex: 0 0 auto; margin-left: -4px; min-width: 26px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--gl-accent); }
-  .gl-recent-group-action { margin-left: auto; padding: 12px 0; font-size: 13px; font-weight: 600; color: var(--gl-accent); }
+  .gl-recent-until { flex: 0 0 auto; margin-left: auto; margin-right: -4px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--gl-accent); }
+  .gl-recent-until + .gl-recent-glyph { margin-left: 0; }
+  .gl-recent-group-action { margin-left: auto; padding: 14px 0 14px 12px; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--gl-accent); pointer-events: auto; } /* auto: a search's static header takes no taps, this still does */
   #gl-close-toast-undo { flex: 0 0 auto; min-width: 64px; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--gl-accent); font-size: 15px; font-weight: 600; }
 
   /* --- session detail view: transcript + reply composer ------------------
@@ -4861,19 +4862,16 @@
     row.appendChild(sessionAvatarEl(s, 28));
     if (body.children.length === 1) row.classList.add('gl-row-single');
     row.appendChild(body);
+    var until = s.kind !== 'pending' && s.kind !== 'submission' && isHidden(s) ? readUntils()[rowSessionId(s)] : 0;
+    if (until) {
+      var left = document.createElement('span');
+      left.className = 'gl-recent-until';
+      left.textContent = shortLeft(until);
+      row.appendChild(left);
+    }
     row.appendChild(glyph);
     row.appendChild(age);
-    if (s.kind !== 'pending' && s.kind !== 'submission') {
-      if (isHidden(s)) {
-        // Every Hidden row carries the slot (empty when untimed) so the age and glyph columns line up down the group.
-        var until = readUntils()[rowSessionId(s)];
-        var left = document.createElement('span');
-        left.className = 'gl-recent-until';
-        left.textContent = until ? shortLeft(until) : '';
-        row.appendChild(left);
-      }
-      row.appendChild(hideButtonEl(s));
-    }
+    if (s.kind !== 'pending' && s.kind !== 'submission') row.appendChild(hideButtonEl(s));
     if (s.kind === 'submission' && s.askSkill) return row; // answered by its chips, not by tapping the row
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
@@ -4994,6 +4992,7 @@
     clearTimeout(closeToastTimer);
     toastUndo = null;
     closeToastEl.classList.add('gl-hidden');
+    recentListEl.style.paddingBottom = '';
   }
   /** One toast at a time (a close or a hide): a second replaces it, while an earlier close keeps its own send timer. */
   function showToast(text, undo) {
@@ -5001,6 +5000,7 @@
     toastUndo = undo;
     closeToastTextEl.textContent = text;
     closeToastEl.classList.remove('gl-hidden');
+    recentListEl.style.paddingBottom = (closeToastEl.offsetHeight + 16) + 'px'; // the last row stays reachable above the toast
     closeToastTimer = setTimeout(hideCloseToast, CLOSE_UNDO_MS);
   }
   function commitClose(s) {
@@ -5108,8 +5108,14 @@
   }
   function unhideAll() {
     var hidden = readHidden();
-    Object.keys(hidden).forEach(function (id) { setHidden(hidden[id], false); });
+    var untils = readUntils();
+    var ids = Object.keys(hidden);
+    ids.forEach(function (id) { setHidden(hidden[id], false); });
     rerenderRecent();
+    showToast('Unhid ' + ids.length, function () {
+      ids.forEach(function (id) { setHidden(hidden[id], true, untils[id]); });
+      rerenderRecent();
+    });
   }
 
   /** Sends every close whose undo window has ended and gives the younger ones a timer for the rest of it. Runs at boot, after each commit, on online/foreground, and on the offline retry. */

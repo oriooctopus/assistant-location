@@ -269,3 +269,58 @@ test('dragging from the hide button starts no row swipe and opens nothing', asyn
   assert.equal(await row(page, DONE.name).count(), 1);
   await context.close();
 });
+
+const timedSeed = (rows, id, at) => seedHidden(rows) + `
+(function () { if (!localStorage.getItem('${UNTIL}')) localStorage.setItem('${UNTIL}', JSON.stringify({ '${id}': ${at} })); })();`;
+
+test('an untimed hidden row has no time-left element and its glyph and age sit where a shown row'+"'"+'s do; a timed one puts the time before the glyph', async () => {
+  const { context, page } = await setup(ALL, { seed: timedSeed([DONE, DONE2], DONE2.sessionId, NOW + 2 * 3600e3) });
+  await page.locator('.gl-recent-group-head', { hasText: 'Hidden' }).click();
+  assert.equal(await row(page, DONE.name).locator('.gl-recent-until').count(), 0);
+  const x = (name, sel) => row(page, name).locator(sel).evaluate((e) => e.getBoundingClientRect().left);
+  const shown = await page.evaluate(() => [...document.querySelectorAll('#session-recent-list .gl-row')].find((r) => r.textContent.includes('a terminal session')).querySelector('.gl-recent-glyph').getBoundingClientRect().left);
+  assert.equal(await x(DONE.name, '.gl-recent-glyph'), shown);
+  assert.equal(await x(DONE2.name, '.gl-recent-glyph'), shown);
+  const order = await row(page, DONE2.name).evaluate((r) => [...r.children].map((c) => c.className.split(' ')[0]));
+  assert.deepEqual(order.slice(-4), ['gl-recent-until', 'gl-recent-glyph', 'gl-recent-age', 'gl-row-hide']);
+  await context.close();
+});
+
+test('Unhide all shows Unhid n; Undo restores every row with its expiry and sends on:true', async () => {
+  const end = NOW + 5 * 3600e3;
+  const { context, page, h } = await setup(ALL, { seed: timedSeed([DONE, DONE2, TERMINAL], DONE.sessionId, end) });
+  await page.locator('.gl-recent-group-action', { hasText: 'Unhide all' }).click();
+  assert.match(await toast(page).textContent(), /^Unhid 3\s*Undo$/);
+  assert.deepEqual(await store(page, UNTIL), {});
+  await until(() => h.pins.length === 2);
+  h.pins.length = 0;
+  await toast(page).locator('button').click();
+  assert.equal(await groupOf(page, DONE.name), 'Hidden');
+  assert.equal(await groupOf(page, TERMINAL.name), 'Hidden');
+  assert.deepEqual(await store(page, UNTIL), { [DONE.sessionId]: end });
+  await until(() => h.pins.length === 2);
+  assert.deepEqual(h.pins.map((p) => p.id).sort(), [DONE.sessionId, DONE2.sessionId].sort());
+  assert.ok(h.pins.every((p) => p.on === true));
+  await context.close();
+});
+
+test('Unhide all is tappable under a search query (static header) and the folded Hidden group', async () => {
+  const { context, page } = await setup(ALL, { seed: seedHidden([DONE, DONE2]) });
+  await page.fill('#session-recent-search', 'icon picker');
+  assert.equal(await page.locator('.gl-recent-group-head.static .gl-recent-group-action').count(), 1);
+  await page.locator('.gl-recent-group-head.static .gl-recent-group-action').click();
+  assert.equal(await groupOf(page, DONE.name), 'Completed');
+  assert.equal(await page.locator('.gl-recent-group-label', { hasText: 'Hidden' }).count(), 0);
+  await context.close();
+});
+
+test('while the toast shows the list gets bottom padding of toast height + 16, and loses it when the toast goes', async () => {
+  const { context, page } = await setup(ALL);
+  await hideBtn(page, DONE.name).click();
+  const pad = await page.locator('#session-recent-list').evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom));
+  const th = await toast(page).evaluate((e) => e.offsetHeight);
+  assert.equal(pad, th + 16);
+  await page.clock.fastForward(10000);
+  assert.equal(await page.locator('#session-recent-list').evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom)), 0);
+  await context.close();
+});
