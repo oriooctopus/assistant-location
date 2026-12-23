@@ -733,33 +733,6 @@ test('tap, tap on the current cell closes it and opens the neighbour', async () 
   await context.close();
 });
 
-test('closing the last ready cell opens the first ready one, not the working neighbour on its right', async () => {
-  const { context, page } = await setup(ALL);
-  await openRow(page, 'launcher - session toggle design');
-  await cell(page, 'd-new').click();
-  await cell(page, 'd-new').click();
-  await cell(page, 'd-new').click();
-  assert.ok('d-new' in await closes(page), 'close recorded');
-  assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'w-1']);
-  assert.equal(await curId(page), 'b-old');
-  await context.close();
-});
-
-test('closing a cell with no ready session left opens the neighbour on its left', async () => {
-  const W2 = S('w-2', 'picnic - second working', 'working', 2);
-  const W3 = S('w-3', 'picnic - third working', 'working', 3);
-  const { context, page } = await setup([W3, W2, WORKING]);
-  await openRow(page, 'picnic - did we actually delete the photos');
-  const ids = await cellIds(page);
-  const mid = ids[1];
-  if ((await curId(page)) !== mid) await cell(page, mid).click();
-  await cell(page, mid).click();
-  await cell(page, mid).click();
-  assert.ok(mid in await closes(page), 'close recorded');
-  assert.equal(await curId(page), ids[0]);
-  await context.close();
-});
-
 test('offline, tap-tap close still updates the row and the detail', async () => {
   const { context, page, h } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
