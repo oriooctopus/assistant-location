@@ -697,6 +697,10 @@
   body.queue-on #sw-cells { padding-right: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   #sw-cells::-webkit-scrollbar { display: none; }
   /* Project filter on the Sessions list: the switcher's cells, one per project. 8px + the cell's own 8px puts the first avatar on the 16px gutter. */
+  /* Sort switch above the list: Last used keeps the groups, Launched is one flat list by start time. */
+  #recent-sort { display: flex; width: 220px; margin: 0 auto 12px auto; padding: 2px; border-radius: 9px; background: rgba(127, 127, 127, 0.16); }
+  #recent-sort button { flex: 1 1 0; min-height: 32px; border: 0; border-radius: 7px; background: none; font-family: inherit; font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
+  #recent-sort button[aria-pressed="true"] { background: rgba(127, 127, 127, 0.38); color: var(--gl-text); }
   #recent-projects { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 0 8px 0; padding: 0 8px; }
   #recent-projects::-webkit-scrollbar { display: none; }
   #recent-projects.gl-hidden { display: none; }
@@ -1079,6 +1083,7 @@
     <input id="session-recent-search" type="search" placeholder="Search sessions" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <button id="session-recent-search-clear" type="button" aria-label="Clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
   </div>
+  <div id="recent-sort" role="group" aria-label="Sort"><button type="button" data-sort="used" aria-pressed="true">Last used</button><button type="button" data-sort="launched" aria-pressed="false">Launched</button></div>
   <div id="recent-projects" class="gl-hidden"></div>
   <div id="session-recent-saved" class="gl-saved-mark gl-hidden">Saved copy</div>
   <div id="icon-bar-launcher" class="gl-ib gl-hidden"></div>
@@ -4723,7 +4728,7 @@
       body.appendChild(summary);
     }
 
-    var at = s.activityAt || s.startedAt;
+    var at = sortAt(s);
     var age = document.createElement('span');
     age.className = 'gl-recent-age';
     age.textContent = at ? shortAge(at) : '';
@@ -5018,6 +5023,24 @@
     recentProjectsEl.scrollLeft = left;
   }
 
+  // Sort switch: 'used' (grouped, newest activity first) or 'launched' (flat, newest start first). Kept on this phone.
+  var SORT_KEY = 'gl-session-sort-v1';
+  var recentSort = localStorage.getItem(SORT_KEY) === 'launched' ? 'launched' : 'used';
+  var recentSortEl = document.getElementById('recent-sort');
+  function sortAt(s) { return (recentSort === 'launched' ? s.startedAt || s.activityAt : s.activityAt || s.startedAt) || 0; }
+  function paintRecentSort() {
+    Array.prototype.forEach.call(recentSortEl.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.sort === recentSort)); });
+  }
+  paintRecentSort();
+  recentSortEl.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b || b.dataset.sort === recentSort) return;
+    recentSort = b.dataset.sort;
+    localStorage.setItem(SORT_KEY, recentSort);
+    paintRecentSort();
+    rerenderRecent();
+  });
+
   function renderRecent(sessions) {
     lastSessions = sessions;
     if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
@@ -5072,16 +5095,20 @@
         return shown;
       }
     }
-    var left = sessions.slice().sort(function (a, b) { return (b.activityAt || b.startedAt || 0) - (a.activityAt || a.startedAt || 0); });
+    var left = sessions.slice().sort(function (a, b) { return sortAt(b) - sortAt(a); });
     // Hidden matches before Terminal (which takes everything) but is appended after every other group.
     var lastGroupEl = null;
     var hiddenGroupEl = null;
-    [{ label: 'Pinned', match: isPinned }, { label: 'Hidden', match: isHidden }].concat(RECENT_GROUPS).forEach(function (g) {
+    var groups = recentSort === 'launched'
+      ? [{ label: 'Hidden', match: isHidden }, { label: 'Launched', flat: true, match: function () { return true; } }]
+      : [{ label: 'Pinned', match: isPinned }, { label: 'Hidden', match: isHidden }].concat(RECENT_GROUPS);
+    groups.forEach(function (g) {
       var members = left.filter(g.match);
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
       var built = recentGroupEl(g.label, members, !q);
+      if (g.flat) built.group.removeChild(built.group.firstChild); // the switch already names this list
       if (g.failed) built.label.classList.add('failed');
       if (g.label === 'Hidden') hiddenGroupEl = built.group;
       else if (g.last) lastGroupEl = built.group;
