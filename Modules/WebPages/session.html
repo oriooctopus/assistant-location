@@ -6036,7 +6036,7 @@
     repliedAt[id] = Math.max(info.activityAt || 0, entry.activityAt || 0);
   }
 
-  /** The row's cells in queue order: pinned first and hidden last, each ordered blocked, then done (oldest first), then working/busy and cleared done. Dimmed: hidden cells, and unpinned ones that are not ready. */
+  /** The row's cells in queue order: working/busy ones after all the others (pinned or not: nothing to do on them), then pinned first and hidden last, each ordered blocked, then done (oldest first), then cleared done. Dimmed: working/busy and hidden cells, and unpinned ones that are not ready. */
   function switcherModel() {
     var now = Date.now();
     var cleared = readMap(CLEARED_KEY);
@@ -6056,13 +6056,13 @@
       var ready = st === 'blocked' || (st === 'done' && !(cleared[id] !== undefined && at <= cleared[id]));
       var rank = isPinned(s) ? 0 : isHidden(s) ? 2 : 1;
       if (st === 'done' && !ready && !cur && rank !== 0 && now - at > CLEARED_SHOW_MS) return;
-      cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, rank: rank, group: st === 'blocked' ? 0 : ready ? 1 : 2 });
+      cells.push({ s: s, id: id, st: st, at: at, ready: ready, cur: cur, rank: rank, busy: isBusyState(st), group: st === 'blocked' ? 0 : ready ? 1 : 2 });
     });
     var order = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]');
     function placed(c) { var i = order.indexOf(c.id); return i === -1 ? Infinity : i; }
     cells.sort(function (a, b) {
       var pa = placed(a), pb = placed(b);
-      return a.rank - b.rank || (pa === pb ? 0 : pa - pb) || a.group - b.group || a.at - b.at;
+      return a.busy - b.busy || a.rank - b.rank || (pa === pb ? 0 : pa - pb) || a.group - b.group || a.at - b.at;
     });
     return { cells: cells, ready: cells.filter(function (c) { return c.ready; }) };
   }
@@ -6109,7 +6109,7 @@
   function switcherCellEl(c) {
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.rank === 2 || (c.rank === 1 && !c.ready) ? ' dim' : '') + (c.id === swHeldId ? ' held' : '');
+    b.className = 'gl-sw-cell' + (c.cur ? ' cur' : '') + (c.busy || c.rank === 2 || (c.rank === 1 && !c.ready) ? ' dim' : '') + (c.id === swHeldId ? ' held' : '');
     b.dataset.sessionId = c.id;
     var label = sessionLabel(c.s);
     b.setAttribute('aria-label', c.s.name || label);
@@ -6125,7 +6125,7 @@
     b.appendChild(wrap);
     b.appendChild(lab);
     if (c.cur && c.id === swArmedId) b.classList.add('armed');
-    b.dataset.rank = c.rank;
+    b.dataset.rank = c.rank + (c.busy ? 'b' : ''); // a drag swaps only within one section
     // Hold opens the menu; moving while still held turns the hold into a drag that reorders the row.
     var timer = null, held = false, down = false, dragging = false, sx = 0, sy = 0, anchorX = 0;
     function stop() { clearTimeout(timer); timer = null; }

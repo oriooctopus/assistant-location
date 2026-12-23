@@ -591,14 +591,26 @@ test('icon sheet: tab row stays put across the four tabs', async () => {
 
 const lsKeys = (page, key) => page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k) || '{}')), key);
 
-test('bar order: pinned sessions first, hidden last, the rest in queue order', async () => {
+test('bar order: pinned sessions first, hidden last, the rest in queue order, working ones after all', async () => {
   const { context, page } = await setup(ALL, { initScript: `(function () {
     if (localStorage.getItem('gl-session-hidden-v1') !== null) return;
     localStorage.setItem('gl-session-pins-v1', JSON.stringify({ 'w-1': { sessionId: 'w-1' } }));
     localStorage.setItem('gl-session-hidden-v1', JSON.stringify({ 'b-old': { sessionId: 'b-old' } }));
   })();` });
   await openRow(page, 'launcher - session toggle design');
-  assert.deepEqual(await cellIds(page), ['w-1', 'b-new', 'd-old', 'd-new', 'b-old']);
+  assert.deepEqual(await cellIds(page), ['b-new', 'd-old', 'd-new', 'b-old', 'w-1']);
+  await context.close();
+});
+
+test('bar order: a pinned working session still sits after the blocked and done ones, dimmed', async () => {
+  const { context, page } = await setup([WORKING, DONE_OLD, BLOCKED_OLD], { initScript: `(function () {
+    if (localStorage.getItem('gl-session-hidden-v1') !== null) return;
+    localStorage.setItem('gl-session-pins-v1', JSON.stringify({ 'w-1': { sessionId: 'w-1' } }));
+    localStorage.setItem('gl-session-hidden-v1', '{}');
+  })();` });
+  await openRow(page, 'together - add chips button');
+  assert.deepEqual(await cellIds(page), ['b-old', 'd-old', 'w-1']);
+  assert.equal(await cell(page, 'w-1').evaluate((e) => e.classList.contains('dim')), true);
   await context.close();
 });
 
@@ -621,7 +633,7 @@ test('avatar menu offline: Hide on a pinned session drops the pin and moves its 
   await page.click('#sw-menu-hide');
   assert.deepEqual(await lsKeys(page, 'gl-session-hidden-v1'), ['d-new']);
   assert.deepEqual(await lsKeys(page, 'gl-session-pins-v1'), []);
-  assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'w-1', 'd-new']);
+  assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'd-new', 'w-1']);
   await hold();
   assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Unhide');
   await page.click('#sw-menu-pin');
