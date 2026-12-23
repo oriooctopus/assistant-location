@@ -414,6 +414,12 @@ function upsetRow(u, cls) {
 }
 // Two or more plain "Still feeling this?" asks due at once collapse into one row that opens the bulk sheet; a custom check-in (u.q)
 // keeps its own row. Returns the rows' html and how many list items they are (the bulk row counts once).
+// A custom check-in set for later: a pink card (bare time, question, bell) at the top of Home's To do; it opens the check-in detail.
+function schedUpsets() { return S.priv.upsets.filter(function (u) { var at = C.upsetNextCheck(u, tz()); return u.q && at != null && at > now(); }).sort(function (a, b) { return C.upsetNextCheck(a, tz()) - C.upsetNextCheck(b, tz()); }); }
+function schedRows() {
+  var l = schedUpsets();
+  return { n: l.length, html: l.map(function (u) { return '<div class="nc sch" data-a="updetail:' + u.id + '"><div class="mid"><p class="s">' + ckWhen(C.upsetNextCheck(u, tz())) + '</p><p class="x">' + esc(u.q) + '</p></div>' + ic('i-bell', 'chv') + '</div>'; }).join('') };
+}
 function upsetRows(cls) {
   var due = dueUpsets(), plain = due.filter(function (u) { return !u.q; }), bulk = plain.length > 1;
   var rows = due.filter(function (u) { return !bulk || u.q; }).map(function (u) { return upsetRow(u, cls); });
@@ -853,7 +859,7 @@ SCREEN.home = function () {
     return '<div class="nc' + (d && d.state ? ' dc' : '') + '" data-sw="1" data-todo="' + x.id + '" data-a="tview:' + x.id + '"><div class="mid"><p class="s ' + (pend.length ? 'pen' : d ? d.state : '') + '">' + sub + '</p><p class="x">' + esc(x.title) + '</p></div>' + ic('chevr', 'chv') + '</div>';
   }).join('');
   // A quick upset whose check-in is due is a row at the top of the To do list, counted with it (private, never a stored to-do).
-  var ur = upsetRows('nc'), upRows = ur.html, nTodo = list.length + ur.n;
+  var ur = upsetRows('nc'), sc = schedRows(), upRows = sc.html + ur.html, nTodo = list.length + ur.n + sc.n;
   var k = calm(), fr = fightRecs(), ph = C.phase(fr, now(), tz(), 14);
   var tiles = '<div class="tiles"><div class="tile2 big" data-a="tabroot:fights">' + (k.pips.length ? '<div class="pips">' + k.pips.map(function (f) { return '<i' + (f ? ' class="f"' : '') + '></i>'; }).join('') + '</div>' : '') + '<p class="s">Calm streak</p><span class="v">' + k.streak + ' <span class="u">' + (k.streak === 1 ? 'day' : 'days') + '</span></span></div>' +
     '<div class="tile2" data-a="tabroot:fights"><p class="s">Phase</p>' + (ph ? '<p class="v">' + ph.name + '</p><div class="bar"><i style="width:' + Math.min(100, Math.round(100 * ph.day / ph.len)) + '%"></i></div>' : '<p class="v">None</p>') + '</div>' +
@@ -861,7 +867,8 @@ SCREEN.home = function () {
   return phone('pts', '<header class="hd"><div class="ttl"><span class="mark"><svg><use href="#arwh"/></svg></span><div><h2>Home</h2><p class="dl">' + fmtDay(t) + '</p></div></div><span class="gear" data-a="go:more">' + ic('cog') + '</span></header>' + tiles +
     '<div class="nd"><p class="lab">To do' + (nTodo ? ' <em>&middot; ' + nTodo + '</em>' : '') + '</p>' + (upRows + html || '<p class="empty">None</p>') + '</div>',
     // How to add must be obvious on opening, so the adders sit outside the scroller, pinned above the tab bar at any list length.
-    { sheet: ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : '', pin: '<div class="rows pin">' + addRow('Check in', 'upset') + '</div>' });
+    { sheet: ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : '',
+      pin: '<div class="rows pin"><div class="row r2 split"><span class="lb" role="button" data-a="upset">Check in' + ic('plus', 'sm') + '</span><span class="clk" role="button" aria-label="Schedule a check-in" data-a="ckhome">' + ic('i-clock') + '</span></div></div>' });
 };
 
 // The Points summary chip: muted "None" at 0/0, else pink "+earn / \u2212lose". The input listener refreshes it in place (setPtsChip).
@@ -2579,21 +2586,26 @@ function ckPicker(k) {
 function ckSheet() {
   var k = ui.sheet, busy = !!k.busy;
   return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
-    '<div class="ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea></div>' +
+    '<div class="ta micta ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea>' + (St.hasNative ? micBtn('ck_q') : '') + '</div>' +
     '<div class="ckrd' + (k.at <= now() ? ' past' : '') + '" role="button" aria-label="Pick date and time" data-a="ckview:toggle">' + ckReadInner(k.at) + '</div>' +
     (k.view === 'quick' ? '<div class="ckgrid">' + CK_CHIPS.map(function (c, i) { return '<span role="button" aria-label="' + c[0] + ' ' + c[1] + '" data-a="ckchip:' + i + '">' + c[0] + '<small>' + c[1] + '</small></span>'; }).join('') + '</div>' : ckPicker(k)) +
     '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="ckuse' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Use') + '</span></div>' +
+    '<div class="cksw' + (k.nag === false ? '' : ' on') + '" role="switch" aria-checked="' + (k.nag === false ? 'false' : 'true') + '" aria-label="Keep asking" data-a="cknag">' + ic('i-bell') + '<span>Keep asking</span><i class="cktg"></i></div>' +
     (k.err ? '<p class="ckerr" role="alert">' + esc(k.err) + '</p>' : '') +
     '<span class="save" role="button" data-a="ckset">Set</span>');
 }
 // Makes the custom check-in at atMs (a past time asks at the next reschedule, as due) and ties the chip to it.
 function ckSet(atMs) {
-  var k = ui.sheet, conv = St.ins.local(ui.insId), q = (val('ck_q') || '').trim();
+  var k = ui.sheet, conv = k.offer ? St.ins.local(ui.insId) : null, q = (val('ck_q') || '').trim();
   if (!q) { k.err = 'Add a question'; return render(); }
   var at = nowIso(), id = ckId(), firstAt = new Date(atMs).toISOString();
-  S.priv.upsets.push({ id: id, created_at: at, updated_at: at, step: 'dump', dump: q, short: (conv.title || 'Chat').slice(0, 60), q: q.slice(0, 140), firstAt: firstAt, her: '', need: '', done_at: at, quick: true, checks: [], from: 'chat', conv: conv.id,
-    routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: null, hours: 0, done: null }, sug: null, log: [{ at: at, kind: 'created' }, { at: at, kind: 'done' }] });
-  S.priv.chatCkOffers[k.offer] = id;
+  var u = { id: id, created_at: at, updated_at: at, step: 'dump', dump: q, short: conv ? (conv.title || 'Chat').slice(0, 60) : q.slice(0, 60), q: q.slice(0, 140), firstAt: firstAt, her: '', need: '', done_at: at, quick: true, checks: [], from: conv ? 'chat' : 'home',
+    routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: null, hours: 0, done: null }, sug: null, log: [{ at: at, kind: 'created' }, { at: at, kind: 'done' }] };
+  if (conv) u.conv = conv.id;
+  if (k.nag === false) u.nag = false;
+  S.priv.upsets.push(u);
+  if (k.offer) S.priv.chatCkOffers[k.offer] = id;
+  draftSent(); // while the sheet still names the surface: Home's ck:home draft is spent
   St.savePriv(); St.reschedule();
   ui.sheet = null; ui.d = {}; render();
 }
@@ -5126,6 +5138,7 @@ function draftKey() {
   if (ui.gripe) return 'gripe'; // the complaint sheet covers whatever screen is under it
   if (s) {
     if (s.type === 'newtodo') return s.editItem ? 'todoitem:' + s.editItem : 'todo:' + (s.edit || 'new'); // distinct from still:<id>, the issue body edit
+    if (s.type === 'ck') return s.offer ? null : 'ck:home'; // Home's scheduler keeps its question; the chat offer seeds its own
     if (s.type === 'still') return s.edit ? 'still:' + s.id : null;
     if (s.type === 'note' || s.type === 'decline' || s.type === 'chlogedit' || s.type === 'chlogview') return s.type + ':' + s.id;
     if (s.type === 'chlog' || s.type === 'broke' || s.type === 'chedit') return s.type + ':' + ui.chId;
@@ -6549,6 +6562,8 @@ var ACT = {
     var conv = St.ins.local(ui.insId), m = conv.messages.filter(function (x) { return x.checkinOffer && x.checkinOffer.id === id; })[0];
     ui.sheet = { type: 'ck', offer: id, at: Math.ceil((now() + 36e5) / 3e5) * 3e5, view: 'quick' }; ui.d = { ck_q: m.checkinOffer.q }; render();
   },
+  ckhome: function () { ui.sheet = { type: 'ck', at: Math.ceil((now() + 36e5) / 3e5) * 3e5, view: 'quick' }; ui.d = {}; render(); },
+  cknag: function () { var k = ui.sheet; k.nag = k.nag === false; render(); },
   ckchip: function (i) { ckChip(+i); ui.sheet.err = null; render(); },
   ckview: function (v) { var k = ui.sheet; k.view = v === 'toggle' ? (k.view === 'quick' ? (k.last || 'time') : 'quick') : v; if (k.view !== 'quick') k.last = k.view; if (k.view === 'date') { var d = new Date(k.at); k.mon = d.getFullYear() * 12 + d.getMonth(); } render(); },
   ckmon: function (n) { ui.sheet.mon += +n; render(); },

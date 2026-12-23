@@ -661,9 +661,18 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 
 /* Home's pinned add row: a sibling of .scr (not inside it) so it never scrolls away; order:1 puts it between the scroller (0) and the tab bar (2). */
 .pts .rows.pin{order:1;flex-direction:row;gap:8px;padding:10px 22px;background:#0a0a0a;border-top:1px solid #222}
-.pts .pin .r2{flex:1;min-width:0;height:48px;padding:0 8px;gap:4px;justify-content:center;border-radius:24px}
-.pts .pin .r2 .lb{font-size:14px;white-space:nowrap}
-.pts .pin .r2 .mt{margin-left:0}
+.pts .pin .r2{flex:1;min-width:0;height:56px;padding:0;gap:0;border-radius:28px;overflow:hidden;align-items:stretch}
+.pts .pin .r2 .lb{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:16px;white-space:nowrap;cursor:pointer}
+.pts .pin .r2 .clk{flex:none;width:64px;min-height:48px;display:flex;align-items:center;justify-content:center;border-left:2px solid var(--pk);color:var(--pk);cursor:pointer}
+.pts .pin .r2 .clk:active{background:var(--pk);color:#0a0a0a}
+.pts .pin .r2 .clk .ic{width:24px;height:24px}
+.pts .nc.sch{border:2px solid var(--pk)}.pts .nc.sch .s{color:var(--pk)}
+.pts .nc.sch .chv{color:var(--pk)}
+.bs.ck .cksw{align-self:stretch;display:flex;align-items:center;gap:12px;min-height:56px;box-sizing:border-box;border:2px solid #333;border-radius:16px;padding:0 16px;font-weight:700;font-size:16px;cursor:pointer}
+.bs.ck .cksw.on{border-color:var(--pk)}.bs.ck .cksw .ic{width:24px;height:24px;flex:none}.bs.ck .cksw span{flex:1}
+.bs.ck .cktg{flex:none;width:52px;height:32px;border-radius:16px;background:#2a2a2a;position:relative}
+.bs.ck .cktg:after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#999}
+.bs.ck .cksw.on .cktg{background:var(--pk)}.bs.ck .cksw.on .cktg:after{left:24px;background:#0a0a0a}
 .ixw{display:inline-flex;align-items:center;gap:6px;flex:none}
 .ixl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#bdbdbd}
 
@@ -1725,7 +1734,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .inslb .lbx .ic{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:2.4}
 .sheetlayer .bs.ck{height:auto!important;min-height:0;gap:14px}
 .bs.ck .bsh{gap:10px}.bs.ck .bsh h3{flex:1;min-width:0}.bs.ck .ckq,.bs.ck .chips,.bs.ck .ckw{align-self:stretch;width:100%;box-sizing:border-box}
-.bs.ck .ckq{border:1px solid #333;border-radius:16px;background:#0a0a0a;padding:10px 14px}.bs.ck .ckq:focus-within{border-color:var(--pk)}
+.bs.ck .ckq{border:1px solid #333;border-radius:16px;background:#0a0a0a;padding:10px 56px 10px 14px;position:relative}.bs.ck .ckq:focus-within{border-color:var(--pk)}
 .bs.ck .ckq textarea{width:100%;min-height:2lh;background:none;border:0;outline:0;color:#fff;font:500 16px/1.35 "Space Grotesk",sans-serif;resize:none}
 .bs.ck .ckw{display:flex;gap:12px;align-items:center}.bs.ck .ckw .inp{flex:1;min-width:0}
 .bs.ck .ckuse{flex:none;min-width:64px;height:40px;border:1.5px solid var(--pk);border-radius:20px;color:var(--pk);font-weight:700;display:grid;place-items:center;cursor:pointer}.bs.ck .ckuse.busy{pointer-events:none}

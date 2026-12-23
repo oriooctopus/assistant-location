@@ -749,6 +749,16 @@ test('upsetNextCheck for a custom check-in: asks once at firstAt, a snooze moves
   finally { delete globalThis.CYCLE_UP_STILL_ASKS; }
 });
 
+test('upsetNags: nag:false (Keep asking off) gives no nags, the first ask is unchanged', async () => {
+  const { default: C } = await import('./cycle-load.mjs');
+  const NY = 'America/New_York', base = Date.parse('2026-12-21T17:00:00Z');
+  const u = { quick: true, q: 'Q?', short: 's', created_at: '2026-12-20T00:00:00Z', firstAt: new Date(base).toISOString(), checks: [] };
+  assert.ok(C.upsetNags(u, NY, base - 3600000).length > 0, 'absent = on');
+  assert.ok(C.upsetNags({ ...u, nag: true }, NY, base - 3600000).length > 0);
+  assert.deepEqual(C.upsetNags({ ...u, nag: false }, NY, base - 3600000), []);
+  assert.equal(C.upsetNextCheck({ ...u, nag: false }, NY), base);
+});
+
 test('upsetNags: 15-min nags after the first ask, on a stable grid, outside quiet hours, until answered', async () => {
   const { default: C } = await import('./cycle-load.mjs');
   const NY = 'America/New_York', MIN = 60000;

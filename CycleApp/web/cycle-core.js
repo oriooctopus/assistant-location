@@ -893,6 +893,7 @@ var CycleCore = (function () {
   // Slots in quiet hours (22:00-08:00 in tz, the window quietShift uses) are dropped rather than shifted: a shifted nag would
   // pile several onto 08:00. An overdue ask jumps straight to the first slot after now, so a days-old one costs no loop.
   function upsetNags(u, tz, now) {
+    if (u.nag === false) return []; // "Keep asking" off: the first ask still fires (upsetNextCheck), nothing repeats
     var base = u.q ? upsetNextCheck(u, tz) : null;
     if (base == null) return [];
     var step = UP_NAG_MIN * 60000, k = Math.max(1, Math.floor((now - base) / step) + 1), end = now + UP_NAG_SCAN_H * UP_H, out = [];
