@@ -33,8 +33,8 @@ let said = '', hang = false, delay = 0, uploads = 0, status = 200; // what the b
 async function open(opts = {}) { // opts: shell (the shell version app.info reports), disk (clips the native side already holds), clips (kv voiceclips)
   said = ''; hang = false; delay = 0; status = opts.status || 200;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await context.addInitScript((sd) => {
-    window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', transcribeTimeoutMs: 3000 };
+  await context.addInitScript(({ sd, o }) => {
+    window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', transcribeTimeoutMs: 3000, ...(o.clipRetryMs ? { clipRetryMs: o.clipRetryMs } : {}) };
     if (!localStorage.getItem('cycle:session')) for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
     window.__bridge = [];
     window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => {
@@ -67,7 +67,7 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
         window.__cycleReply(id, r, null);
       }, hold);
     } } } };
-  }, seed());
+  }, { sd: seed(), o: opts });
   await context.addInitScript((o) => { // the native side's disk and version survive reloads like the real ones; seeded once
     if (localStorage.getItem('mock:init')) return;
     localStorage.setItem('mock:init', '1');
@@ -357,5 +357,30 @@ test('a /transcribe that never answers times out: the spinner stops and the figh
   hang = false; said = 'at dinner';
   await page.click('[data-a^="clipretry"]');
   await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'We argued at dinner');
+  await context.close();
+});
+
+test('a clip whose upload failed is retried by itself (no tap) and its words land in the field', async () => {
+  const { context, page } = await open({ clips: [strand], status: 500, clipRetryMs: 300 });
+  await toFight(page);
+  await page.waitForSelector('.vclip [data-a^="clipretry"]');
+  status = 200; said = 'retried alone';
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'retried alone', null, { timeout: 8000 });
+  await page.waitForFunction(() => !document.querySelector('.vclip'));
+  assert.deepEqual(await kept(page), []);
+  await context.close();
+});
+
+test('a clip the box heard no words in is not retried by the timer, and stays kept with Retry / Discard', async () => {
+  const { context, page } = await open({ clips: [strand], clipRetryMs: 200 });
+  await toFight(page);
+  await page.waitForSelector('.vclip [data-a^="clipretry"]');
+  await page.waitForFunction(() => document.querySelector('.vclip'));
+  const n = uploads;
+  assert.ok(n >= 1);
+  await page.waitForTimeout(1500);
+  assert.equal(uploads, n, 'no timer-driven upload of a 422 clip');
+  assert.equal((await kept(page)).length, 1);
+  assert.ok(await page.$('.vclip [data-a^="clipretry"]') && await page.$('.vclip [data-a^="clipdrop"]'));
   await context.close();
 });

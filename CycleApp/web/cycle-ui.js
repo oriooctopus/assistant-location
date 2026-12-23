@@ -733,9 +733,19 @@ function addToDraft(key, field, text) {
 // ui.clips mirrors the kept clips whose upload is not running, so the fight detail can offer Retry / Discard for them.
 async function refreshClips() { ui.clips = await St.strandedClips(); render(); }
 var recovering = false;
-async function recoverClips() {
-  if (recovering || ui.busy || !S.session) return;
+// A kept clip whose upload threw is retried by itself while the page is open: one timer, 15s, 30s, 60s, 120s, then every 300s (base from CYCLE_CONFIG.clipRetryMs).
+// A clip the box heard no words in (422) is not retried by the timer, only by Retry, boot, foreground and online.
+var clipRetryTimer = null, clipRetryN = 0, emptyClips = {};
+function clipRetryArm() {
+  if (clipRetryTimer) clearTimeout(clipRetryTimer);
+  var base = (window.CYCLE_CONFIG && window.CYCLE_CONFIG.clipRetryMs) || 15000;
+  clipRetryTimer = setTimeout(function () { clipRetryTimer = null; guard(recoverClips)(true); }, base * Math.min(Math.pow(2, clipRetryN), 20));
+  clipRetryN++;
+}
+async function recoverClips(auto) {
+  if (recovering || ui.busy || !S.session) { if (auto) clipRetryArm(); return; }
   recovering = true;
+  var thrown = false;
   try {
     // A clip the shell kept with no surface (the page died before saving it) goes to the newest fight's note draft.
     var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }), last = marks[marks.length - 1];
@@ -743,8 +753,10 @@ async function recoverClips() {
     var clips = await St.strandedClips();
     for (var i = 0; i < clips.length; i++) {
       var c = clips[i], text;
-      try { text = await St.uploadClip(c); } catch (e) { St.logErr('voice clip', e); if (ui.clipRetry === c.id) showErr('Couldn\u2019t transcribe'); continue; } // a tapped Retry that fails says so
-      if (!text) { if (ui.clipRetry === c.id) showErr('No words heard'); continue; } // kept: only Discard drops a clip with no words
+      if (auto && emptyClips[c.id]) continue;
+      try { text = await St.uploadClip(c); } catch (e) { thrown = true; St.logErr('voice clip', e); if (ui.clipRetry === c.id) showErr('Couldn\u2019t transcribe'); continue; } // a tapped Retry that fails says so
+      if (!text) { emptyClips[c.id] = true; if (ui.clipRetry === c.id) showErr('No words heard'); continue; }
+      delete emptyClips[c.id]; // kept: only Discard drops a clip with no words
       {
         var el = document.querySelector('[data-d="' + c.field + '"]');
         if (el && draftKey() === c.key) { ui.d[c.field] = C.appendSpeech(ui.d[c.field] || '', text); el.value = ui.d[c.field]; saveDraft(c.key); render(); }
@@ -752,7 +764,11 @@ async function recoverClips() {
       }
       await St.clipDone(c.id);
     }
-  } finally { recovering = false; await refreshClips(); }
+  } finally {
+    recovering = false;
+    if (thrown) clipRetryArm(); else { if (clipRetryTimer) clearTimeout(clipRetryTimer); clipRetryTimer = null; clipRetryN = 0; }
+    await refreshClips();
+  }
 }
 // Retry / Discard for the clips of the draft on screen (a clip whose upload failed stays kept until one of them is chosen).
 function clipsHtml() {
