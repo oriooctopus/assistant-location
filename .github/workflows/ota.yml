@@ -132,6 +132,11 @@ jobs:
           grep -q BAKED_IN JournalControl/SubwayShared.swift \
             && { echo "subway placeholder survived the bake"; exit 1; } || true
 
+          # "Work On" lock-screen widget (JournalControl/JournalLockScreenWidget.swift): same host, Growth port.
+          sed -i '' "s/^private let workOnHost = .*/private let workOnHost = \"$DROP_HOST\"/" JournalControl/JournalLockScreenWidget.swift
+          grep -q NO_HOST_BAKED_IN JournalControl/JournalLockScreenWidget.swift \
+            && { echo "work-on placeholder survived the bake"; exit 1; } || true
+
           # Guard: a build that silently kept a placeholder would ship an app
           # that 401s forever (token) or can't resolve a host (host), which is
           # exactly the bug this replaced.

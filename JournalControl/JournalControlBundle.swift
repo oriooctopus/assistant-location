@@ -103,6 +103,7 @@ struct JournalControlBundle: WidgetBundle {
         JournalVoiceLockScreenWidget()
         AddTodoLockScreenWidget()
         NewSessionLockScreenWidget()
+        WorkOnLockScreenWidget()
         SubwayWidget()
         SubwayLiveActivity()
     }
