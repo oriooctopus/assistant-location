@@ -287,6 +287,36 @@ test('an avatar shows the project icon from /sessions/icons (svg glyph on its co
   await context.close();
 });
 
+const EMOJI = (text, color) => ({ id: 'em-' + text, kind: 'emoji', text, color });
+const ICON_FALLBACK = [
+  S('i-first', 'superapp pay feature red theme', 'done', 30),
+  S('i-skill', 'fix the thing', 'done', 25, { skill: 'call' }),
+  S('i-none', 'sidebar hover collapse', 'done', 20),
+  S('i-prefix', 'launcher - x', 'done', 15),
+];
+const ICON_FALLBACK_ICONS = { projects: { superapp: EMOJI('\ud83e\uddb8', '#5e5ce6'), call: EMOJI('\ud83d\udcde', '#d6a23a'), launcher: EMOJI('\ud83d\ude80', '#5e5ce6') }, saved: [], jobs: [] };
+
+test('the Sessions list rows repaint with the icons once /sessions/icons loads (nothing cached beforehand)', async () => {
+  const { context, page } = await setup(ICON_FALLBACK, { icons: ICON_FALLBACK_ICONS });
+  await page.click('#gl-tab-list');
+  const av = (name) => page.locator('#session-recent-list .gl-row', { hasText: name }).locator('.gl-av');
+  await page.waitForFunction(() => document.querySelector('#session-recent-list .gl-row .gl-av')?.textContent === '\ud83d\ude80');
+  assert.equal(await av('launcher - x').textContent(), '\ud83d\ude80');
+  assert.equal(await av('superapp pay feature').textContent(), '\ud83e\uddb8');
+  assert.equal(await av('sidebar hover').textContent(), 'S');
+  await context.close();
+});
+
+test('a session without a "project - " prefix takes its icon from its skill, else from a first word that has an icon, else the letter', async () => {
+  const { context, page } = await setup(ICON_FALLBACK, { icons: ICON_FALLBACK_ICONS });
+  await openRow(page, 'launcher - x');
+  assert.equal(await cell(page, 'i-first').locator('.gl-av').textContent(), '\ud83e\uddb8', 'first word superapp');
+  assert.equal(await cell(page, 'i-skill').locator('.gl-av').textContent(), '\ud83d\udcde', 'skill call');
+  assert.equal(await cell(page, 'i-none').locator('.gl-av').textContent(), 'S', 'no icon under sidebar keeps the letter');
+  assert.equal(await cell(page, 'i-prefix').locator('.gl-av').textContent(), '\ud83d\ude80', 'prefix launcher');
+  await context.close();
+});
+
 test('the hold menu hides the Sent-to bar; a session with no project has no Project icon item', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'together - add chips button');
