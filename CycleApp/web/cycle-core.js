@@ -678,12 +678,6 @@ var CycleCore = (function () {
   // week-close card, in one order: overdue, due today, needs-you cards (their own order), other dated to-dos by date, undated.
   // s: {me, now, today, todos, cards, week}. Returns [{kind:'todo', todo} | {kind:'card', card}].
   // Settings' What's new count: entries newer than the last time the page was opened. s: {entries: [{at, text}], seen (ms, 0 = never)}.
-  // Oliver's cranky hours: from 4h after waking until a nap, dropped after 18h so stale wake data never shows. null when off, else { upMin }.
-  function cranky(now, wakeAt, napAt) {
-    if (typeof wakeAt !== 'number' || (typeof napAt === 'number' && napAt > wakeAt)) return null;
-    var up = now - wakeAt;
-    return up >= 4 * 3600000 && up < 18 * 3600000 ? { upMin: Math.floor(up / 60000) } : null;
-  }
   function updatesCount(s) {
     return s.entries.filter(function (e) { return ms(e.at) > s.seen; }).length;
   }
@@ -973,7 +967,6 @@ var CycleCore = (function () {
     // Only a still-held item may offer Send / Edit / Drop; a stale notification can point at a delivered or dropped one.
     ttState: ttState,
     linkFights: linkFights, isInsightsUser: isInsightsUser, tabIds: tabIds, mdToHtml: mdToHtml, INSIGHTS_UID: INSIGHTS_UID,
-    cranky: cranky,
     isStillHeld: function (i) { return !!i && i.status === 'held' && !i.deleted_at; }
   };
 })();

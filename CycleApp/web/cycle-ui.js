@@ -539,12 +539,7 @@ function phone(cls, inner, o) {
   ui.errShown = err; // what the X hides (actions only get their data-a argument, not the element)
   var off = !navigator.onLine || (S.outbox && S.outbox.length) ? '<span class="off' + (o.band === false ? ' nb' : '') + '">Offline</span>' : '';
   return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
-    (o.tab === false ? '' : crankyLine() + tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err ? '<div class="errbar' + (o.sheet ? ' top' : '') + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
-}
-// Oliver's cranky-hours line, above the tab bar on every tabbed screen while active. Nothing without data (Esme never has any).
-function crankyLine() {
-  var d = St.crankyData(), c = d && C.cranky(now(), d.wakeAt, d.napAt);
-  return c ? '<div class="cranky">Cranky hours \u00b7 up ' + Math.floor(c.upMin / 60) + 'h</div>' : '';
+    (o.tab === false ? '' : tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err ? '<div class="errbar' + (o.sheet ? ' top' : '') + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
 }
 function tabbar(active) {
   // Badge: open to-dos the partner created for me (what an Ask turns into).
@@ -5218,7 +5213,6 @@ function render() {
   // Box-delivered Me nudges ("Good things about the relationship"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
   if (currentScreen() !== 'chips') ui.nbFor = false;
   else if (!ui.nbFor) { ui.nbFor = true; guard(St.nudgeInbox)(); }
-  if (!ui.crFor && S.session) { ui.crFor = true; guard(St.cranky)(); } // Oliver's cranky-hours times; Esme's box answers 404 and nothing is stored
   if (currentScreen() !== 'fightdetail') ui.fcFor = null;
   else if (ui.fcFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fcFor = ui.fightId; guard(fctxLoad)(ui.fightId); }
   var sc = document.querySelector('.scr'), top = sc ? sc.scrollTop : 0, name = currentScreen(), key = name + (ui.sheet ? 's' : '');
@@ -5377,7 +5371,7 @@ function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.t
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
-window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(St.cranky)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
+window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
 window.addEventListener('offline', function () { if (ui.ready) render(); });
 St.on(function () {
   if (pendingRoute && ui.ready && S.session && S.couple) { var pr = pendingRoute; pendingRoute = null; guard(applyRoute)(pr); }
@@ -7667,7 +7661,7 @@ window.cycleNative = {
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); },
-  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); guard(St.nudgeInbox)(); guard(St.cranky)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
+  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 
