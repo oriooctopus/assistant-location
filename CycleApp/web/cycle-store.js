@@ -339,6 +339,7 @@ var CycleStore = (function () {
     SHARED.forEach(function (t) { if (!S.rows[t]) S.rows[t] = {}; });
     S.priv = JSON.parse((await kv.get('priv.' + uid)) || 'null') || emptyPriv();
     S.errLog = JSON.parse((await kv.get('errlog.' + uid)) || 'null') || [];
+    crankyC = JSON.parse((await kv.get('cranky.' + uid)) || 'null'); // device-only: its own kv key, never in S.priv (which is backed up to the box)
     migrateAffirmations();
     S.loaded = true;
   }
@@ -433,6 +434,7 @@ var CycleStore = (function () {
     cancelAllNotifications(); backupAllowed = null; pushRegistered = null;
     S.loaded = false; S.deadLetters = [];
     insC = null; // another account on this device must not see Oliver's cached chats
+    crankyC = null;
     S.session = null; S.couple = null; S.members = []; S.outbox = []; S.priv = null;
     SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {};
     await kv.set('session', null); await kv.set('lastUid', null); await creds.clear(); emit();
@@ -829,6 +831,23 @@ var CycleStore = (function () {
       if (changed) savePriv();
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { nudgeInboxBusy = false; }
+  }
+  // GET /cranky: Oliver's {wakeAt, napAt} for the cranky-hours line. Same gates and silence as /nudges/inbox. Kept only on this device (kv 'cranky.<uid>').
+  var crankyC = null, crankyBusy = false;
+  async function crankyFetch() {
+    if (!cfg.boxUrl || !S.session || crankyBusy || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    crankyBusy = true;
+    try {
+      await ensureFresh();
+      var uid = me();
+      var r = await fetch(cfg.boxUrl + '/cranky', { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+      if (r.status !== 200) return;
+      var b = await r.json();
+      if (me() !== uid) return;
+      crankyC = { wakeAt: b.wakeAt, napAt: b.napAt };
+      await kv.set('cranky.' + uid, JSON.stringify(crankyC)); emit();
+    } catch (e) { if (!(e instanceof TypeError)) throw e; }
+    finally { crankyBusy = false; }
   }
   // ---- talk -----------------------------------------------------------------------------------
   // One turn of the spoken fight conversation. Throws (with .status for HTTP failures) so the UI can keep the person's
@@ -1283,6 +1302,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, cranky: crankyFetch, crankyData: function () { return crankyC; }, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
   };
 })();
