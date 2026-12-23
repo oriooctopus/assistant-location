@@ -2194,7 +2194,7 @@ test('the jump caret shows only while my last message is off-screen, points towa
   const { context, page } = await openDetailPage({ messages: [
     filler('a1'), { uuid: 'u1', role: 'user', text: 'older ask', tools: [], at: '2026-10-04T10:02:00Z' }, filler('a2'),
     { uuid: 'u2', role: 'user', text: 'my last ask', tools: [], at: '2026-10-04T10:03:00Z' }, filler('a3'),
-  ] });
+  ], beforeNav: (ctx) => ctx.addInitScript(() => localStorage.setItem('session.openAtBottom', '1')) });
   const jump = page.locator('#detail-jump');
   const lastVisible = () => page.evaluate(() => {
     const mine = document.querySelectorAll('#detail-scroll .gl-msg-user');
@@ -2213,6 +2213,45 @@ test('the jump caret shows only while my last message is off-screen, points towa
   assert.equal(await jump.evaluate((el) => el.classList.contains('up')), false);
   await jump.click();
   assert.equal(await lastVisible(), true);
+  await context.close();
+});
+
+test('a session opens with my last message at the top; the menu item flips it to open-at-bottom (persisted); no user message opens at the bottom', async () => {
+  const filler = (id) => ({ uuid: id, role: 'assistant', text: Array(60).fill('line of reply').join('\n'), tools: [], at: '2026-10-04T10:01:00Z' });
+  const messages = [
+    filler('a1'), { uuid: 'u1', role: 'user', text: 'older ask', tools: [], at: '2026-10-04T10:02:00Z' }, filler('a2'),
+    { uuid: 'u2', role: 'user', text: 'my last ask', tools: [], at: '2026-10-04T10:03:00Z' }, filler('a3'),
+  ];
+  const state = (page) => page.evaluate(() => {
+    const sc = document.getElementById('detail-scroll'), mine = document.querySelectorAll('#detail-scroll .gl-msg-user');
+    const last = mine.length ? mine[mine.length - 1].getBoundingClientRect().top - sc.getBoundingClientRect().top : null;
+    return { lastTop: last, fromBottom: sc.scrollHeight - sc.clientHeight - sc.scrollTop, key: localStorage.getItem('session.openAtBottom') };
+  });
+  // (a) default: last user message ~12px under the top, not at the bottom.
+  let { context, page } = await openDetailPage({ messages });
+  let st = await state(page);
+  assert.ok(st.lastTop >= 0 && st.lastTop <= 20, 'last message at top, got ' + st.lastTop);
+  assert.ok(st.fromBottom > 100, 'not at bottom, got ' + st.fromBottom);
+  // (b) menu item jumps to bottom at once and persists.
+  await page.click('#detail-avatar');
+  assert.equal(await page.locator('#sw-menu-openat').textContent(), 'Always open at bottom');
+  await page.click('#sw-menu-openat');
+  st = await state(page);
+  assert.ok(st.fromBottom <= 2, 'at bottom, got ' + st.fromBottom);
+  assert.equal(st.key, '1');
+  await page.click('#detail-avatar');
+  assert.equal(await page.locator('#sw-menu-openat').textContent(), 'Always open at last message');
+  await context.close();
+  // (c) key seeded: opens at the bottom.
+  ({ context, page } = await openDetailPage({ messages, beforeNav: (ctx) => ctx.addInitScript(() => localStorage.setItem('session.openAtBottom', '1')) }));
+  st = await state(page);
+  assert.ok(st.fromBottom <= 2, 'seeded opens at bottom, got ' + st.fromBottom);
+  await context.close();
+  // (d) no user message: bottom.
+  ({ context, page } = await openDetailPage({ messages: [filler('a1'), filler('a2')] }));
+  st = await state(page);
+  assert.equal(st.lastTop, null);
+  assert.ok(st.fromBottom <= 2, 'no user message opens at bottom, got ' + st.fromBottom);
   await context.close();
 });
 

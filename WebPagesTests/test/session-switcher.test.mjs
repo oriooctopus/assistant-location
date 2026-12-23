@@ -233,11 +233,11 @@ test('all caught up when nothing is ready; a session that becomes ready appears 
   await context.close();
 });
 
-test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename, Pin and Hide', async () => {
+test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename, Pin, Hide and Always open at bottom', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
   await page.locator('#detail-avatar').click();
-  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', 'Hide']);
+  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', 'Hide', 'Always open at bottom']);
   await page.click('#sw-menu-rename');
   assert.equal(await page.inputValue('#sw-rename-input'), 'toggle');
   await page.fill('#sw-rename-input', 'toggler');

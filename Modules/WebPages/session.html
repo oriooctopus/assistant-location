@@ -1144,7 +1144,7 @@
   </div>
 </div>
 
-<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button"></button></div></div>
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button"></button><button id="sw-menu-openat" type="button"></button></div></div>
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
@@ -5736,6 +5736,15 @@
     updateDetailJump();
   });
 
+  // Where a session opens: at my last message (default), so the answer reads downward from the ask, or at the bottom.
+  var OPEN_AT_BOTTOM_KEY = 'session.openAtBottom';
+  var openAtBottom = localStorage.getItem(OPEN_AT_BOTTOM_KEY) === '1';
+  function scrollToOpenPos() {
+    var o = openAtBottom ? null : lastUserMsgOffset();
+    if (o) detailScrollEl.scrollTop += o.top - 12; else scrollToBottom();
+    updateDetailJump();
+  }
+
   // Re-render keeping the reader's place unless they were already at the bottom.
   function renderDetail(forceBottom) {
     var wasAtBottom = forceBottom || atBottom();
@@ -5890,6 +5899,7 @@
       return n <= l.baseline;
     });
     renderDetail(first);
+    if (first) scrollToOpenPos();
   }
 
   function fetchTranscript() {
@@ -6356,6 +6366,7 @@
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
     document.getElementById('sw-menu-hide').textContent = isHidden(s) ? 'Unhide' : 'Hide';
+    document.getElementById('sw-menu-openat').textContent = openAtBottom ? 'Always open at last message' : 'Always open at bottom';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
     swMenuEl.style.left = Math.max(16, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 16)) + 'px';
@@ -6383,6 +6394,12 @@
   document.getElementById('sw-menu-pin').addEventListener('click', function () { swMenuBackdropEl.onMenuPin(); });
   document.getElementById('sw-menu-hide').addEventListener('click', function () { swMenuBackdropEl.onMenuHide(); });
   document.getElementById('sw-menu-rename').addEventListener('click', function () { swMenuBackdropEl.onMenuRename(); });
+  document.getElementById('sw-menu-openat').addEventListener('click', function () {
+    closeSwitchMenu();
+    openAtBottom = !openAtBottom;
+    localStorage.setItem(OPEN_AT_BOTTOM_KEY, openAtBottom ? '1' : '0');
+    if (detail) scrollToOpenPos();
+  });
   detailAvatarEl.addEventListener('click', function () { openSwitchMenu(detail.info, detailAvatarEl, false); });
 
   function openRename(s) {
