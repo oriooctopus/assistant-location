@@ -493,6 +493,15 @@
   }
   body.detail-mode #gl-close-toast { display: none; }
   #gl-close-toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Hide / Unhide at a row's right end: 44 wide and as tall as the row (the negative margins eat the row's padding, so it never grows the row). */
+  .gl-row-hide {
+    flex: 0 0 auto; align-self: stretch; width: 44px; min-height: 44px; margin: -11px -10px -11px -6px; padding: 0; border: 0; background: none;
+    display: flex; align-items: center; justify-content: center; color: var(--gl-text-dim);
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  }
+  .gl-row-hide:active { opacity: 0.5; }
+  .gl-recent-until { flex: 0 0 auto; margin-left: -4px; min-width: 26px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--gl-accent); }
+  .gl-recent-group-action { margin-left: auto; padding: 12px 0; font-size: 13px; font-weight: 600; color: var(--gl-accent); }
   #gl-close-toast-undo { flex: 0 0 auto; min-width: 64px; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--gl-accent); font-size: 15px; font-weight: 600; }
 
   /* --- session detail view: transcript + reply composer ------------------
@@ -772,12 +781,12 @@
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
   .gl-caught-check svg { width: 26px; height: 26px; }
   .gl-caught-title { font-size: 20px; font-weight: 600; text-align: center; margin: 20px 0; }
-  #sw-menu-backdrop { position: fixed; inset: 0; z-index: 12; }
-  #sw-menu-backdrop[hidden] { display: none; }
-  #sw-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
-  #sw-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
+  #sw-menu-backdrop, #hide-menu-backdrop { position: fixed; inset: 0; z-index: 12; }
+  #sw-menu-backdrop[hidden], #hide-menu-backdrop[hidden] { display: none; }
+  #sw-menu, #hide-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
+  #sw-menu button, #hide-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
   #sw-menu button[hidden] { display: none; }
-  #sw-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  #sw-menu button + button, #hide-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; gap: 20px; }
   #icon-sheet .tray-sheet { height: min(560px, 92vh); }
   #icon-pick .tray-sheet { gap: 20px; }
@@ -1234,6 +1243,7 @@
   </div>
 </div>
 
+<div id="hide-menu-backdrop" hidden><div id="hide-menu"></div></div>
 <div id="gl-close-toast" class="gl-hidden" role="status"><span id="gl-close-toast-text"></span><button type="button" id="gl-close-toast-undo">Undo</button></div>
 <script>
 (function () {
@@ -3743,6 +3753,7 @@
     flushStartNotify();
     flushIconOps();
     flushCloses();
+    flushPins();
   }
 
   function postJson(path, body, timeoutMs) {
@@ -4418,21 +4429,99 @@
     if (pins[id]) delete pins[id];
     else {
       pins[id] = s;
-      var hidden = readHidden();
-      if (hidden[id]) { delete hidden[id]; writeHidden(hidden); }
+      if (readHidden()[id]) setHidden(s, false);
     }
     writePins(pins);
   }
-  function toggleHide(s) {
+  // Hidden here is pinned in Claude Code: a non-interactive session's hide/unhide is queued as a
+  // claude-pin write (sessionId -> {on, at}, a newer entry replaces the older) and replayed until
+  // the box answers. Terminal (interactive) sessions hide on this phone only.
+  var HIDE_UNTIL_KEY = 'gl-session-hide-until-v1'; // sessionId -> epoch ms the hide ends; no entry = until unhidden
+  var PIN_QUEUE_KEY = 'gl-session-claude-pin-queue-v1';
+  var PIN_MIGRATED_KEY = 'gl-session-claude-pin-migrated-v1';
+  function readUntils() { return JSON.parse(localStorage.getItem(HIDE_UNTIL_KEY) || '{}'); }
+  function writeUntils(m) { localStorage.setItem(HIDE_UNTIL_KEY, JSON.stringify(m)); }
+  function readPinQueue() { return JSON.parse(localStorage.getItem(PIN_QUEUE_KEY) || '{}'); }
+  function writePinQueue(m) { localStorage.setItem(PIN_QUEUE_KEY, JSON.stringify(m)); }
+  /** Local half of a hide/unhide (what a box reconcile applies too): the map, the expiry, the never-both-pinned invariant. */
+  function applyHidden(s, on, until) {
     var hidden = readHidden();
+    var untils = readUntils();
     var id = rowSessionId(s);
-    if (hidden[id]) delete hidden[id];
-    else {
+    if (on) {
       hidden[id] = s;
       var pins = readPins();
       if (pins[id]) { delete pins[id]; writePins(pins); }
+      if (until) untils[id] = until; else delete untils[id];
+    } else {
+      delete hidden[id];
+      delete untils[id];
     }
     writeHidden(hidden);
+    writeUntils(untils);
+  }
+  /** The one entry point for a hide/unhide by the user (button, timed, expiry, Unhide all, Undo, switcher menu, phone Pin). */
+  function setHidden(s, on, until) {
+    applyHidden(s, on, until);
+    if (s.kind !== 'interactive') {
+      var q = readPinQueue();
+      q[rowSessionId(s)] = { on: on, at: Date.now() };
+      writePinQueue(q);
+      flushPins();
+    }
+    armHideTimer();
+  }
+  function toggleHide(s) { setHidden(s, !readHidden()[rowSessionId(s)]); }
+  /** Ends every timed hide whose time has passed. Callers re-render. */
+  function expireHides() {
+    var untils = readUntils();
+    var hidden = readHidden();
+    Object.keys(untils).forEach(function (id) {
+      if (untils[id] > Date.now()) return;
+      if (hidden[id]) setHidden(hidden[id], false); else { delete untils[id]; writeUntils(untils); }
+    });
+  }
+  var hideTimer = null;
+  function armHideTimer() {
+    clearTimeout(hideTimer);
+    var ends = Object.keys(readUntils()).map(function (id) { return readUntils()[id]; });
+    if (!ends.length) return;
+    hideTimer = setTimeout(function () { expireHides(); rerenderRecent(); }, Math.max(0, Math.min.apply(null, ends) - Date.now()));
+  }
+  // Writes the box has not acknowledged, one in flight per session. A network failure or 5xx
+  // keeps the entry for the retry; 404 (session gone) drops it; 400 drops it and says so.
+  var pinSending = {};
+  var pinAcked = {}; // sessionId -> when the box last answered a write for it (the reconcile ignores older reads)
+  function flushPins() {
+    var q = readPinQueue();
+    Object.keys(q).forEach(function (id) {
+      if (pinSending[id]) return;
+      var e = q[id];
+      pinSending[id] = true;
+      postJson('/sessions/' + encodeURIComponent(id) + '/claude-pin', { on: e.on }).then(function (result) {
+        delete pinSending[id];
+        if (result.status >= 500) { scheduleQueueRetry(); return; }
+        var cur = readPinQueue();
+        if (cur[id] && cur[id].at === e.at) { delete cur[id]; writePinQueue(cur); }
+        pinAcked[id] = Date.now();
+        if (!result.ok && result.status !== 404) showFail(result.json.error || 'HTTP ' + result.status, new Error('claude-pin HTTP ' + result.status), 'pin');
+        if (readPinQueue()[id]) flushPins(); // a newer tap arrived meanwhile
+      }, function () {
+        delete pinSending[id];
+        scheduleQueueRetry();
+      });
+    });
+  }
+  /** The box is the truth for Claude Code pins: a fresh /sessions/recent read hides what it has pinned and unhides what it has not, except for sessions with a write queued or answered since the read was sent. */
+  function reconcileClaudePins(sessions, sentAt) {
+    var q = readPinQueue();
+    sessions.forEach(function (s) {
+      if (s.kind === 'pending' || s.kind === 'submission' || s.kind === 'interactive') return;
+      var id = rowSessionId(s);
+      if (q[id] || pinSending[id] || pinAcked[id] >= sentAt) return;
+      if (s.claudePinned === true && !isHidden(s) && !isPinned(s)) applyHidden(s, true);
+      else if (s.claudePinned === false && isHidden(s)) applyHidden(s, false);
+    });
   }
   // A session whose bell is on (any bell: composer, Started card, detail) gets pinned once;
   // BELL_PINS_KEY remembers which, so unpinning one by hand sticks. Without force, a session
@@ -4449,17 +4538,6 @@
     togglePin(s);
     return true;
   }
-  // A session pinned in Claude Code itself (agents view) is imported into Hidden once;
-  // CLAUDE_HIDES_KEY remembers which, so an Unhide or phone Pin sticks.
-  var CLAUDE_HIDES_KEY = 'gl-session-claude-hides-v1';
-  function readClaudeHides() { return JSON.parse(localStorage.getItem(CLAUDE_HIDES_KEY) || '[]'); }
-  function claudeHide(s) {
-    var id = rowSessionId(s);
-    var done = readClaudeHides();
-    if (done.indexOf(id) !== -1) return;
-    localStorage.setItem(CLAUDE_HIDES_KEY, JSON.stringify(done.concat(id)));
-    if (!isPinned(s) && !isHidden(s)) toggleHide(s);
-  }
   // Before Hidden existed every pin was one concept: the bell's auto-pins stay pins, the hand
   // pins became Hidden. Runs once, while the hidden key is absent.
   (function migratePins() {
@@ -4475,6 +4553,16 @@
     folds.Hidden = 1; // the Hidden group starts folded
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify(folds));
   })();
+  // Once: what was hidden by hand before the box mirrored it is queued as pinned, so the first
+  // reconcile does not unhide it.
+  (function migrateHidesToClaude() {
+    if (localStorage.getItem(PIN_MIGRATED_KEY) !== null) return;
+    var hidden = readHidden();
+    var q = readPinQueue();
+    Object.keys(hidden).forEach(function (id) { if (hidden[id].kind !== 'interactive') q[id] = { on: true, at: Date.now() }; });
+    writePinQueue(q);
+    localStorage.setItem(PIN_MIGRATED_KEY, '1');
+  })();
   // A session closed on the box drops out of its live list; its pin or hide goes with it.
   function prunePins(live) {
     [[readPins, writePins], [readHidden, writeHidden]].forEach(function (rw) {
@@ -4486,9 +4574,10 @@
     var bells = readBellPins();
     var liveBells = bells.filter(function (id) { return live.indexOf(id) !== -1; });
     if (liveBells.length !== bells.length) localStorage.setItem(BELL_PINS_KEY, JSON.stringify(liveBells));
-    var hides = readClaudeHides();
-    var liveHides = hides.filter(function (id) { return live.indexOf(id) !== -1; });
-    if (liveHides.length !== hides.length) localStorage.setItem(CLAUDE_HIDES_KEY, JSON.stringify(liveHides));
+    var untils = readUntils();
+    var liveUntils = {};
+    Object.keys(untils).forEach(function (id) { if (live.indexOf(id) !== -1) liveUntils[id] = untils[id]; });
+    if (Object.keys(liveUntils).length !== Object.keys(untils).length) writeUntils(liveUntils);
   }
   // Swipe-to-close. A committed close is saved here at once (sessionId -> {row, at}) and sent
   // to the box only after CLOSE_UNDO_MS, so Undo never has to reach the network. The entry
@@ -4713,6 +4802,14 @@
     return Math.floor(sec / 86400) + 'd';
   }
 
+  /** Time left on a timed hide, rounded up, in shortAge's units. */
+  function shortLeft(until) {
+    var m = Math.ceil(Math.max(0, until - Date.now()) / 60000);
+    if (m < 60) return m + 'm';
+    var h = Math.ceil(m / 60);
+    return h < 24 ? h + 'h' : Math.ceil(h / 24) + 'd';
+  }
+
   function renderRecentRow(s) {
     var row = document.createElement('div');
     row.className = 'gl-row' + (s.failed ? ' gl-row-failed' : '') + (s.held ? ' gl-row-held' : '');
@@ -4766,6 +4863,17 @@
     row.appendChild(body);
     row.appendChild(glyph);
     row.appendChild(age);
+    if (s.kind !== 'pending' && s.kind !== 'submission') {
+      if (isHidden(s)) {
+        // Every Hidden row carries the slot (empty when untimed) so the age and glyph columns line up down the group.
+        var until = readUntils()[rowSessionId(s)];
+        var left = document.createElement('span');
+        left.className = 'gl-recent-until';
+        left.textContent = until ? shortLeft(until) : '';
+        row.appendChild(left);
+      }
+      row.appendChild(hideButtonEl(s));
+    }
     if (s.kind === 'submission' && s.askSkill) return row; // answered by its chips, not by tapping the row
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
@@ -4878,20 +4986,20 @@
   var closeToastEl = document.getElementById('gl-close-toast');
   var closeToastTextEl = document.getElementById('gl-close-toast-text');
   var closeToastTimer = null;
-  var closeToastId = null;
+  var toastUndo = null; // what the toast's Undo button does
   var closeTimers = {}; // id -> timer that sends that close when its window ends
   var closesSent = {}; // id -> true while a close is in flight, and after the box accepted it (its entry lingers until the live list drops the row, and must not be sent again)
 
   function hideCloseToast() {
     clearTimeout(closeToastTimer);
-    closeToastId = null;
+    toastUndo = null;
     closeToastEl.classList.add('gl-hidden');
   }
-  /** One toast at a time: a second close replaces it, while the earlier close keeps its own send timer. */
-  function showCloseToast(id, name) {
+  /** One toast at a time (a close or a hide): a second replaces it, while an earlier close keeps its own send timer. */
+  function showToast(text, undo) {
     clearTimeout(closeToastTimer);
-    closeToastId = id;
-    closeToastTextEl.textContent = 'Closed ' + name;
+    toastUndo = undo;
+    closeToastTextEl.textContent = text;
     closeToastEl.classList.remove('gl-hidden');
     closeToastTimer = setTimeout(hideCloseToast, CLOSE_UNDO_MS);
   }
@@ -4901,19 +5009,108 @@
     closes[id] = { row: s, at: Date.now() };
     writeCloses(closes);
     rerenderRecent();
-    showCloseToast(id, s.name || '(untitled)');
+    showToast('Closed ' + (s.name || '(untitled)'), function () {
+      clearTimeout(closeTimers[id]);
+      delete closeTimers[id];
+      var cur = readCloses();
+      delete cur[id];
+      writeCloses(cur);
+      rerenderRecent();
+    });
     flushCloses();
   }
   closeToastEl.querySelector('button').addEventListener('click', function () {
-    var id = closeToastId;
+    var undo = toastUndo;
     hideCloseToast();
-    clearTimeout(closeTimers[id]);
-    delete closeTimers[id];
-    var closes = readCloses();
-    delete closes[id];
-    writeCloses(closes);
-    rerenderRecent();
+    undo();
   });
+
+  // --- hide button on a Recent row: tap hides, long press picks a time ----
+  var HIDE_LONG_PRESS_MS = 450;
+  var hideMenuBackdropEl = document.getElementById('hide-menu-backdrop');
+  var hideMenuEl = document.getElementById('hide-menu');
+  var hideMenuOpenedAt = 0;
+  function closeHideMenu() { hideMenuBackdropEl.hidden = true; }
+  hideMenuBackdropEl.addEventListener('click', function (e) {
+    if (e.target === hideMenuBackdropEl && Date.now() - hideMenuOpenedAt > 350) closeHideMenu();
+  });
+  function hideSession(s, until) {
+    setHidden(s, true, until);
+    rerenderRecent();
+    showToast('Hidden ' + (s.name || '(untitled)'), function () { setHidden(s, false); rerenderRecent(); });
+  }
+  function tomorrowNine() {
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    return d.getTime();
+  }
+  var HIDE_CHOICES = [
+    { label: '1 hour', until: function () { return Date.now() + 3600e3; } },
+    { label: '3 hours', until: function () { return Date.now() + 3 * 3600e3; } },
+    { label: 'Tomorrow', until: tomorrowNine },
+    { label: '1 week', until: function () { return Date.now() + 7 * 86400e3; } },
+  ];
+  HIDE_CHOICES.forEach(function (c) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = c.label;
+    b.addEventListener('click', function () { var s = hideMenuEl.session; closeHideMenu(); hideSession(s, c.until()); });
+    hideMenuEl.appendChild(b);
+  });
+  function openHideMenu(s, anchor) {
+    hideMenuEl.session = s;
+    hideMenuBackdropEl.hidden = false;
+    hideMenuOpenedAt = Date.now();
+    var r = anchor.getBoundingClientRect();
+    hideMenuEl.style.left = Math.max(16, Math.min(r.right - hideMenuEl.offsetWidth, window.innerWidth - hideMenuEl.offsetWidth - 16)) + 'px';
+    if (r.bottom + 6 + hideMenuEl.offsetHeight > window.innerHeight) { hideMenuEl.style.top = 'auto'; hideMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
+    else { hideMenuEl.style.bottom = 'auto'; hideMenuEl.style.top = (r.bottom + 6) + 'px'; }
+  }
+  var EYE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+  /** The row's end button: Hide (tap, or long press for a time) on a shown row, Unhide on a hidden one. */
+  function hideButtonEl(s) {
+    var hidden = isHidden(s);
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gl-row-hide';
+    b.setAttribute('aria-label', hidden ? 'Unhide' : 'Hide');
+    b.innerHTML = EYE_SVG + (hidden ? '' : '<path d="M4 4l16 16"/>') + '</svg>';
+    var timer = null;
+    var held = false; // the long press fired, so the click that follows the release is not a tap
+    var moved = false; // the pointer travelled: a drag that began on the button is neither a tap nor a swipe
+    var from = null;
+    function endPress() { clearTimeout(timer); timer = null; endSwipe(); }
+    b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    b.addEventListener('pointerdown', function (ev) {
+      ev.stopPropagation(); // the row's swipe never starts here
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      b.setPointerCapture(ev.pointerId); // the release and its click stay on the button, never the row (which would open the session)
+      held = false;
+      moved = false;
+      from = { x: ev.clientX, y: ev.clientY };
+      if (hidden) return;
+      swipeActive = true; // a poll must not replace the button under the finger
+      timer = setTimeout(function () { timer = null; held = true; openHideMenu(s, b); }, HIDE_LONG_PRESS_MS);
+    });
+    b.addEventListener('pointermove', function (ev) {
+      ev.stopPropagation();
+      if (from && (Math.abs(ev.clientX - from.x) > 10 || Math.abs(ev.clientY - from.y) > 10)) { moved = true; if (timer) endPress(); }
+    });
+    b.addEventListener('pointerup', function (ev) { ev.stopPropagation(); if (!hidden) endPress(); });
+    b.addEventListener('pointercancel', function () { if (!hidden) endPress(); });
+    b.addEventListener('click', function (ev) {
+      ev.stopPropagation(); // not the row's open
+      if (held || moved) { held = false; moved = false; return; }
+      if (hidden) { setHidden(s, false); rerenderRecent(); } else hideSession(s);
+    });
+    return b;
+  }
+  function unhideAll() {
+    var hidden = readHidden();
+    Object.keys(hidden).forEach(function (id) { setHidden(hidden[id], false); });
+    rerenderRecent();
+  }
 
   /** Sends every close whose undo window has ended and gives the younger ones a timer for the rest of it. Runs at boot, after each commit, on online/foreground, and on the offline retry. */
   function flushCloses() {
@@ -4948,7 +5145,7 @@
 
   // Collapsed groups live on this phone only: label -> 1.
   /** One list section: a header that folds its card (when `foldable`; search results always show). */
-  function recentGroupEl(labelText, members, foldable) {
+  function recentGroupEl(labelText, members, foldable, action) {
     var group = document.createElement('div');
     group.className = 'gl-recent-group';
     var head = document.createElement('button');
@@ -4961,11 +5158,19 @@
     label.textContent = labelText;
     head.appendChild(label);
     group.appendChild(head);
+    if (action) {
+      var act = document.createElement('span');
+      act.className = 'gl-recent-group-action';
+      act.setAttribute('role', 'button');
+      act.textContent = action.label;
+      act.addEventListener('click', function (ev) { ev.stopPropagation(); action.run(); });
+      head.appendChild(act);
+    }
     if (members.length) {
       var count = document.createElement('span');
       count.className = 'gl-recent-group-count';
       count.textContent = String(members.length);
-      head.appendChild(count);
+      head.insertBefore(count, head.querySelector('.gl-recent-group-action'));
       var card = document.createElement('div');
       card.className = 'gl-card';
       members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(canSwipeClose(s) ? swipeWrap(s, r) : r); });
@@ -5081,6 +5286,8 @@
       return s.kind === 'submission' && !pending.some(function (p) { return p.key === s.key; }) && answered.indexOf(s.key) === -1;
     })));
     if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
+    expireHides();
+    armHideTimer();
     recentListEl.innerHTML = '';
     var shown = [];
     // Not-yet-started rows live on New (renderStarting), so the Sessions list holds real sessions only.
@@ -5099,7 +5306,6 @@
     // Pinned and Hidden rows the live list no longer carries show from their saved copy;
     // ones it does carry refresh that copy.
     sessions.forEach(function (s) { if (s.notify === true && s.kind !== 'pending' && s.kind !== 'submission') bellPin(s, false); });
-    sessions.forEach(function (s) { if (s.claudePinned === true && s.kind !== 'pending' && s.kind !== 'submission') claudeHide(s); });
     [[readPins, writePins, isPinned], [readHidden, writeHidden, isHidden]].forEach(function (m) {
       var saved = m[0]();
       var changed = false;
@@ -5139,7 +5345,7 @@
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
-      var built = recentGroupEl(g.label, members, !q);
+      var built = recentGroupEl(g.label, members, !q, g.label === 'Hidden' ? { label: 'Unhide all', run: unhideAll } : null);
       if (g.flat) built.group.removeChild(built.group.firstChild); // the switch already names this list
       if (g.failed) built.label.classList.add('failed');
       if (g.label === 'Hidden') hiddenGroupEl = built.group;
@@ -5162,6 +5368,7 @@
   }
 
   function loadRecent() {
+    var sentAt = Date.now();
     return authedFetch('/sessions/recent').then(function (res) {
       if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
       return res.json();
@@ -5169,6 +5376,7 @@
       var sessions = Array.isArray(json.sessions) ? json.sessions : [];
       prunePins(json.live);
       pruneCloses(json.live);
+      reconcileClaudePins(sessions, sentAt);
       localStorage.setItem(RECENT_CACHE_KEY, JSON.stringify({ sessions: sessions }));
       recentSavedEl.classList.add('gl-hidden');
       recentShown = true;

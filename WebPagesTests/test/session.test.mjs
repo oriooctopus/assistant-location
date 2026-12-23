@@ -7139,24 +7139,6 @@ test('Recent renders Pinned as the first group and Hidden as the last (after Ter
   await context.close();
 });
 
-test('a row Claude Code pinned lands in Hidden once; Unhide survives the next fetch', async () => {
-  const context = await browser.newContext();
-  const claudeRow = { id: 'ddd44444', sessionId: 'ddd44444', name: 'Claude pinned', project: 'p', state: 'done', kind: 'background', startedAt: Date.now() - 90000000, claudePinned: true };
-  const page = await hiddenPinsPage(context, null, [claudeRow]);
-  const groups = () => page.$$eval('.gl-recent-group', (els) => els.map((g) => [
-    g.querySelector('.gl-recent-group-label').textContent,
-    Array.from(g.querySelectorAll('.gl-row-label')).map((r) => r.textContent),
-  ]));
-  assert.deepEqual((await groups()).find((g) => g[0] === 'Hidden'), ['Hidden', ['Claude pinned']]);
-  await page.evaluate(() => localStorage.setItem('gl-session-hidden-v1', '{}'));
-  await page.reload();
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('.gl-recent-group');
-  assert.equal((await groups()).find((g) => g[0] === 'Hidden'), undefined);
-  assert.ok((await groups()).some((g) => g[1].includes('Claude pinned')), 'the row shows in a normal group');
-  await context.close();
-});
-
 test('migration: with no hidden key, old pins in the bell list stay pinned and the rest become hidden', async () => {
   const context = await browser.newContext();
   const page = await hiddenPinsPage(context, `(function () {
