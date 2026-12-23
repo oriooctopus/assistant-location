@@ -2600,6 +2600,39 @@ test('reply row: photo and mic are compact and adjacent, so the input takes most
   await context.close();
 });
 
+test('reply row: typing collapses photo and mic into a flat plus, tapping it brings them back with focus kept', async () => {
+  const { context, page } = await openDetailPage();
+  const vis = (id) => page.locator('#' + id).isVisible();
+  const w = () => page.evaluate(() => document.getElementById('detail-reply').getBoundingClientRect().width);
+  const shot = async (n) => { if (process.env.SHOT_DIR) { await page.screenshot({ path: process.env.SHOT_DIR + '/' + n + '.png' }); await page.locator('#detail-composer .gl-reply-row').screenshot({ path: process.env.SHOT_DIR + '/' + n + '-crop.png' }); } };
+  assert.equal(await vis('detail-attach-btn'), true); assert.equal(await vis('detail-record-btn'), true); assert.equal(await vis('detail-more-btn'), false);
+  const emptyW = await w();
+  await shot('a-empty-390');
+  await page.fill('#detail-reply', 'Please also check the second file. Then run the tests again.');
+  assert.equal(await vis('detail-attach-btn'), false); assert.equal(await vis('detail-record-btn'), false); assert.equal(await vis('detail-more-btn'), true);
+  const typingW = await w();
+  assert.ok(typingW >= emptyW + 30, 'textarea wider while typing: ' + emptyW + ' -> ' + typingW);
+  await shot('a-typing-390');
+  await page.focus('#detail-reply');
+  await page.click('#detail-more-btn');
+  assert.equal(await vis('detail-attach-btn'), true); assert.equal(await vis('detail-record-btn'), true); assert.equal(await vis('detail-more-btn'), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'detail-reply', 'focus kept');
+  assert.equal(await page.inputValue('#detail-reply'), 'Please also check the second file. Then run the tests again.');
+  assert.ok(await page.evaluate(() => { const t = document.getElementById('detail-reply'); return t.scrollHeight <= t.clientHeight; }), 'the narrower box grew to fit its reflowed text');
+  await shot('a-expanded-390');
+  await page.type('#detail-reply', ' x');
+  assert.equal(await vis('detail-attach-btn'), true, 'a keystroke does not re-collapse');
+  await page.fill('#detail-reply', '');
+  await page.fill('#detail-reply', 'again');
+  assert.equal(await vis('detail-attach-btn'), false); assert.equal(await vis('detail-more-btn'), true);
+  if (process.env.SHOT_DIR) {
+    await page.fill('#detail-reply', 'Please also check the second file. Then run the tests again.');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await shot('a-typing-1440');
+  }
+  await context.close();
+});
+
 test('reply box grows with its text up to 40% of the screen, shrinks back, and a restored draft opens tall', async () => {
   const { context, page } = await openDetailPage();
   const h = () => page.evaluate(() => document.getElementById('detail-reply').getBoundingClientRect().height);
@@ -4588,6 +4621,7 @@ test('reply dictation: tap-tap stops, transcribes and SENDS typed + transcript a
   const { context, page, h } = await openDetailPage();
   await page.fill('#detail-reply', 'before');
   await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] })); // hold the transcript back to see the pending state
+  await page.click('#detail-more-btn');
   await page.click('#detail-record-btn');
   await page.waitForSelector('#detail-record-btn.recording');
   await page.click('#detail-record-btn');
@@ -4616,6 +4650,7 @@ test('reply dictation: typed text and attached screenshots both go with the voic
   await page.fill('#detail-reply', 'see this');
   await page.setInputFiles('#detail-attach-input', fakeImage('one.png'));
   await page.waitForSelector('#detail-thumbs .gl-thumb');
+  await page.click('#detail-more-btn');
   await page.click('#detail-record-btn');
   await page.waitForSelector('#detail-record-btn.recording');
   await page.click('#detail-record-btn');
@@ -4730,6 +4765,7 @@ test('reply dictation, empty transcript: typed text and screenshots come back to
   await page.setInputFiles('#detail-attach-input', fakeImage('keep.png'));
   await page.waitForSelector('#detail-thumbs .gl-thumb');
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'rv0' } });
+  await page.click('#detail-more-btn');
   await page.click('#detail-record-btn');
   await page.waitForSelector('#detail-record-btn.recording');
   await page.click('#detail-record-btn');
@@ -6899,6 +6935,7 @@ test('launcher mic, voiceStop rejects: the failed launch asks native for its cli
 async function failedReplyDictation(stop) {
   const r = await openDetailPage();
   await r.page.fill('#detail-reply', 'mine');
+  await r.page.click('#detail-more-btn');
   await mockVoice(r.page, { voiceStop: stop, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
   await r.page.click('#detail-record-btn');
   await r.page.waitForSelector('#detail-record-btn.recording');

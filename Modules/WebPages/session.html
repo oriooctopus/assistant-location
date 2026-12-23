@@ -858,6 +858,11 @@
   /* Recording: the red fill is a 40px circle (44 touched the photo glyph and the input); the margins keep the row from shifting. */
   .gl-reply-row > #detail-record-btn.recording { width: 40px; height: 40px; margin: 2px -4px; }
   #detail-record-btn.recording { background: var(--gl-danger); color: #fff; }
+  /* Text in the reply box: photo and mic fold into one flat plus (24px wide, 44 tall, glyph on the 16px gutter). */
+  #detail-more-btn { display: none; flex: 0 0 auto; width: 24px; height: 44px; margin: 0 -2px 0 -4px; padding: 0; border: 0; background: none; color: var(--gl-text-dim); align-items: center; justify-content: center; }
+  #detail-more-btn svg { width: 16px; height: 16px; display: block; }
+  .gl-reply-row.collapsed > #detail-more-btn { display: flex; }
+  .gl-reply-row.collapsed > #detail-attach-btn, .gl-reply-row.collapsed > #detail-record-btn { display: none; }
   #detail-thumbs { margin: 0 2px 8px 2px; }
   #detail-thumbs:empty { margin: 0; }
   #detail-record-status { font-size: 12px; color: var(--gl-text-dim); padding: 0 2px 6px 2px; }
@@ -1119,6 +1124,7 @@
       <button id="sw-skip" type="button">Skip</button>
     </div>
     <div class="gl-reply-row">
+      <button id="detail-more-btn" type="button" aria-label="Photo or dictate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
       <button id="detail-attach-btn" class="gl-icon-btn" type="button" aria-label="Add screenshot">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
       </button>
@@ -2004,6 +2010,7 @@
   function setMicBusy(target, busy) {
     var btn = target === 'clarify' ? clarifyRecordBtn : target === 'reply' ? detailRecordBtn : target === 'field' ? voiceFieldBtn : recordBtn;
     btn.classList.toggle('busy', busy);
+    if (target === 'reply' && detail && syncReplyRow()) sizeReply();
     if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
   }
 
@@ -5694,6 +5701,8 @@
     // A recording owned by the launcher blocks this mic; one owned by this reply box stays stoppable.
     detailRecordBtn.disabled = disabled || (recording && voiceTarget !== 'reply');
     sendBtn.disabled = disabled;
+    detailMoreBtn.disabled = disabled;
+    if (syncReplyRow()) sizeReply();
     detailHintEl.textContent = hint;
     detailHintEl.classList.toggle('gl-hidden', !hint);
   }
@@ -5897,6 +5906,7 @@
   }
 
   function openDetail(s) {
+    replyExpanded = false;
     refreshIcons();
     caughtUp = false;
     detailEl.classList.remove('caught-up');
@@ -6965,7 +6975,22 @@
     }
   });
   /** The reply box is as tall as its text, up to the CSS max-height (40% of the visible height), then scrolls. */
+  var detailMoreBtn = document.getElementById('detail-more-btn');
+  var replyExpanded = false;
+  // Text in the box folds photo and mic into the plus; the plus unfolds them until the box is empty again.
+  function syncReplyRow() {
+    if (replyEl.value.trim() === '') replyExpanded = false;
+    var micBusy = detailRecordBtn.classList.contains('busy');
+    var micOn = recording && voiceTarget === 'reply';
+    var row = replyEl.parentNode, was = row.classList.contains('collapsed');
+    var now = replyEl.value.trim() !== '' && !replyExpanded && !micOn && !micBusy;
+    row.classList.toggle('collapsed', now);
+    return was !== now; // the box changed width, so its text reflows and the caller re-sizes it
+  }
+  detailMoreBtn.addEventListener('pointerdown', function (e) { e.preventDefault(); });   // keep the textarea focused so the keyboard stays up
+  detailMoreBtn.addEventListener('click', function () { replyExpanded = true; sizeReply(); });
   function sizeReply() {
+    syncReplyRow();
     var stick = atBottom();
     replyEl.style.height = 'auto';
     replyEl.style.height = (replyEl.scrollHeight + 2) + 'px'; // +2: the border, box-sizing is border-box
