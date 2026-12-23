@@ -579,7 +579,6 @@ test('Start failure (server 400) stays in Recent as a persistent Failed row with
   await page.fill('#session-prompt', 'this will fail');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed', { timeout: 5000 });
   const row = await page.locator('.gl-row-failed').textContent();
   assert.match(row, /this will fail/);
@@ -629,7 +628,6 @@ test('a genuine 4xx rejection keeps the request (with its attachment) as a Faile
   await page.fill('#session-prompt', 'revert me please');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed', { timeout: 5000 });
   assert.equal(await page.locator('#session-confirmation').isHidden(), true, 'the optimistic confirmation must be hidden after a real rejection');
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k))[0].failed, START_QUEUE), 'unknown project', 'the request stays on disk');
@@ -1832,7 +1830,6 @@ test('tap-stop auto-send: a failed transcription leaves a Failed row holding the
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'empty_transcript' } } }));
   await page.click('#session-record-btn'); // stop
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /typed words/);
   assert.match(await page.locator('.gl-row-failed').textContent(), /Didn't catch anything/);
@@ -3096,7 +3093,6 @@ test('queued Starts are all sent at once: a box slow to answer the first does no
     await page.click('#session-start-btn');
     await page.waitForFunction((a) => JSON.parse(localStorage.getItem(a.k) || '[]').length === a.n, { k: START_QUEUE, n: ++queuedCount });
   }
-  await page.click('#gl-tab-list');
   await page.waitForSelector('text=Waiting for connection');
   const before = calls.length;
   offline = false;
@@ -3114,7 +3110,6 @@ test('a queued Start that goes through on retry drops its Sending row at once, w
   await page.fill('#session-prompt', 'sent while backgrounded');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('text=Waiting for connection');
   holdRecent = true;
   offline = false;
@@ -3130,7 +3125,6 @@ test('Start rejected by the server (HTTP 400) is NOT retried by itself: the requ
   await page.fill('#session-prompt', 'will be refused');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't start/);
   assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).length, START_QUEUE), 1, 'kept, not dropped');
@@ -3315,9 +3309,8 @@ test('LAUNCH: pressing voice send puts a Transcribing row in Recent before any n
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
   await page.click('#session-record-btn'); // stop = send
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-row');
-  const row = await page.locator('#session-recent-list .gl-row').first().textContent();
+  await page.waitForSelector('#session-starting-list .gl-row');
+  const row = await page.locator('#session-starting-list .gl-row').first().textContent();
   assert.match(row, /typed words/);
   assert.match(row, /Transcribing/);
   const launches = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), LAUNCHES);
@@ -3358,10 +3351,8 @@ test('LAUNCH: a launch whose recording native never heard of (app died mid-send)
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ neverReply: ['voiceStop'] }));
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.waitForSelector('#session-starting-list .gl-row');
   await page.reload();
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /typed words/);
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't transcribe/);
@@ -3388,9 +3379,8 @@ test('LAUNCH: a queued recording stays playable in its row, becomes a Start, and
   await page.fill('#session-prompt', 'say it');
   await page.evaluate(() => { window.__audioSrc = null; window.Audio = function (src) { window.__audioSrc = src; this.addEventListener = () => {}; this.play = () => Promise.resolve(); }; });
   await page.click('#session-record-btn'); // stop = send
-  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
-  await page.click('#gl-tab-list');
-  await page.click('#session-recent-list button:has-text("Play")');
+  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
+  await page.click('#session-starting-list button:has-text("Play")');
   await page.waitForFunction(() => /^blob:/.test(window.__audioSrc || ''));
   assert.deepEqual(await callsTo(page, 'voiceAudio'), [{ id: 'v1' }]);
 
@@ -3399,7 +3389,7 @@ test('LAUNCH: a queued recording stays playable in its row, becomes a Start, and
   await waitFor(() => starts.length === 1, 'the start request');
   assert.equal(starts[0].prompt, 'say it spoken');
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), LAUNCHES), null, 'the Start row replaced the launch row');
-  assert.match(await page.locator('#session-recent-list').textContent(), /say it spoken/);
+  assert.match(await page.locator('#session-starting-list').textContent(), /say it spoken/);
   assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the box has not confirmed yet: the recording must still exist');
   // A reload while the Start is unconfirmed must not re-insert the already-owned transcript into the composer.
   release();
@@ -3414,7 +3404,6 @@ test('LAUNCH: a definitive transcription failure keeps the clip in a red Failed 
   const { context, page } = await slidePage(bodies);
   await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { code: 'failed', id: 'v2', error: 'transcription failed (HTTP 400)' } } }));
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   const row = await page.locator('.gl-row-failed').textContent();
   assert.match(row, /typed words/);
@@ -3426,15 +3415,14 @@ test('LAUNCH: a definitive transcription failure keeps the clip in a red Failed 
   await page.click('.gl-row-failed button:has-text("Retry")');
   assert.deepEqual(await callsTo(page, 'voiceRetry'), [{ id: 'v2' }]);
   await page.waitForFunction(() => document.querySelectorAll('.gl-row-failed').length === 0);
-  assert.match(await page.locator('#session-recent-list').textContent(), /Waiting for connection/);
+  assert.match(await page.locator('#session-starting-list').textContent(), /Waiting for connection/);
 
   // It fails again: the row goes red again, then the user gives up.
   await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [], failed: [{ id: 'v2', error: 'HTTP 400', launchId: '' }], pending: [], waiting: 0 } } }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.click('.gl-row-failed button:has-text("Discard")');
-  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 0);
+  await page.waitForFunction(() => document.querySelectorAll('#session-starting-list .gl-row').length === 0);
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'v2' }]);
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), LAUNCHES), null);
   assert.equal(bodies.length, 0);
@@ -4192,8 +4180,7 @@ test('"Other skill…" on the skill question lists only the skills not offered a
 
 test('"Other skill…" on an asked Recent row starts it under the picked skill', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
-  await page.click('#gl-tab-list');
-  await page.locator('#session-recent-list .gl-ask-chips select').selectOption('project-03');
+  await page.locator('#session-starting-list .gl-ask-chips select').selectOption('project-03');
   await waitFor(() => bodies.length === 1, 'the start');
   assert.deepEqual([bodies[0].project, bodies[0].prompt], ['project-03', 'make it remember']);
   assert.equal(bodies[0].answers, 'askk1');
@@ -4231,18 +4218,16 @@ async function askedRowPage({ holdStart = false, portuguese = false } = {}) {
     OK_JSON(route, 200, { ok: true });
   });
   const page = await newSessionPage(context);
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-ask-chips');
+  await page.waitForSelector('#session-starting-list .gl-ask-chips');
   return { context, page, bodies, dismissed };
 }
 
 test('an unanswered skill question in Recent sits under Needs input with its chips, and a chip starts it under that skill and retires the row', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
-  await page.click('#gl-tab-list');
-  assert.match(await page.locator('#session-recent-list .gl-recent-group-label').first().textContent(), /Needs input/);
-  assert.equal(await page.locator('#session-recent-list .gl-recent-glyph').first().textContent(), '✻');
-  assert.deepEqual(await page.locator('#session-recent-list .gl-ask-chips button').allTextContents(), ['/project-01', '/project-02', 'No skill', 'Put back']);
-  await page.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
+  assert.match(await page.locator('#session-starting-list .gl-recent-group-label').first().textContent(), /Needs input/);
+  assert.equal(await page.locator('#session-starting-list .gl-recent-glyph').first().textContent(), '✻');
+  assert.deepEqual(await page.locator('#session-starting-list .gl-ask-chips button').allTextContents(), ['/project-01', '/project-02', 'No skill', 'Put back']);
+  await page.locator('#session-starting-list .gl-ask-chips button', { hasText: '/project-02' }).click();
   await waitFor(() => bodies.length === 1, 'the start');
   assert.deepEqual([bodies[0].project, bodies[0].prompt, !!bodies[0].autoSkill], ['project-02', 'make it remember', false]);
   assert.equal(bodies[0].answers, 'askk1');
@@ -4252,22 +4237,19 @@ test('an unanswered skill question in Recent sits under Needs input with its chi
 
 test('an asked Recent row whose answer is queued stays hidden across a reload while offline, and the queued Start carries answers', async () => {
   const { context, page } = await askedRowPage({ holdStart: true });
-  await page.click('#gl-tab-list');
-  await page.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
-  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.locator('#session-starting-list .gl-ask-chips button', { hasText: '/project-02' }).click();
+  await page.waitForSelector('#session-starting-list .gl-row');
   const queue = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-starts-v1')));
   assert.equal(queue[0].body.answers, 'askk1');
   await page.reload();
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-recent-group');
-  assert.deepEqual(await page.locator('#session-recent-list .gl-ask-chips button').allTextContents(), ['Clarify', 'Cancel'], 'the answered question is not repainted; only the queued Start\'s own chips remain');
+  await page.waitForSelector('#session-starting-list .gl-recent-group');
+  assert.deepEqual(await page.locator('#session-starting-list .gl-ask-chips button').allTextContents(), ['Clarify', 'Cancel'], 'the answered question is not repainted; only the queued Start\'s own chips remain');
   await context.close();
 });
 
 test('"Put back" on an asked Recent row returns its text to the composer, starts nothing, and retires the row', async () => {
   const { context, page, bodies, dismissed } = await askedRowPage();
-  await page.click('#gl-tab-list');
-  await page.locator('#session-recent-list .gl-ask-chips button', { hasText: 'Put back' }).click();
+  await page.locator('#session-starting-list .gl-ask-chips button', { hasText: 'Put back' }).click();
   assert.equal(await page.inputValue('#session-prompt'), 'make it remember');
   await waitFor(() => dismissed.includes('askk1'), 'the asked row retired');
   assert.equal(bodies.length, 0);
@@ -4351,10 +4333,9 @@ test("clarify: discarding a failed voice launch drops the clarifications queued 
   await page.fill('#session-clarify-text', 'orphan note');
   await page.click('#session-clarify-send');
   assert.equal(JSON.parse(await page.evaluate((k) => localStorage.getItem(k), CLARIFY_QUEUE)).length, 1);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.click('.gl-row-failed button:has-text("Discard")');
-  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 0);
+  await page.waitForFunction(() => document.querySelectorAll('#session-starting-list .gl-row').length === 0);
   await drained(page, CLARIFY_QUEUE);
   await context.close();
 });
@@ -4510,7 +4491,6 @@ test('clarify: a REJECTED Start keeps its clarifications queued; Edit gives them
   await page.fill('#session-clarify-text', 'extra detail');
   await page.click('#session-clarify-send');
   release();
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.match(await page.locator('.gl-row-failed').textContent(), /Couldn't start/);
   assert.equal(await page.inputValue('#session-prompt'), '', 'the failed request is a row, not composer text');
@@ -4863,10 +4843,11 @@ test('reply dictation, failed transcription while the detail is closed: the text
   await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v7', error: 'asr down', launchId }], pending: [], waiting: 0 } });
   await pollNow(page);
   await page.waitForFunction(() => /Couldn't transcribe/.test(document.getElementById('gl-error-text').textContent));
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('.gl-row-failed'); // the clip stays behind a launcher row
+  await page.click('#gl-tab-new');
+  await page.waitForSelector('#session-starting-list .gl-row-failed'); // the clip stays behind a Failed row on New
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
-  await page.click('#session-recent-list .gl-row:not(.gl-row-failed)');
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
   await page.waitForFunction(() => document.getElementById('detail-reply').value === 'still mine');
   assert.deepEqual(await replyLaunches(page), {});
   await context.close();
@@ -4944,7 +4925,7 @@ test('hanging /sessions/start: the request stays saved, the hang is abandoned, a
 
 // --- pending starts and failed submissions in Recent ----------------------------
 
-const recentRows = (page) => page.locator('#session-recent-list .gl-row');
+const recentRows = (page) => page.locator('#session-starting-list .gl-row');
 
 test('Recent shows a Start the box has not answered, from the tap, and swaps it for the real session once answered', async () => {
   let release;
@@ -4955,18 +4936,45 @@ test('Recent shows a Start the box has not answered, from the tap, and swaps it 
   await page.fill('#session-prompt', 'refactor the launcher');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.waitForFunction(() => /refactor the launcher/.test(document.getElementById('session-recent-list').textContent));
-  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => /refactor the launcher/.test(document.getElementById('session-starting-list').textContent));
   const row = recentRows(page).first();
   assert.match(await row.textContent(), /Sending…/);
-  assert.match(await page.locator('#session-recent-list .gl-recent-group-label').first().textContent(), /Sending/);
+  assert.match(await page.locator('#session-starting-list .gl-recent-group-label').first().textContent(), /Sending/);
   await row.click(); // harmless: no detail opens
   assert.equal(await page.locator('#gl-detail').isHidden(), true);
   sessions = [{ id: 'ok000001', name: 'made it', state: 'working', kind: 'background', sessionId: '11111111-2222-4333-8444-555555555555', startedAt: Date.now(), activityAt: Date.now() }];
   release();
+  await page.waitForFunction(() => document.querySelectorAll('#session-starting-list .gl-row').length === 0);
+  await page.click('#gl-tab-list');
   await page.waitForFunction(() => /made it/.test(document.getElementById('session-recent-list').textContent));
   assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /sending/);
-  assert.equal(await recentRows(page).count(), 1);
+  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 1);
+  await context.close();
+});
+
+test('two Starts in flight both stay on the New tab, none in Sessions, until the box answers; then they move to Sessions', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { context, page } = await startPageWithStartRoute(async (route) => { await gate; return OK_START(route); });
+  let sessions = [];
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => OK_JSON(route, 200, { sessions, live: liveOf(sessions) }));
+  for (const text of ['first thought', 'second thought']) {
+    await page.fill('#session-prompt', text);
+    await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+    await page.click('#session-start-btn');
+    await page.waitForFunction((t) => document.getElementById('session-starting-list').textContent.includes(t), text);
+  }
+  assert.equal(await page.locator('#session-starting-list .gl-row').count(), 2);
+  assert.equal(await page.locator('#session-starting-list').isVisible(), true, 'on the New tab');
+  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 0, 'not in Sessions yet');
+  assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /thought/);
+  const now = Date.now();
+  sessions = ['first thought', 'second thought'].map((name, i) => ({ id: `ok00000${i}`, name, state: 'working', kind: 'background', sessionId: `11111111-2222-4333-8444-55555555555${i}`, startedAt: now, activityAt: now }));
+  release();
+  await page.waitForFunction(() => document.querySelectorAll('#session-starting-list .gl-row').length === 0);
+  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 2);
+  assert.match(await page.locator('#session-recent-list').textContent(), /first thought[\s\S]*second thought|second thought[\s\S]*first thought/);
   await context.close();
 });
 
@@ -4975,8 +4983,7 @@ test('Recent shows an unanswered Start as waiting for connection after a network
   await page.fill('#session-prompt', 'offline thought');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
-  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
   assert.match(await recentRows(page).first().textContent(), /offline thought/);
   await context.close();
 });
@@ -4994,15 +5001,14 @@ test('a failed submission row from the box restores its prompt into the composer
     return OK_JSON(route, 200, { ok: true });
   });
   const page = await newSessionPage(context);
-  await page.waitForFunction(() => /Not started: boom/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Not started: boom/.test(document.getElementById('session-starting-list').textContent));
   await page.fill('#session-prompt', 'typed since');
-  await page.click('#gl-tab-list');
   await recentRows(page).first().click();
   assert.equal(await page.inputValue('#session-prompt'), 'lost words that must not vanish\n\ntyped since');
   await waitFor(() => dismissed.length === 1, 'the dismiss call');
   assert.equal(dismissed[0], `${API_BASE}/sessions/submissions/subk1/dismiss`);
   assert.equal(await page.locator('#gl-detail').isHidden(), true);
-  await page.waitForFunction(() => !document.getElementById('session-recent-list').textContent.includes('Not started: boom'));
+  await page.waitForFunction(() => !document.getElementById('session-starting-list').textContent.includes('Not started: boom'));
   await context.close();
 });
 
@@ -5222,15 +5228,12 @@ test('OLD NATIVE: queued voice send -> transcript (no launchId, no pending list)
   await page.click('#session-record-btn'); // start recording
   await page.waitForSelector('#session-record-btn.recording');
   await page.click('#session-record-btn'); // stop = send
-  await page.click('#gl-tab-list');
-  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
   // A reload while waiting must not turn the (voiceId-matched) launch into "native never saw it".
   await page.reload();
-  await page.click('#gl-tab-list');
-  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
-  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
   assert.equal(await page.locator('.gl-row-failed').count(), 0, 'no false Failed row on old native');
-  assert.equal(await page.locator('#session-recent-list button:has-text("Play")').count(), 0, 'Play would call the missing voiceAudio');
+  assert.equal(await page.locator('#session-starting-list button:has-text("Play")').count(), 0, 'Play would call the missing voiceAudio');
   await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [{ id: 'v1', text: 'spoken' }], failed: [], waiting: 0 } } }));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await waitFor(() => starts.length === 1, 'the start request');
@@ -5251,11 +5254,9 @@ test('OLD NATIVE: a launch with no voice id after reload is not declared "native
   await page.click('#session-record-btn');
   await page.waitForSelector('#session-record-btn.recording');
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.waitForSelector('#session-starting-list .gl-row');
   await page.reload();
-  await page.click('#gl-tab-list');
-  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.waitForSelector('#session-starting-list .gl-row');
   await page.waitForTimeout(500);
   assert.equal(await page.locator('.gl-row-failed').count(), 0);
   await context.close();
@@ -5290,7 +5291,7 @@ test('MIGRATE: an in-flight gl-session-voice-autosend-v1 entry from before the u
 
 // --- clarifying a Start from its Sending row, whichever Start the card is showing ---
 
-const sendingRow = (page, text) => page.locator('#session-recent-list .gl-row', { hasText: text });
+const sendingRow = (page, text) => page.locator('#session-starting-list .gl-row', { hasText: text });
 
 test('clarify from a Sending row: goes to THAT Start, not the one on the card, waits offline, shows on the row, and is sent after its Start is answered', async () => {
   let offline = true;
@@ -5298,7 +5299,6 @@ test('clarify from a Sending row: goes to THAT Start, not the one on the card, w
   const bodies = await routeClarify(context, (route) => OK_JSON(route, 200, { delivered: 'live' }));
   await pressStart(page, 'older prompt');
   await pressStart(page, 'newer prompt');
-  await page.click('#gl-tab-list');
   await sendingRow(page, 'newer prompt').waitFor();
   const queue = JSON.parse(await page.evaluate(() => localStorage.getItem('gl-session-pending-starts-v1')));
   const older = queue.find((e) => e.body.prompt === 'older prompt');
@@ -5309,7 +5309,6 @@ test('clarify from a Sending row: goes to THAT Start, not the one on the card, w
   assert.equal(await page.evaluate(() => document.activeElement.id), 'session-clarify-text');
   await page.fill('#session-clarify-text', 'for the older one');
   await page.click('#session-clarify-send');
-  await page.click('#gl-tab-list');
   await sendingRow(page, 'older prompt').locator('.gl-recent-summary', { hasText: '1 clarification waiting' }).waitFor();
   assert.equal(await sendingRow(page, 'newer prompt').locator('.gl-recent-summary', { hasText: 'clarification' }).count(), 0);
   const held = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), CLARIFY_QUEUE));
@@ -5330,13 +5329,11 @@ test('clarify from a Sending row: a transcribing voice send has the chip, and di
   const { context, page } = await slidePage([]);
   await page.evaluate(() => window.__glMock.configure({ delays: { voiceStop: 3000 } }));
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
   const row = sendingRow(page, 'typed words');
   await row.waitFor();
   await page.evaluate(() => document.getElementById('session-confirmation').classList.add('gl-hidden'));
   await row.locator('button', { hasText: 'Clarify' }).click();
   await page.waitForSelector('#session-clarify:not(.gl-hidden)');
-  await page.click('#gl-tab-list');
   await row.locator('button', { hasText: 'Discard' }).click();
   await page.click('#gl-tab-new');
   await page.waitForSelector('#session-confirmation.gl-hidden', { state: 'attached' });
@@ -5348,7 +5345,6 @@ test('clarify from a Sending row: a Failed row has no Clarify chip', async () =>
   await page.fill('#session-prompt', 'refused prompt');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'refused prompt' });
   await row.waitFor();
   assert.deepEqual(await row.locator('button').allTextContents(), ['Retry', 'Edit', 'Discard']);
@@ -5534,7 +5530,6 @@ test('clarify mic: a Start retried while its clarification is transcribing: the 
   await recordClarify(page);
   await page.click('#session-clarify-record-btn');
   release();
-  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'build the thing' });
   await row.waitFor();
   await row.locator('button', { hasText: 'Retry' }).click();
@@ -5626,7 +5621,6 @@ test('clarify mic: a Start retried WHILE the mic is recording: the clarification
   await pressStart(page, 'build the thing');
   await recordClarify(page);
   release();
-  await page.click('#gl-tab-list');
   const row = page.locator('.gl-row-failed', { hasText: 'build the thing' });
   await row.waitFor();
   await row.locator('button', { hasText: 'Retry' }).click();
@@ -5960,7 +5954,6 @@ test('Cancel on the Starting card drops a queued Start: card and Sending row gon
   await page.locator('#session-prompt').blur();
   await page.click('#session-start-btn');
   await page.waitForSelector('#gl-error:not(.gl-hidden)'); // the box is unreachable, so the Start waits in the queue
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row:has-text("never mind this one") button:has-text("Cancel")');
   await page.click('#gl-tab-new');
   await page.click('#session-confirmation-cancel');
@@ -5986,7 +5979,6 @@ test('the Sending row Cancel chip drops that queued Start too', async () => {
   await page.fill('#session-prompt', 'row cancel');
   await page.locator('#session-prompt').blur();
   await page.click('#session-start-btn');
-  await page.click('#gl-tab-list');
   await page.click('.gl-row:has-text("row cancel") button:has-text("Cancel")');
   assert.equal(await page.locator('.gl-row:has-text("row cancel")').count(), 0);
   assert.equal(await page.locator('#session-confirmation').isHidden(), true);
@@ -6115,14 +6107,13 @@ test('PT: the skill-question follow-up Start carries portuguese:true, from the t
   await ctx1.close();
   // the box's asked row (what a reloaded page sees) carries it
   const { context, page: p2, bodies: b2 } = await askedRowPage({ portuguese: true });
-  await p2.click('#gl-tab-list');
-  await p2.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
+  await p2.locator('#session-starting-list .gl-ask-chips button', { hasText: '/project-02' }).click();
   await waitFor(() => b2.length === 1, 'the start');
   assert.equal(b2[0].portuguese, true);
   await context.close();
   // an ordinary asked row stays flag-free
   const plain = await askedRowPage();
-  await plain.page.locator('#session-recent-list .gl-ask-chips button', { hasText: '/project-02' }).click();
+  await plain.page.locator('#session-starting-list .gl-ask-chips button', { hasText: '/project-02' }).click();
   await waitFor(() => plain.bodies.length === 1, 'the start');
   assert.equal('portuguese' in plain.bodies[0], false);
   await plain.context.close();
@@ -6140,24 +6131,22 @@ async function heldPage(starts = [], startReply = OK_START) {
   await routeRecent(context);
   await context.route(`${API_BASE}/sessions/start`, (route) => { starts.push(JSON.parse(route.request().postData())); return startReply(route); });
   const page = await newSessionPage(context);
-  await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-starting-list').textContent));
   return { context, page };
 }
-const heldRows = (page) => page.locator('#session-recent-list .gl-row', { hasText: 'Era uma opção' });
+const heldRows = (page) => page.locator('#session-starting-list .gl-row', { hasText: 'Era uma opção' });
 
 test('HELD: a ready transcript with no launch and no dictation this page life is a Voice notes row, not in the prompt, not acked, not started; survives a reload', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts);
   assert.equal(await page.inputValue('#session-prompt'), '');
-  await page.click('#gl-tab-list');
   assert.equal(await heldRows(page).count(), 1);
-  assert.match(await page.locator('#session-recent-list').textContent(), /Not sent/);
+  assert.match(await page.locator('#session-starting-list').textContent(), /Not sent/);
   assert.deepEqual((await heldRows(page).locator('button').allTextContents()).map((s) => s.trim()), ['Send', 'Edit', 'Discard']);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   await page.reload();
-  await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-starting-list').textContent));
   await page.waitForTimeout(300);
-  await page.click('#gl-tab-list');
   assert.equal(await heldRows(page).count(), 1);
   assert.equal(await page.inputValue('#session-prompt'), '');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6167,7 +6156,6 @@ test('HELD: a ready transcript with no launch and no dictation this page life is
 
 test('HELD: Edit puts the text in the prompt, removes the row and acks the clip', async () => {
   const { context, page } = await heldPage();
-  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Edit")').click();
   assert.equal(await page.inputValue('#session-prompt'), HELD_TEXT);
   assert.equal(await heldRows(page).count(), 0);
@@ -6178,7 +6166,6 @@ test('HELD: Edit puts the text in the prompt, removes the row and acks the clip'
 test('HELD: Send starts a session with the text and autoSkill, acking only after the start succeeds', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts);
-  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Send")').click();
   await waitFor(() => starts.length === 1, 'the start request');
   assert.equal(starts[0].prompt, HELD_TEXT);
@@ -6192,7 +6179,6 @@ test('HELD: Send starts a session with the text and autoSkill, acking only after
 test('HELD: a Send whose start gets a 5xx keeps the recording (no ack) while the start waits to retry', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts, (route) => route.fulfill({ status: 500, body: 'boom' }));
-  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Send")').click();
   await waitFor(() => starts.length >= 1, 'the start request');
   await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('gl-error').textContent));
@@ -6203,9 +6189,8 @@ test('HELD: a Send whose start gets a 5xx keeps the recording (no ack) while the
 test('HELD: Discard acks the clip, removes the row and leaves the prompt alone', async () => {
   const starts = [];
   const { context, page } = await heldPage(starts);
-  await page.click('#gl-tab-list');
   await heldRows(page).locator('button:has-text("Discard")').click();
-  await page.waitForFunction(() => !/Era uma opção/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => !/Era uma opção/.test(document.getElementById('session-starting-list').textContent));
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'old1' }]);
   assert.equal(await page.inputValue('#session-prompt'), '');
   assert.equal(starts.length, 0);
@@ -6234,8 +6219,7 @@ test('HELD: a held note older than 30 min sends itself on load; a younger one st
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'stale' }]);
   await page.waitForTimeout(300);
   assert.equal(starts.length, 1, 'the 5-min-old note must not send');
-  await page.click('#gl-tab-list');
-  assert.equal(await page.locator('#session-recent-list .gl-row', { hasText: 'fresh held note' }).count(), 1);
+  assert.equal(await page.locator('#session-starting-list .gl-row', { hasText: 'fresh held note' }).count(), 1);
   await context.close();
 });
 
@@ -6261,14 +6245,14 @@ for (const late of [false, true]) {
     await page.evaluate(() => window.__glMock.configure({ responses: { voicePending: { ready: [{ id: 'q1', text: 'late words' }], failed: [], pending: [], waiting: 0 } } }));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     if (late) {
-      await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-recent-list').textContent));
+      await page.waitForFunction(() => /Voice notes/.test(document.getElementById('session-starting-list').textContent));
       assert.equal(await page.inputValue('#session-prompt'), '');
       assert.deepEqual(await callsTo(page, 'voiceAck'), []);
     } else {
       await page.waitForFunction(() => document.getElementById('session-prompt').value.indexOf('late words') !== -1);
       await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
       assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'q1' }]);
-      assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /Voice notes/);
+      assert.doesNotMatch(await page.locator('#session-starting-list').textContent(), /Voice notes/);
     }
     await context.close();
   });
@@ -6494,12 +6478,11 @@ test('a Start the box answers 502 does not block the Start behind it, and its ro
     { key: 'bbbbbbbb-2', queuedAt: Date.now() - 1000, body: { prompt: 'second fine', idempotencyKey: 'bbbbbbbb-2' }, pending: [] },
   ])));
   await page.reload();
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
   assert.ok(calls.some((c) => c.prompt === 'second fine'), 'the second Start must be sent even though the first got a 502');
   const left = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-starts-v1')).map((e) => e.body.prompt));
   assert.deepEqual(left, ['first poisoned']);
-  await page.click('#gl-tab-list');
-  assert.doesNotMatch(await page.locator('#session-recent-list').textContent(), /Waiting for connection/);
+  assert.doesNotMatch(await page.locator('#session-starting-list').textContent(), /Waiting for connection/);
   await context.close();
 });
 
@@ -6507,7 +6490,7 @@ test('a Start the box answers 502 does not block the Start behind it, and its ro
 
 const SEED_Q = 'gl-session-pending-starts-v1';
 const seedEntry = (prompt, extra = {}) => ({ key: prompt.slice(0, 8) + '-key', queuedAt: Date.now(), body: { prompt, idempotencyKey: prompt.slice(0, 8) + '-key' }, pending: [], ...extra });
-const listText = (page) => page.locator('#session-recent-list').textContent();
+const listText = (page) => page.locator('#session-starting-list').textContent();
 /** Start page with the 15s retry timer held; seeds the queue and reloads so the load flush runs. */
 async function seededStartPage(entries, handler) {
   const r = await startPageWithStartRoute(handler, { beforeNav: (ctx) => ctx.addInitScript(HOLD_TIMERS) });
@@ -6522,7 +6505,7 @@ const BOX_502 = (route) => OK_JSON(route, 502, { error: 'spawn failed' });
 test('HOL: three queued Starts, the MIDDLE gets 502: first and third are sent, the middle stays queued with its 502 row', async () => {
   const { context, page, calls } = await seededStartPage([seedEntry('first one'), seedEntry('middle bad'), seedEntry('third one')],
     (route, n, body) => (body.prompt === 'middle bad' ? BOX_502(route) : OK_START(route)));
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
   await page.waitForFunction(([k]) => JSON.parse(localStorage.getItem(k) || "[]").length === 1, [SEED_Q]);
   assert.deepEqual(calls.map((c) => c.prompt).sort(), ['first one', 'middle bad', 'third one']);
   assert.deepEqual(await promptsLeft(page), ['middle bad']);
@@ -6533,13 +6516,12 @@ test('HOL: a deferred Start recovers on the next cycle: sent, dequeued, row gone
   let boxOk = false;
   const { context, page, calls } = await seededStartPage([seedEntry('with voice', { voiceId: 'vx' })],
     (route) => (boxOk ? OK_START(route) : BOX_502(route)));
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
   assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'not acked while the box refuses');
   boxOk = true;
   await TRIGGERS.timer(page);
   await page.waitForFunction((k) => localStorage.getItem(k) === null, SEED_Q);
   assert.equal(calls.length, 2);
-  await page.click('#gl-tab-list');
   assert.doesNotMatch(await listText(page), /with voice|Server error/);
   await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
   assert.deepEqual(await callsTo(page, 'voiceAck'), [{ id: 'vx' }]);
@@ -6549,7 +6531,7 @@ test('HOL: a deferred Start recovers on the next cycle: sent, dequeued, row gone
 test('HOL: a network failure on the first Start does not hold back the second (all queued Starts go out at once): both are tried once, both rows say Waiting for connection', async () => {
   const { context, page, calls } = await seededStartPage([seedEntry('first net'), seedEntry('second net')],
     (route) => route.abort('connectionrefused'));
-  await page.waitForFunction(() => (document.getElementById('session-recent-list').textContent.match(/Waiting for connection/g) || []).length === 2);
+  await page.waitForFunction(() => (document.getElementById('session-starting-list').textContent.match(/Waiting for connection/g) || []).length === 2);
   await page.waitForTimeout(300);
   assert.deepEqual(calls.map((c) => c.prompt), ['first net', 'second net']);
   await context.close();
@@ -6558,9 +6540,8 @@ test('HOL: a network failure on the first Start does not hold back the second (a
 test('HOL: first gets 429 (deferred), second gets a 400 (non-transient): second is a Failed row with Retry/Discard, first shows Box error 429', async () => {
   const { context, page, calls } = await seededStartPage([seedEntry('first 429'), seedEntry('second 400')],
     (route, n, body) => (body.prompt === 'first 429' ? OK_JSON(route, 429, { error: 'slow down' }) : OK_JSON(route, 400, { error: 'bad project' })));
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent) && /Couldn't start/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent) && /Couldn't start/.test(document.getElementById('session-starting-list').textContent));
   assert.equal(calls.length, 2);
-  await page.click('#gl-tab-list');
   assert.equal(await page.locator('.gl-row-failed').count(), 1);
   const failed = await page.locator('.gl-row-failed').textContent();
   assert.match(failed, /second 400/);
@@ -6572,7 +6553,7 @@ test('HOL: first gets 429 (deferred), second gets a 400 (non-transient): second 
 
 test('HOL: within one cycle each deferred Start is POSTed once (no hot loop), even with every Start answered 502', async () => {
   const { context, page, calls } = await seededStartPage([seedEntry('one'), seedEntry('two'), seedEntry('three')], BOX_502);
-  await page.waitForFunction(() => (document.getElementById('session-recent-list').textContent.match(/Server error · retrying/g) || []).length === 3);
+  await page.waitForFunction(() => (document.getElementById('session-starting-list').textContent.match(/Server error · retrying/g) || []).length === 3);
   await page.waitForTimeout(700);
   assert.deepEqual(calls.map((c) => c.prompt), ['one', 'two', 'three']);
   assert.equal(new Set(calls.map((c) => c.idempotencyKey)).size, 3);
@@ -6582,7 +6563,7 @@ test('HOL: within one cycle each deferred Start is POSTed once (no hot loop), ev
 test('HOL: the deferral does not survive a reload: the queued Start is retried by the flush on load', async () => {
   let boxOk = false;
   const { context, page, calls } = await seededStartPage([seedEntry('survivor')], (route) => (boxOk ? OK_START(route) : BOX_502(route)));
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent));
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
   assert.deepEqual(await promptsLeft(page), ['survivor']);
   boxOk = true;
   await page.reload();
@@ -6748,15 +6729,14 @@ test('Errors in plain words: transcript 500 says Couldn\'t load; reply 500 says 
 test('Errors in plain words: a Start that fails offline or with a 500 shows short fixed phrases, no HTTP, ENOENT or id suffix', async () => {
   let mode = 'offline';
   const { context, page } = await seededStartPage([seedEntry('plain words')], (route) => (mode === 'offline' ? route.abort('connectionrefused') : OK_JSON(route, 500, { error: 'internal ENOENT /x' })));
-  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-recent-list').textContent));
-  await page.click('#gl-tab-list');
-  const offlineRow = await page.locator('#session-recent-list .gl-row').first().textContent();
+  await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
+  const offlineRow = await page.locator('#session-starting-list .gl-row').first().textContent();
   assert.doesNotMatch(offlineRow, /plain words-key|·\s*\w{8}\b/, 'no id suffix: ' + offlineRow);
   assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
   mode = '500';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-recent-list').textContent));
-  const row = await page.locator('#session-recent-list .gl-row').first().textContent();
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
+  const row = await page.locator('#session-starting-list .gl-row').first().textContent();
   assert.doesNotMatch(row, /500|ENOENT|internal|Box error/);
   assert.equal(await page.locator('#gl-error-text').textContent(), 'Server error · retrying');
   await context.close();
@@ -6881,7 +6861,6 @@ for (const [name, stop] of [
     const { context, page } = await slidePage(bodies);
     await mockVoice(page, { voiceStop: stop });
     await stopViaInsert(page);
-    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the clip must stay');
@@ -6896,7 +6875,6 @@ test('tap-stop auto-send, blank text: nothing is posted, the clip is NOT acked, 
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { text: '   ', id: 'v1' } });
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(bodies.length, 0);
@@ -6909,14 +6887,13 @@ test('Insert-path Failed row: Retry sends voiceRetry and the retried transcript 
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
   await stopViaInsert(page);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   assert.equal((await callsTo(page, 'voiceRetry')).length, 1);
   const launchId = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k)))[0], VOICE_LAUNCHES);
   await mockVoice(page, { voicePending: { ready: [{ id: 'v1', launchId, text: 'late words' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
-  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-recent-list').textContent));
+  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-starting-list').textContent));
   assert.equal(bodies.length, 0, 'held for Send/Edit/Discard, not sent');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   await context.close();
@@ -6926,7 +6903,6 @@ test('Insert-path Failed row Discard acks the clip and removes the row', async (
   const { context, page } = await slidePage([]);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' } });
   await stopViaInsert(page);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForSelector('.gl-row-failed', { state: 'detached' });
@@ -6945,7 +6921,6 @@ for (const [name, item] of [
     const page = await newSessionPage(context);
     await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v3', launchId: 'nomatch', ...item }], pending: [], waiting: 0 } });
     await pollNow(page);
-    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6962,7 +6937,6 @@ test('pollVoice, loose dictation ready with blank text: not inserted or held, th
   const page = await newSessionPage(context);
   await mockVoice(page, { voicePending: { ready: [{ id: 'v3', launchId: 'nomatch', text: '  ' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(await page.inputValue('#session-prompt'), '');
@@ -6977,7 +6951,6 @@ test('launcher mic, voiceStop rejects: the failed launch asks native for its cli
   await page.evaluate(() => window.__glMock.configure({ errors: { voiceStop: 'upload failed' } }));
   const before = (await callsTo(page, 'voicePending')).length;
   await page.click('#session-record-btn');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.waitForFunction((n) => window.__glCallLog.filter((c) => c.method === 'voicePending').length > n, before);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -6997,7 +6970,7 @@ async function failedReplyDictation(stop) {
   await r.page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine');
   await r.page.waitForTimeout(300);
   await r.page.click('#gl-back-btn');
-  await r.page.waitForSelector('#gl-recent', { state: 'visible' });
+  await r.page.click('#gl-tab-new');
   return r;
 }
 
@@ -7008,7 +6981,6 @@ for (const [name, stop] of [
 ]) {
   test(`reply mic, ${name}: the clip is NOT acked and the launcher has a Failed row with Play/Retry/Discard`, async () => {
     const { context, page } = await failedReplyDictation(stop);
-    await page.click('#gl-tab-list');
     await page.waitForSelector('.gl-row-failed');
     assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
     assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -7018,7 +6990,6 @@ for (const [name, stop] of [
 
 test('reply mic Failed row: Retry appends the new transcript to the persisted reply draft (survives a reload, not sent), then acks', async () => {
   const { context, page, h } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await snapOnAck(page);
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -7039,7 +7010,6 @@ test('reply mic Failed row: Retry appends the new transcript to the persisted re
 
 test('reply mic Failed row: Discard acks the clip and removes the row', async () => {
   const { context, page } = await failedReplyDictation({ code: 'empty_transcript', id: 'rv1' });
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.waitForSelector('.gl-row-failed', { state: 'detached' });
@@ -7054,7 +7024,6 @@ test('clarify mic, empty transcript: the clip is NOT acked and a Failed row keep
   await recordClarify(page);
   await page.click('#session-clarify-record-btn');
   await page.waitForFunction(() => document.getElementById('session-clarify-text').value === 'typed');
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await rowActions(page), ['▶ Play', 'Retry', 'Discard']);
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
@@ -7089,22 +7058,20 @@ test('Insert-path Failed row, Retry: the held note carries the retry-arrival tim
   const { context, page } = await slidePage(bodies);
   await mockVoice(page, { voiceStop: { code: 'empty_transcript', id: 'v1' }, voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
   await stopViaInsert(page);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.evaluate((k) => { const o = JSON.parse(localStorage.getItem(k)); Object.values(o).forEach((l) => { l.at -= 31 * 60 * 1000; }); localStorage.setItem(k, JSON.stringify(o)); }, VOICE_LAUNCHES);
   await page.reload();
   await mockVoice(page, { voicePending: { ready: [], failed: [], pending: [], waiting: 0 } });
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   const launchId = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k)))[0], VOICE_LAUNCHES);
   await mockVoice(page, { voicePending: { ready: [{ id: 'v1', launchId, text: 'late words' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
-  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-recent-list').textContent));
+  await page.waitForFunction(() => /Send/.test(document.querySelector('#session-starting-list').textContent));
   await pollNow(page);
   await page.waitForTimeout(500);
   assert.equal(bodies.length, 0, 'nothing auto-started');
-  assert.ok(/Send/.test(await page.textContent('#session-recent-list')), 'the held row is still there');
+  assert.ok(/Send/.test(await page.textContent('#session-starting-list')), 'the held row is still there');
   await context.close();
 });
 
@@ -7132,7 +7099,6 @@ test('pollVoice ready[] with blank text for a clarify launch: nothing is acked',
   const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
   await mockVoice(page, { voicePending: { ready: [{ id: 'cv2', launchId, text: '  ' }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
-  await page.click('#gl-tab-list');
   await page.waitForSelector('.gl-row-failed');
   assert.deepEqual(await callsTo(page, 'voiceAck'), []);
   assert.equal(bodies.length, 0);

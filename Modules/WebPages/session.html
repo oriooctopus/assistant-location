@@ -446,11 +446,11 @@
   /* Search results and Related never fold: no chevron, and the header takes no taps. */
   .gl-recent-group-head.static { pointer-events: none; }
   /* A row with only a title centres on its avatar; taller rows stay top-aligned. */
-  #session-recent-list .gl-row.gl-row-single { align-items: center; }
+  :is(#session-recent-list, #session-starting-list) .gl-row.gl-row-single { align-items: center; }
   .gl-recent-group-label { font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
   .gl-recent-group-count { font-size: 13px; font-weight: 400; color: var(--gl-text-dim); opacity: 0.7; }
-  #session-recent-list .gl-row { align-items: flex-start; gap: 10px; padding-top: 11px; padding-bottom: 11px; }
-  #session-recent-list .gl-row > .gl-av { align-self: center; }
+  :is(#session-recent-list, #session-starting-list) .gl-row { align-items: flex-start; gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  :is(#session-recent-list, #session-starting-list) .gl-row > .gl-av { align-self: center; }
   .gl-recent-glyph { flex: 0 0 auto; margin-left: auto; width: 14px; text-align: center; font-size: 13px; line-height: 20px; color: var(--gl-text-dim); }
   .gl-recent-glyph.idle { font-size: 24px; font-weight: 700; } /* the terminal rows' middle dot is a speck at 13px */
   .gl-recent-glyph.blocked { color: #E8915A; }
@@ -465,8 +465,8 @@
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   .gl-recent-age { flex: 0 0 auto; margin-left: -4px; min-width: 28px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--gl-text-dim); line-height: 20px; }
-  #session-recent-list .gl-row { cursor: pointer; }
-  #session-recent-list .gl-row:active { background: rgba(127, 127, 127, 0.12); }
+  :is(#session-recent-list, #session-starting-list) .gl-row { cursor: pointer; }
+  :is(#session-recent-list, #session-starting-list) .gl-row:active { background: rgba(127, 127, 127, 0.12); }
   /* Swipe-to-close: the row slides left over a red "Close" backing. The wrapper
      (not the row) clips and owns the dividers, because the row itself moves.
      pan-y leaves vertical scrolling to the browser while horizontal moves reach
@@ -474,12 +474,12 @@
      dragging: at rest the row is see-through (translucent card), so an always-on
      backing would show through it. */
   .gl-swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-  #session-recent-list .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  :is(#session-recent-list, #session-starting-list) .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   .gl-swipe > .gl-row { border-top: 0; }
   .gl-swipe-back { display: none; position: absolute; inset: 0; align-items: center; justify-content: flex-end; padding-right: 22px; background: var(--gl-danger); color: #fff; font-size: 15px; font-weight: 600; }
   .gl-swipe.dragging .gl-swipe-back { display: flex; }
   /* Id-qualified: the list's translucent :active highlight (set while the pointer is down, i.e. the whole drag) would otherwise win and let the red backing show through the row. */
-  #session-recent-list .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
+  :is(#session-recent-list, #session-starting-list) .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
   /* Undo toast after a close. Bottom-centred; hidden in the detail view, where it would sit on the composer.
      Inverted (text colour as fill): with the card's own fill it read as one more list row. */
   #gl-close-toast {
@@ -1075,6 +1075,9 @@
     </div>
   </div>
 
+  <!-- Every Start that has not become a session yet (sending, transcribing, failed, waiting on a skill answer); see renderStarting. -->
+  <div id="session-starting-list"></div>
+
 </div>
 
 <div class="gl-body gl-hidden" id="gl-recent">
@@ -1319,6 +1322,7 @@
     confirmationCancelEl.classList.toggle('gl-hidden', !(clarifyStartKey && title === 'Starting'));
   }
   var recentListEl = document.getElementById('session-recent-list');
+  var startingListEl = document.getElementById('session-starting-list');
   var recentSavedEl = document.getElementById('session-recent-saved');
   var recentShown = false; // a Recent list (live or the saved copy) is on screen
   var recentEmptyEl = document.getElementById('session-recent-empty');
@@ -4377,14 +4381,19 @@
 
   // Match order (first match wins). Working is drawn last, at the bottom of the list (`last`).
   var RECENT_GROUPS = [
+    { label: 'Needs input', match: function (s) { return s.state === 'blocked'; } },
+    { label: 'Working', last: true, match: function (s) { return s.kind !== 'interactive' && isBusyState(s.state); } },
+    { label: 'Completed', match: function (s) { return s.kind !== 'interactive'; } },
+    { label: 'Terminal', match: function () { return true; } },
+  ];
+  // Groups of the New tab's list: Starts that are not sessions yet (see renderStarting). First match wins.
+  var STARTING_GROUPS = [
     { label: 'Failed to send', failed: true, match: function (s) { return s.kind === 'pending' && s.failed; } },
     { label: 'Voice notes', match: function (s) { return s.kind === 'pending' && s.held; } },
     { label: 'Sending', match: function (s) { return s.kind === 'pending'; } },
-    { label: 'Needs input', match: function (s) { return s.state === 'blocked'; } }, // includes the box's unanswered skill questions
-    { label: 'Not started', match: function (s) { return s.kind === 'submission' && s.state !== 'starting'; } },
-    { label: 'Working', last: true, match: function (s) { return s.kind === 'submission' ? s.state === 'starting' : (s.kind !== 'interactive' && isBusyState(s.state)); } },
-    { label: 'Completed', match: function (s) { return s.kind !== 'interactive'; } },
-    { label: 'Terminal', match: function () { return true; } },
+    { label: 'Needs input', match: function (s) { return s.state === 'blocked'; } }, // the box's unanswered skill questions
+    { label: 'Starting', match: function (s) { return s.state === 'starting'; } },
+    { label: 'Not started', match: function () { return true; } },
   ];
   var AVATAR_COLORS = ['#5E5CE6', '#E8915A', '#30B0C7', '#34A06A', '#C25B8E', '#7D7AFF', '#D6A23A', '#E0605E'];
   var ICONS_KEY = 'gl-session-icons-v1';
@@ -5040,19 +5049,42 @@
     paintRecentSort();
     rerenderRecent();
   });
+  /**
+   * The New tab's list of Starts that are not sessions yet: queued sends and
+   * voice launches on this phone ('pending') plus the box's rows for Starts it
+   * has taken but not spawned ('submission'). They stay on New, under the card
+   * (which only describes the latest Start), and reach the Sessions list only
+   * as real sessions, so several Starts in flight are all visible where they
+   * were made.
+   */
+  function renderStarting(rows) {
+    startingListEl.innerHTML = '';
+    var left = rows.slice().sort(function (a, b) { return (b.activityAt || b.startedAt || 0) - (a.activityAt || a.startedAt || 0); });
+    STARTING_GROUPS.forEach(function (g) {
+      var members = left.filter(g.match);
+      left = left.filter(function (s) { return members.indexOf(s) === -1; });
+      if (!members.length) return;
+      var built = recentGroupEl(g.label, members, false);
+      if (g.failed) built.label.classList.add('failed');
+      startingListEl.appendChild(built.group);
+    });
+  }
 
   function renderRecent(sessions) {
     lastSessions = sessions;
-    if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
-    recentListEl.innerHTML = '';
-    var shown = [];
     // A server row for a Start still queued here would show it twice.
     var pending = pendingStartRows();
     // Likewise an asked row whose answer is queued here (stale cache or offline list).
     var answered = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.body.answers; });
-    sessions = pending.concat(sessions.filter(notClosed).filter(function (s) {
-      return !(s.kind === 'submission' && (pending.some(function (p) { return p.key === s.key; }) || answered.indexOf(s.key) !== -1));
-    }));
+    // Before the swipe guard: these rows are never swiped, and a Start made mid-swipe must still show at once.
+    renderStarting(pending.concat(sessions.filter(function (s) {
+      return s.kind === 'submission' && !pending.some(function (p) { return p.key === s.key; }) && answered.indexOf(s.key) === -1;
+    })));
+    if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
+    recentListEl.innerHTML = '';
+    var shown = [];
+    // Not-yet-started rows live on New (renderStarting), so the Sessions list holds real sessions only.
+    sessions = sessions.filter(notClosed).filter(function (s) { return s.kind !== 'submission'; });
     var q = recentQuery();
     var relatedShown = [];
     if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).concat(Object.keys(readHidden()).map(function (id) { return readHidden()[id]; })).filter(notClosed).length) {
