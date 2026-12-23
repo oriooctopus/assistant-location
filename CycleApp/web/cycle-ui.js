@@ -2586,7 +2586,7 @@ function ckPicker(k) {
 function ckSheet() {
   var k = ui.sheet, busy = !!k.busy;
   return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
-    '<div class="ta micta ckq"><textarea data-d="ck_q" rows="2" aria-label="Question">' + esc(val('ck_q')) + '</textarea>' + (St.hasNative ? micBtn('ck_q') : '') + '</div>' +
+    '<div class="ta micta ckq"><textarea data-d="ck_q" rows="2" placeholder="Question" aria-label="Question">' + esc(val('ck_q')) + '</textarea>' + (St.hasNative ? micBtn('ck_q') : '') + '</div>' +
     '<div class="ckrd' + (k.at <= now() ? ' past' : '') + '" role="button" aria-label="Pick date and time" data-a="ckview:toggle">' + ckReadInner(k.at) + '</div>' +
     (k.view === 'quick' ? '<div class="ckgrid">' + CK_CHIPS.map(function (c, i) { return '<span role="button" aria-label="' + c[0] + ' ' + c[1] + '" data-a="ckchip:' + i + '">' + c[0] + '<small>' + c[1] + '</small></span>'; }).join('') + '</div>' : ckPicker(k)) +
     '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="ckuse' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Use') + '</span></div>' +
