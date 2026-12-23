@@ -173,6 +173,23 @@ test('queue mode off: Send stays on the session and shows no advance', async () 
   await context.close();
 });
 
+test('queue toggle sits at the right of the tab row, not in the bottom row, and still shows the count and Skip', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  assert.equal(await page.locator('#gl-detail-tabs > #sw-toggle').count(), 1);
+  assert.equal(await page.locator('#detail-switch #sw-toggle').count(), 0);
+  assert.equal(await page.locator('#sw-count').isVisible(), false);
+  assert.equal(await page.locator('#sw-skip').isVisible(), false);
+  await page.click('#sw-toggle');
+  assert.equal(await page.locator('#sw-toggle').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#sw-count').textContent(), '1/4');
+  assert.equal(await page.locator('#sw-skip').isVisible(), true);
+  const box = await page.locator('#sw-toggle').boundingBox();
+  const tabs = await page.locator('#gl-tabs').boundingBox();
+  assert.ok(box.height >= 36 && box.x >= tabs.x + tabs.width && Math.round(box.x + box.width) === 374, 'clear of the tabs, ending on the 16px gutter');
+  await context.close();
+});
+
 test('Skip moves to the next ready session without replying; blocked is never cleared', async () => {
   const { context, page, h } = await setup(ALL);
   await openRow(page, 'together - add chips button');
