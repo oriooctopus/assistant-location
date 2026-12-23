@@ -1399,9 +1399,13 @@
   // and startSession/voice handlers -- which is why clearError() with no
   // argument still always clears unconditionally.
   var lastErrorSource = null;
+  // True while the banner reads "Offline" (a request never reached the box). Any later answer from the
+  // box clears it (setBoxReachable), so one failed request on app resume does not leave it up.
+  var errorIsNetwork = false;
 
   function showError(message, source) {
     lastErrorSource = source || 'general';
+    errorIsNetwork = false;
     errorTextEl.textContent = message;
     errorEl.classList.remove('gl-hidden');
   }
@@ -1410,10 +1414,12 @@
     console.error(message, err);
     var network = err instanceof TypeError || (err && /^no answer after/.test(err.message));
     showError(network ? 'Offline' : message, source);
+    errorIsNetwork = network;
   }
   function clearError(source) {
     if (source && lastErrorSource !== source) return; // a DIFFERENT error is showing -- not ours to clear
     lastErrorSource = null;
+    errorIsNetwork = false;
     errorEl.classList.add('gl-hidden');
   }
   errorDismissBtn.addEventListener('click', function () { clearError(); });
@@ -1441,6 +1447,7 @@
   function setBoxReachable(ok) {
     clearTimeout(tailnetProbeTimer);
     if (ok) {
+      if (errorIsNetwork) clearError();
       unreachableSince = null;
       tailnetBannerEl.classList.add('gl-hidden');
       return;

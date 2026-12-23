@@ -3070,6 +3070,21 @@ test('OFFLINE Start: the saved request also replays on the "online" event withou
   await context.close();
 });
 
+test('the "Offline" banner clears by itself once the box answers again, without tapping Dismiss', async () => {
+  let offline = true;
+  const { context, page } = await startPageWithStartRoute((route) => (offline ? route.abort('connectionrefused') : OK_START(route)));
+  await page.fill('#session-prompt', 'resume blip');
+  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+  await page.click('#session-start-btn');
+  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
+  offline = false;
+  await page.evaluate((k) => { localStorage.removeItem(k); window.dispatchEvent(new Event('online')); }, START_QUEUE); // no queued replay (a replay's own success would clear the banner): only the /sessions/recent probe answers
+  await page.waitForSelector('#gl-error.gl-hidden', { state: 'attached' });
+  assert.equal(await page.locator('#gl-error').isVisible(), false);
+  await context.close();
+});
+
 test('queued Starts are all sent at once: a box slow to answer the first does not hold back the rest', async () => {
   let offline = true;
   // Online, the box never answers /sessions/start (a ~30s skill pick, and the app backgrounded before it ends).
