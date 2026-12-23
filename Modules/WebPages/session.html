@@ -6205,9 +6205,11 @@
   }
   function closeFromSwitcher(c) {
     disarmClose();
-    var cells = switcherModel().cells;
+    var model = switcherModel();
+    var cells = model.cells;
     var i = cells.map(function (x) { return x.id; }).indexOf(c.id);
-    var next = cells[i + 1] || cells[i - 1];
+    // The next ready session; with none left, the neighbour on the left, then the right.
+    var next = nextReady(model, c.id) || cells[i - 1] || cells[i + 1];
     commitClose(c.s);
     if (next) switchTo(next.s); else closeDetail();
   }
