@@ -5,6 +5,8 @@ import UserNotifications
 /// the Notification Service Extension cancels the matching backup (same identifier), so the phone alerts once.
 enum Notifications {
     static let category = "DUE_NAG"
+    /// Check-in reminders (type 'checkin', e.g. "Still overstimmed?") alert under this category so they get Yes / No buttons.
+    static let checkinCategory = "DUE_CHECKIN"
     static let grace: TimeInterval = 120
     static let maxPending = 60 // iOS keeps the 64 soonest
     private static let queue = DispatchQueue(label: "due.schedule")
@@ -39,25 +41,28 @@ enum Notifications {
     }
 
     private static let actionsKey = "due.notificationActions"
+    private static let checkinActionsKey = "due.checkinActions"
 
     /// The notification buttons are the web layer's REMINDER_ACTIONS (due-clone packages/core/src/actions.ts, the one list
     /// shared with the Mac alert and the right-click menu), sent as [{id, title}] by the `notificationActions` bridge call on
     /// every page load. Cached so launch registers them before the page loads; with no cache yet (first launch), alerts have
-    /// no buttons until the page sends them, a second later.
-    static func registerCategories(_ actions: [[String: String]]? = nil) {
+    /// no buttons until the page sends them, a second later. The same call carries CHECKIN_ACTIONS for the check-in category.
+    static func registerCategories(_ actions: [[String: String]]? = nil, checkin: [[String: String]]? = nil) {
         if let actions = actions { UserDefaults.standard.set(actions, forKey: actionsKey) }
-        let cat = UNNotificationCategory(
-            identifier: category,
-            actions: cachedActions.map { UNNotificationAction(identifier: $0["id"]!, title: $0["title"]!, options: []) },
-            intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([cat])
+        if let checkin = checkin { UserDefaults.standard.set(checkin, forKey: checkinActionsKey) }
+        func cat(_ id: String, _ key: String) -> UNNotificationCategory {
+            UNNotificationCategory(identifier: id,
+                                   actions: cached(key).map { UNNotificationAction(identifier: $0["id"]!, title: $0["title"]!, options: []) },
+                                   intentIdentifiers: [], options: [])
+        }
+        UNUserNotificationCenter.current().setNotificationCategories([cat(category, actionsKey), cat(checkinCategory, checkinActionsKey)])
     }
 
-    private static var cachedActions: [[String: String]] { UserDefaults.standard.array(forKey: actionsKey) as? [[String: String]] ?? [] }
-    /// Identifiers a notification tap can come back with that are ours (not the default tap or dismiss).
-    static var actionIds: Set<String> { Set(cachedActions.map { $0["id"]! }) }
+    private static func cached(_ key: String) -> [[String: String]] { UserDefaults.standard.array(forKey: key) as? [[String: String]] ?? [] }
+    /// Identifiers a notification tap can come back with that are ours (not the default tap or dismiss), from either category.
+    static var actionIds: Set<String> { Set((cached(actionsKey) + cached(checkinActionsKey)).map { $0["id"]! }) }
 
-    struct Nag { let id: String; let reminderId: String; let at: Date; let dueAt: Double; let title: String; let timeSensitive: Bool; let link: String? }
+    struct Nag { let id: String; let reminderId: String; let at: Date; let dueAt: Double; let title: String; let timeSensitive: Bool; let link: String?; let category: String }
 
     /// Make the pending set equal the given nags (nearest first). Existing alerts for still-wanted nags are kept untouched;
     /// a nag whose time has passed never gets a new alert (only its already-pending one survives).
@@ -67,7 +72,7 @@ enum Notifications {
         let nags: [Nag] = raw.map {
             Nag(id: $0["id"] as! String, reminderId: $0["reminderId"] as! String,
                 at: Date(timeIntervalSince1970: ($0["at"] as! Double) / 1000), dueAt: $0["dueAt"] as! Double, title: $0["title"] as! String,
-                timeSensitive: ($0["level"] as? String) == "timeSensitive", link: $0["link"] as? String)
+                timeSensitive: ($0["level"] as? String) == "timeSensitive", link: $0["link"] as? String, category: $0["category"] as! String)
         }
         let wanted = Array(nags.sorted { $0.at < $1.at }.prefix(maxPending))
         queue.async {
@@ -95,7 +100,7 @@ enum Notifications {
                 c.title = "Due"
                 c.body = n.title
                 c.sound = .default
-                c.categoryIdentifier = category
+                c.categoryIdentifier = n.category
                 c.threadIdentifier = n.reminderId
                 c.userInfo = ["reminderId": n.reminderId, "nagId": n.id, "dueAt": n.dueAt]
                 if let link = n.link { c.userInfo["link"] = link }

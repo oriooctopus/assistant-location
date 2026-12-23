@@ -30,7 +30,10 @@
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>UNNotificationExtensionCategory</key>
-			<string>DUE_NAG</string>
+			<array>
+				<string>DUE_NAG</string>
+				<string>DUE_CHECKIN</string>
+			</array>
 			<key>UNNotificationExtensionDefaultContentHidden</key>
 			<true/>
 			<key>UNNotificationExtensionInitialContentSizeRatio</key>
