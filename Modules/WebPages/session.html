@@ -4955,6 +4955,8 @@
       }
       var x = start.dir < 0 ? Math.min(0, dx) : Math.max(0, dx);
       row.style.transform = 'translateX(' + x + 'px)';
+      // Only the revealed strip of the backing is painted: a full-width one fringes the card's rounded corner on the far side.
+      back.style.clipPath = x < 0 ? 'inset(0 0 0 ' + (wrap.offsetWidth + x) + 'px)' : 'inset(0 ' + (wrap.offsetWidth - x) + 'px 0 0)';
       start.samples.push({ t: ev.timeStamp, x: x });
       while (start.samples.length > 1 && ev.timeStamp - start.samples[0].t > 100) start.samples.shift();
     });
