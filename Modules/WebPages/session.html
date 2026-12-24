@@ -511,9 +511,9 @@
      scrolls on its own element and the composer stays pinned beneath it
      regardless of keyboard/viewport (document scroll is disabled). */
   /* Sessions is a tab root with no nav stack to pop, so Back exists only in the
-     detail view (it returns to the list). visibility keeps the header layout
-     (title stays centred between Back and Refresh). */
-  body:not(.detail-mode) #gl-back-btn { visibility: hidden; }
+     detail view (it returns to the list). display:none, not
+     visibility: a hidden box would still push the tabs 38px off the left gutter. */
+  body:not(.detail-mode) #gl-back-btn { display: none; }
   /* A WKWebView keyboard overlays the page (dvh does not shrink), so the
      height follows visualViewport via --vvh and the composer rides above the
      keys; .kb drops the home-indicator padding the keyboard covers. */
@@ -548,11 +548,12 @@
   .gl-detail-title-row #gl-back-btn::before { content: ''; position: absolute; top: -6px; bottom: -6px; left: -16px; right: -2px; }
   /* The tab row is the topmost row in the chat, so it carries the status-bar clearance the title row used to. */
   #gl-detail-tabs { position: relative; flex: 0 0 auto; padding: max(14px, env(safe-area-inset-top, 0px)) 16px 0 16px; }
-  .gl-tabs { width: 220px; max-width: 100%; margin: 0 auto; }
+  .gl-tabs { width: 220px; max-width: 100%; }
   .gl-tabs button { position: relative; }
   .gl-tabs button::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
   .gl-tabs button.rec::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #e0605e; }
-  .gl-detail-head { padding: 6px 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
+  /* 12px on top: the New tab sits right above the Back chevron, and a smaller gap invites mis-taps. */
+  .gl-detail-head { padding: 12px 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
   .gl-detail-title-row { display: flex; align-items: center; gap: 8px; }
   .gl-detail-name { margin-top: 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   #detail-pin { flex: 0 0 auto; width: 36px; height: 36px; margin: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }

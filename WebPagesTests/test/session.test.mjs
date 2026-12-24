@@ -7199,6 +7199,18 @@ test('tabs: the control follows into the chat (topmost row, clear of the status 
   await context.close();
 });
 
+test('tabs: the control sits on the left 16px gutter, on New, Sessions and in the chat', async () => {
+  const { context, page } = await tabsPage();
+  const left = () => page.$eval('#gl-tabs', (e) => Math.round(e.getBoundingClientRect().left));
+  assert.equal(await left(), 16, 'New');
+  await page.click('#gl-tab-list');
+  assert.equal(await left(), 16, 'Sessions');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.equal(await left(), 16, 'chat');
+  await context.close();
+});
+
 test('tabs: chat open -> New -> Start a session -> still on New with the confirmation -> Sessions is the SAME chat at the SAME scroll', async () => {
   const { context, page, starts } = await tabsPage();
   await page.click('#gl-tab-list');
