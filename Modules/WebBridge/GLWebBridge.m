@@ -292,6 +292,12 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
             reply(@{}, nil);
         }
 
+    } else if ([methodName isEqualToString:@"sessionSend"]) {
+        [self sessionSendWithParams:params reply:reply];
+
+    } else if ([methodName isEqualToString:@"sessionSendCancel"]) {
+        [self sessionSendCancelWithParams:params reply:reply];
+
     } else if ([methodName isEqualToString:@"outboxHandoff"]) {
         [self outboxHandoffWithParams:params reply:reply];
 
@@ -882,6 +888,80 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     GLDurableOutbox *outbox = [GLDurableOutbox shared];
     [outbox retryRejectedItemID:params[@"id"]];
     [outbox flushWithCompletion:nil];
+    reply(@{}, nil);
+}
+
+// `sessionSend {key, path, body}` -> `{queued: true}`: the page's typed Start / reply /
+// clarification, handed to the durable outbox as a SECOND sender so it reaches the box
+// even when iOS suspends the page right after the tap. The box's idempotency key makes
+// the page's own later POST of the same request a replay, never a duplicate. Item
+// policy: ANY HTTP answer (2xx, and every 3xx/4xx/5xx via acceptedStatuses) deletes the
+// item; the page reconciles the UI on its next flush by re-POSTing the same key and
+// reading the box's recorded answer. Only a transport error keeps it queued. A second
+// call with a key already queued is a no-op (the page re-hands everything on hide).
+- (void)sessionSendWithParams:(NSDictionary *)params reply:(GLWebBridgeReplyBlock)reply {
+    NSString *key = params[@"key"];
+    NSString *path = params[@"path"];
+    id body = params[@"body"];
+    if (![key isKindOfClass:[NSString class]] || key.length == 0) {
+        reply(nil, @"sessionSend needs a string key");
+        return;
+    }
+    if (![path isKindOfClass:[NSString class]] || ![path hasPrefix:@"/sessions/"]) {
+        reply(nil, @"sessionSend path must start with /sessions/");
+        return;
+    }
+    if (![body isKindOfClass:[NSDictionary class]] || ![NSJSONSerialization isValidJSONObject:body]) {
+        reply(nil, @"sessionSend needs a JSON object body");
+        return;
+    }
+    GLDurableOutbox *outbox = [GLDurableOutbox shared];
+    for (NSDictionary *item in [outbox items]) {
+        if ([item[@"kind"] isEqualToString:@"session-send"] && [item[@"meta"][@"key"] isEqualToString:key]) {
+            reply(@{@"queued": @YES}, nil);
+            return;
+        }
+    }
+    NSError *jsonError = nil;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:body options:0 error:&jsonError];
+    if (!json) {
+        reply(nil, [NSString stringWithFormat:@"sessionSend body not serializable: %@", jsonError.localizedDescription]);
+        return;
+    }
+    // Every HTTP status the box can answer with counts as "answered" (see above).
+    NSMutableArray<NSNumber *> *answered = [NSMutableArray arrayWithCapacity:300];
+    for (NSInteger status = 300; status < 600; status++) [answered addObject:@(status)];
+    NSError *enqueueError = nil;
+    NSString *itemID = [outbox enqueueKind:@"session-send"
+                                      path:path
+                                   headers:@{@"Content-Type": @"application/json"}
+                                      body:json
+                                      meta:@{@"key": key}
+                                keepResult:NO
+                          acceptedStatuses:answered
+                                     error:&enqueueError];
+    if (!itemID) {
+        reply(nil, [NSString stringWithFormat:@"sessionSend couldn't queue: %@", enqueueError.localizedDescription]);
+        return;
+    }
+    [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:0];
+    reply(@{@"queued": @YES}, nil);
+}
+
+// `sessionSendCancel {key}` -> `{}`: drops a still-queued `sessionSend` item for that key
+// (the page got its own answer, or the user cancelled the send). Absent is not an error.
+- (void)sessionSendCancelWithParams:(NSDictionary *)params reply:(GLWebBridgeReplyBlock)reply {
+    NSString *key = params[@"key"];
+    if (![key isKindOfClass:[NSString class]] || key.length == 0) {
+        reply(nil, @"sessionSendCancel needs a string key");
+        return;
+    }
+    GLDurableOutbox *outbox = [GLDurableOutbox shared];
+    for (NSDictionary *item in [outbox items]) {
+        if ([item[@"kind"] isEqualToString:@"session-send"] && [item[@"meta"][@"key"] isEqualToString:key]) {
+            [outbox removeItemID:item[@"id"]];
+        }
+    }
     reply(@{}, nil);
 }
 

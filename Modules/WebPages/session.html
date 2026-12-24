@@ -3683,6 +3683,7 @@
     // Visible in Recent from this instant, before the box has answered (the Start row replaces the launch row).
     if (launchId) removeVoiceLaunch(launchId); else rerenderRecent();
 
+    handOverQueued();
     clearError();
     setConfirmation('Starting', autoSkill ? 'Starting — checking which skill fits…' : 'Starting' + (project ? ' in ' + project : '') + '…', false, key);
     // The queue entry is the durable copy from here on; a rejection restores
@@ -3768,6 +3769,89 @@
     });
   }
 
+  // --- native second sender. iOS suspends this page's JS soon after the app
+  // backgrounds, so a typed Start / reply / clarification whose POST has not
+  // finished would sit on "Sending…" until the app is reopened. Each is also
+  // handed to the native durable outbox (bridge `sessionSend`), which POSTs it
+  // under the SAME idempotency key even with the page suspended. The box
+  // replays the recorded answer for a repeated key, so the page's own POST on
+  // the next foreground is safe and stays the source of truth for the UI; the
+  // page cancels the native copy (`sessionSendCancel`) as soon as it has its
+  // own answer, or when the user drops the send. An older native build without
+  // the methods answers "unknown method": the page's own send is then the only one.
+  // Not handed over: entries with screenshots not yet uploaded (blobs live in
+  // IndexedDB, native cannot read them) and failed Starts.
+  function nativeCall(method, params) {
+    if (!GLBridge.isAvailable()) return;
+    GLBridge.call(method, params).catch(function (err) {
+      if (String(err && err.message).indexOf('unknown method') !== -1) return;
+      console.warn(method + ' failed: ' + (err && err.message));
+    });
+  }
+  function nativeSend(key, path, body) { nativeCall('sessionSend', { key: key, path: path, body: body }); }
+  function nativeSendCancel(key) { nativeCall('sessionSendCancel', { key: key }); }
+
+  /** The exact bodies the page POSTs, so native and page send the same request. `ids` = uploaded attachment ids. */
+  function startPostBody(entry) {
+    return Object.assign({}, entry.body, { attachments: (entry.body.attachments || []).concat((entry.pending || []).map(function (p) { return p.id; })) });
+  }
+  function replyPostBody(item, ids) {
+    var body = { text: item.text, idempotencyKey: item.key };
+    if (item.model) body.model = item.model;
+    if (ids.length) body.attachments = ids;
+    return body;
+  }
+  function clarifyPostBody(item, ids) {
+    var body = { startKey: item.startKey, text: item.text, idempotencyKey: item.key };
+    if (ids.length) body.attachments = ids;
+    return body;
+  }
+  function allUploaded(entry) { return (entry.pending || []).every(function (p) { return p.id; }); }
+  function pendingIds(entry) { return (entry.pending || []).map(function (p) { return p.id; }); }
+  function replyPath(item) { return '/sessions/' + encodeURIComponent(item.sessionId) + '/reply'; }
+
+  /** POST that the native outbox mirrors until the box answers (any HTTP status); a network failure leaves the native copy queued. */
+  function postQueued(key, path, body, timeoutMs) {
+    nativeSend(key, path, body);
+    return postJson(path, body, timeoutMs).then(function (result) {
+      nativeSendCancel(key);
+      return result;
+    });
+  }
+
+  /**
+   * Hands every queued, sendable entry to native, Starts first, then replies, then clarifications (the outbox is FIFO,
+   * and the box only knows a clarification's Start once that Start has been answered). A clarification for a Start still
+   * queued here goes only if that Start was handed over too; one for a still-transcribing voice Start stays page-only.
+   * Native ignores a key it already holds, so calling this often is cheap.
+   */
+  function handOverQueued() {
+    var handedStarts = {};
+    readQueue(PENDING_STARTS_KEY).forEach(function (e) {
+      if (e.failed || !allUploaded(e)) return;
+      handedStarts[e.key] = true;
+      nativeSend(e.key, '/sessions/start', startPostBody(e));
+    });
+    readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
+      if (!allUploaded(item)) return;
+      nativeSend(item.key, replyPath(item), replyPostBody(item, pendingIds(item)));
+    });
+    var queuedStarts = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.key; });
+    var voiceStarts = Object.keys(readVoiceLaunches());
+    readQueue(PENDING_CLARIFY_KEY).forEach(function (c) {
+      if (!allUploaded(c)) return;
+      if (voiceStarts.indexOf(c.startKey) !== -1) return;
+      if (queuedStarts.indexOf(c.startKey) !== -1 && !handedStarts[c.startKey]) return;
+      nativeSend(c.key, '/sessions/clarify', clarifyPostBody(c, pendingIds(c)));
+    });
+  }
+  function cancelNativeClarifications(startKey) {
+    readQueue(PENDING_CLARIFY_KEY).forEach(function (c) { if (c.startKey === startKey) nativeSendCancel(c.key); });
+  }
+  // Leaving the page (app backgrounded, tab switched, page unloading): hand over everything still queued before JS is suspended.
+  document.addEventListener('visibilitychange', function () { if (document.hidden) handOverQueued(); });
+  window.addEventListener('pagehide', handOverQueued);
+
   // Starts whose POST is in flight (key -> true). Every queued Start is sent at once: the box takes ~30s to answer one (skill pick), and the app is often foregrounded only for the seconds a voice note takes, so a one-at-a-time queue got one Start out per app open (incident 2026-12-15: six Starts sat "Sending…" for half an hour).
   var sendingStarts = {};
   // Starts the box answered with a transient error in this flush cycle (key -> row text): skipped for the rest of the cycle so one bad Start cannot block those behind it. Every external flushStarts() call starts a new cycle.
@@ -3814,7 +3898,7 @@
     uploadQueuedAttachments(entry, PENDING_STARTS_KEY).then(function (up) {
       if (!up.ok) return up;
       entry.body.attachments = (entry.body.attachments || []).concat((entry.pending || []).map(function (p) { return p.id; }));
-      return postJson('/sessions/start', entry.body, SPAWN_TIMEOUT_MS);
+      return postQueued(entry.key, '/sessions/start', entry.body, SPAWN_TIMEOUT_MS);
     }).then(function (result) {
       delete sendingStarts[sentKey];
       if (!result.ok && isTransientStatus(result.status)) {
@@ -3864,6 +3948,8 @@
   function rekeyStart(entry) {
     var oldKey = entry.key;
     var newKey = randomIdempotencyKey();
+    nativeSendCancel(oldKey); // the old key's answer is final; its native copy must not go out again
+    cancelNativeClarifications(oldKey); // addressed to the old key: re-handed over under the new one
     var queue = readQueue(PENDING_STARTS_KEY);
     queue.forEach(function (q) {
       if (q.key !== oldKey) return;
@@ -3968,6 +4054,7 @@
   function onAskSkill(entry, candidates) {
     // Clarifications typed while it was "starting" join the prompt.
     var clarifications = readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return c.startKey === entry.key; });
+    cancelNativeClarifications(entry.key);
     writeQueue(PENDING_CLARIFY_KEY, readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return c.startKey !== entry.key; }));
     var promptText = [entry.body.prompt].concat(clarifications.map(function (c) { return c.text; })).filter(Boolean).join('\n\n');
     var ids = entry.body.attachments || [];
@@ -4020,6 +4107,8 @@
 
   /** Takes a queued Start out of the queue, with its clarifications and the box's "Not started" row. */
   function removeStart(entry) {
+    nativeSendCancel(entry.key); // a Start the user dropped must not go out natively
+    cancelNativeClarifications(entry.key);
     dequeue(PENDING_STARTS_KEY, entry.key);
     writeQueue(PENDING_CLARIFY_KEY, readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return c.startKey !== entry.key; }));
     rerenderRecent();
@@ -4056,7 +4145,7 @@
     uploadQueuedAttachments(item, PENDING_REPLIES_KEY).then(function (up) {
       if (!up.ok) return up;
       var ids = (item.pending || []).map(function (p) { return p.id; });
-      return postJson('/sessions/' + encodeURIComponent(item.sessionId) + '/reply', { text: item.text, idempotencyKey: item.key, model: item.model || undefined, attachments: ids.length ? ids : undefined }, SPAWN_TIMEOUT_MS);
+      return postQueued(item.key, replyPath(item), replyPostBody(item, ids), SPAWN_TIMEOUT_MS);
     }).then(function (result) {
       dequeue(PENDING_REPLIES_KEY, item.key);
       flushingReplies = false;
@@ -4133,6 +4222,7 @@
       takeClarifyShots();
       showClarifyStatus('Sending clarification…');
       rerenderRecent();
+      handOverQueued();
       flushClarifications();
     }, function () {
       showError("Couldn't keep the screenshot on this device, so the clarification was not sent.", 'clarify');
@@ -4194,7 +4284,7 @@
     uploadQueuedAttachments(item, PENDING_CLARIFY_KEY).then(function (up) {
       if (!up.ok) return up;
       var ids = (item.pending || []).map(function (p) { return p.id; });
-      return postJson('/sessions/clarify', { startKey: item.startKey, text: item.text, idempotencyKey: item.key, attachments: ids.length ? ids : undefined }, SPAWN_TIMEOUT_MS);
+      return postQueued(item.key, '/sessions/clarify', clarifyPostBody(item, ids), SPAWN_TIMEOUT_MS);
     }).then(function (result) {
       dequeue(PENDING_CLARIFY_KEY, item.key);
       flushingClarifications = false;
@@ -4697,6 +4787,7 @@
 
   function discardVoiceLaunch(launch) {
     (launch.snap.pendingIds || []).forEach(function (id) { idbLoud(idbDelete(id)); });
+    cancelNativeClarifications(launch.localId);
     writeQueue(PENDING_CLARIFY_KEY, readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return c.startKey !== launch.localId; }));
     if (clarifyStartKey === launch.localId) { clarifyStartKey = null; confirmationEl.classList.add('gl-hidden'); }
     if (!launch.voiceId) { removeVoiceLaunch(launch.localId); return; }
@@ -7202,6 +7293,7 @@
       return;
     }
     renderDetail(true);
+    handOverQueued();
     flushReplies();
   }
 

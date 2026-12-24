@@ -164,6 +164,15 @@
 //   `voiceAudio {id}` -> `{base64, mime}` the queued recording, for playback.
 //   `voiceRetry {id}` -> `{}` re-queues a failed recording and flushes.
 //
+// - `sessionSend {key, path, body}` -> `{queued: true}` -- the launcher's typed
+//   Start / reply / clarification as a second sender: queued in GLDurableOutbox
+//   (kind "session-send", meta.key) and flushed under a background task, so it
+//   reaches the box even if the page is suspended right after. `path` must start
+//   with "/sessions/"; `body` is the JSON object the page POSTs. The box's
+//   idempotency key (inside `body`) makes the page's own later POST a replay. Any
+//   HTTP answer deletes the item; only a transport error keeps it. Idempotent per key.
+//   `sessionSendCancel {key}` -> `{}` drops a still-queued item for that key.
+//
 // - `outboxHandoff {ops: [{opId, path, body}]}` -> `{accepted: <int>}` --
 //   hands the Todos tab's offline write queue to native (see
 //   Shared/GLTodoOutbox.h for the full design). REPLACES the stored outbox

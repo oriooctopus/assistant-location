@@ -7442,3 +7442,124 @@ test('a demo link that is already a bare page is framed as-is; a tab with an ext
   assert.equal(await page.locator('#demo-frame').getAttribute('src'), `${HUB}/demos/index.html?tab=ext-tab`);
   await context.close();
 });
+
+// --- native second sender: typed Start / reply / clarification also go to the native outbox (sessionSend) ---
+
+const bridgeParams = (page, method) => page.evaluate((m) => window.__glCallLog.filter((c) => c.method === m).map((c) => c.params), method);
+const NEVER = () => new Promise(() => {});
+
+test('native send: a queued typed Start whose fetch hangs is also handed to sessionSend with the same key, path and body', async () => {
+  const { context, page, calls } = await startPageWithStartRoute(async () => NEVER());
+  await page.fill('#session-prompt', 'ship while hanging');
+  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
+  await page.click('#session-start-btn');
+  await waitFor(() => calls.length === 1, 'the page POST');
+  const sends = await bridgeParams(page, 'sessionSend');
+  assert.equal(sends.length >= 1, true);
+  assert.equal(sends[0].key, calls[0].idempotencyKey);
+  assert.equal(sends[0].path, '/sessions/start');
+  assert.deepEqual(sends[0].body, calls[0]);
+  await context.close();
+});
+
+test('native send: a reply with a hanging fetch is handed to sessionSend with the same key, path and body', async () => {
+  const { context, page, h, sess } = await openDetailPage();
+  h.replyGate = NEVER();
+  await page.fill('#detail-reply', 'native please');
+  await page.click('#detail-send');
+  await waitFor(() => h.replies.length === 1, 'the page POST');
+  const sends = await bridgeParams(page, 'sessionSend');
+  assert.equal(sends[0].key, h.replies[0].idempotencyKey);
+  assert.equal(sends[0].path, `/sessions/${sess.sessionId}/reply`);
+  assert.deepEqual(sends[0].body, h.replies[0]);
+  await context.close();
+});
+
+test('native send: a clarification with a hanging fetch is handed to sessionSend with the same key, path and body', async () => {
+  const { context, page, calls } = await startPageWithStartRoute((route) => OK_START(route));
+  const bodies = await routeClarify(context, async () => NEVER());
+  await pressStart(page, 'start then clarify');
+  await page.fill('#session-clarify-text', 'also tabs');
+  await page.click('#session-clarify-send');
+  await waitFor(() => bodies.length === 1, 'the page clarify POST');
+  const sends = (await bridgeParams(page, 'sessionSend')).filter((s) => s.path === '/sessions/clarify');
+  assert.equal(sends.length >= 1, true);
+  assert.equal(sends[0].key, bodies[0].idempotencyKey);
+  assert.deepEqual(sends[0].body, bodies[0]);
+  assert.equal(bodies[0].startKey, calls[0].idempotencyKey);
+  await context.close();
+});
+
+test('native send: the page getting an HTTP answer cancels the native copy (Start and reply)', async () => {
+  const { context, page, calls } = await startPageWithStartRoute((route) => OK_START(route));
+  await pressStart(page, 'answered start');
+  await waitFor(() => calls.length === 1, 'the page POST');
+  await page.waitForFunction((k) => window.__glCallLog.some((c) => c.method === 'sessionSendCancel' && c.params.key === k), calls[0].idempotencyKey);
+  await context.close();
+
+  const d = await openDetailPage();
+  await d.page.fill('#detail-reply', 'answered reply');
+  await d.page.click('#detail-send');
+  await waitFor(() => d.h.replies.length === 1, 'the reply POST');
+  await d.page.waitForFunction((k) => window.__glCallLog.some((c) => c.method === 'sessionSendCancel' && c.params.key === k), d.h.replies[0].idempotencyKey);
+  await d.context.close();
+});
+
+test('native send: Cancel on a Sending row cancels the native copy of that Start', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  await context.route(`${API_BASE}/sessions/start`, (route) => route.abort('connectionrefused'));
+  await context.route(`${API_BASE}/sessions/submissions/*/dismiss`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  const page = await newSessionPage(context);
+  await page.fill('#session-prompt', 'cancel me natively');
+  await page.locator('#session-prompt').blur();
+  await page.click('#session-start-btn');
+  await page.waitForSelector('.gl-row:has-text("cancel me natively") button:has-text("Cancel")');
+  const key = (await bridgeParams(page, 'sessionSend'))[0].key;
+  await page.evaluate(() => { window.__glCallLog.length = 0; });
+  await page.click('.gl-row:has-text("cancel me natively") button:has-text("Cancel")');
+  await page.waitForFunction((k) => window.__glCallLog.some((c) => c.method === 'sessionSendCancel' && c.params.key === k), key);
+  await context.close();
+});
+
+test('native send: a bridge without sessionSend does nothing visible and the page still sends', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript({
+    ...baseConfig(),
+    errors: { sessionSend: 'unknown method sessionSend', sessionSendCancel: 'unknown method sessionSendCancel' },
+  }));
+  await routeProjects(context);
+  await routeRecent(context);
+  const calls = [];
+  await context.route(`${API_BASE}/sessions/start`, (route) => { calls.push(JSON.parse(route.request().postData())); return OK_START(route); });
+  const page = await newSessionPage(context);
+  await pressStart(page, 'old native build');
+  await waitFor(() => calls.length === 1, 'the page POST');
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'sessionSendCancel'));
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#gl-error').isHidden(), true, 'no error banner for the missing native method');
+  await context.close();
+});
+
+test('native send: hiding the page hands over a second queued reply that is waiting behind the first', async () => {
+  const { context, page, h } = await openDetailPage();
+  h.replyGate = NEVER();
+  await page.fill('#detail-reply', 'first reply');
+  await page.click('#detail-send');
+  await waitFor(() => h.replies.length === 1, 'the first POST');
+  await page.fill('#detail-reply', 'second reply');
+  await page.click('#detail-send');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('gl-session-pending-replies-v1') || '[]').length === 2);
+  const secondKey = await page.evaluate(() => JSON.parse(localStorage.getItem('gl-session-pending-replies-v1'))[1].key);
+  assert.equal(h.replies.length, 1, 'the second reply waits behind the first');
+  await page.evaluate(() => { window.__glCallLog.length = 0; });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const sends = await bridgeParams(page, 'sessionSend');
+  assert.equal(sends.some((s) => s.key === secondKey && s.body.text === 'second reply'), true);
+  await context.close();
+});
