@@ -8,9 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		01656A7139741925E53416F8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9AAA4C27E2C30D0CC9906742 /* Assets.xcassets */; };
+		A9C71375CECDBE4E50EC9E1D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E12720726DC07B8B0992E71 /* Assets.xcassets */; };
 		01745689886E5896C84307D5 /* VoiceToDesktop.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D3402F5F3C817C2253C97EE0 /* VoiceToDesktop.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		07809E65B90BEA5D4421C019 /* GLFormat.m in Sources */ = {isa = PBXBuildFile; fileRef = 557A0353C5AA4C08AD032BC4 /* GLFormat.m */; };
 		08F45349F8BED9B807A9EB87 /* GoalsAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E36BDC53D2D976B756EABFE /* GoalsAppDelegate.m */; };
+		305601B86820F44178273EBA /* DEWorkbookAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 894C5F5F9E2183168FF541D5 /* DEWorkbookAppDelegate.m */; };
 		0C14861848C276ADB055FA86 /* QuotesWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DEC180A418550305993D2B4 /* QuotesWidgetBundle.swift */; };
 		0F3E5210201E543200DCFAA4 /* OpenSansCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0F3E520E201E543200DCFAA4 /* OpenSansCondensed-Bold.ttf */; };
 		0F3E5213201E551000DCFAA4 /* OpenSans-Light.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0F3E5212201E54FB00DCFAA4 /* OpenSans-Light.ttf */; };
@@ -105,6 +107,7 @@
 		9A3CD543AEEBC60984E799BA /* gripes.html in Resources */ = {isa = PBXBuildFile; fileRef = 4AA3DB883A9C33FBD3FB880B /* gripes.html */; };
 		9A45D727EEF04C2EC4D0D925 /* QuotesStore.m in Sources */ = {isa = PBXBuildFile; fileRef = 39D416D8CBF5C0D8599C33BC /* QuotesStore.m */; };
 		9FB3E3FD4DB1CB5D863BAA88 /* GoalsViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 12C0A60A0D34B5BEE41DAD0A /* GoalsViewController.m */; };
+		E5F501483BDF0A69F912B521 /* DEWorkbookViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 8BAE9007226ACFCB8959D08E /* DEWorkbookViewController.m */; };
 		A0FB0DA205C9B77ED2249A3E /* QuotesRuleEditViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 42D147F50104CD93708D61B7 /* QuotesRuleEditViewController.m */; };
 		A1B2C3D4E5F60718293A4B11 /* SubwayUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B01 /* SubwayUI.swift */; };
 		A1B2C3D4E5F60718293A4B12 /* SubwayScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B02 /* SubwayScreenView.swift */; };
@@ -118,6 +121,7 @@
 		A757725B618B867AE68DF4C6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 63F01311BBAFDD01164EDC6B /* Assets.xcassets */; };
 		A75A51BD1B775242A773FD0F /* GLComponents.m in Sources */ = {isa = PBXBuildFile; fileRef = 34CC0DD399AC4E12573FD3DC /* GLComponents.m */; };
 		AB80601073FD9DDA171FD93F /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = B52DBD3997FEB8955B35CEA8 /* main.m */; };
+		A5E98AE05F347CEC2B50F30D /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 42BA9F8FB42D6296F7ECE204 /* main.m */; };
 		ACB37507AC279BF7A407AB5B /* QuotesWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 02F0C493BD403B1D0E248719 /* QuotesWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		ADB0C5290314CFC4F4B729AD /* MarketplaceOutbox.m in Sources */ = {isa = PBXBuildFile; fileRef = 1FD07F2B799F4DFD136E057A /* MarketplaceOutbox.m */; };
 		ADC6BD555F04B3B75CBE6B6D /* gripes.css in Resources */ = {isa = PBXBuildFile; fileRef = 3AAD79FED3E331486F66D4F4 /* gripes.css */; };
@@ -395,6 +399,7 @@
 		0FFD317E1BAB7CC7009B3A03 /* LOLDatabase.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = Location/LOLDatabase.m; sourceTree = "<group>"; };
 		10D9096D4C4CE22EC02F3E0F /* ListenRewind.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenRewind.h; path = ListenApp/ListenRewind.h; sourceTree = "<group>"; };
 		12C0A60A0D34B5BEE41DAD0A /* GoalsViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GoalsViewController.m; path = GoalsApp/GoalsViewController.m; sourceTree = "<group>"; };
+		8BAE9007226ACFCB8959D08E /* DEWorkbookViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = DEWorkbookViewController.m; path = DEWorkbookApp/DEWorkbookViewController.m; sourceTree = "<group>"; };
 		131D43419FC453E848AB8DCA /* GLComponents.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GLComponents.h; path = Shared/GLComponents.h; sourceTree = "<group>"; };
 		13847DB131B784DDFCECFFEC /* Gripes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gripes.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		14A7527CF33AC36CA110A6A2 /* ListenProbe.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenProbe.m; path = ListenApp/ListenProbe.m; sourceTree = "<group>"; };
@@ -453,6 +458,7 @@
 		4B334EB4D179B33BB11CDCAB /* QuotesRuleEngine.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesRuleEngine.m; path = QuotesApp/Sources/QuotesRuleEngine.m; sourceTree = "<group>"; };
 		4DEC180A418550305993D2B4 /* QuotesWidgetBundle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QuotesWidgetBundle.swift; path = QuotesWidget/QuotesWidgetBundle.swift; sourceTree = "<group>"; };
 		4E36BDC53D2D976B756EABFE /* GoalsAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GoalsAppDelegate.m; path = GoalsApp/GoalsAppDelegate.m; sourceTree = "<group>"; };
+		894C5F5F9E2183168FF541D5 /* DEWorkbookAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = DEWorkbookAppDelegate.m; path = DEWorkbookApp/DEWorkbookAppDelegate.m; sourceTree = "<group>"; };
 		50A3D310749579D9815359DA /* JournalControl.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = JournalControl.entitlements; path = JournalControl/JournalControl.entitlements; sourceTree = "<group>"; };
 		50F1004FFBE20E57A7131B27 /* ListenShareCore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenShareCore.m; path = ListenShare/ListenShareCore.m; sourceTree = "<group>"; };
 		52370A678E69E142A4EEB802 /* ShareToDesktop.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareToDesktop.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -488,6 +494,7 @@
 		6ECB989B93C31A322B16FB01 /* QuotesAIFilterClient.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesAIFilterClient.m; path = QuotesApp/Sources/QuotesAIFilterClient.m; sourceTree = "<group>"; };
 		73E3DE8A2F5CE7C60EAF6605 /* ListenAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenAppDelegate.m; path = ListenApp/ListenAppDelegate.m; sourceTree = "<group>"; };
 		751EAD89F88E9C3963B9FD6B /* GoalsViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GoalsViewController.h; path = GoalsApp/GoalsViewController.h; sourceTree = "<group>"; };
+		3CCBBDFB13DE7000EBDF924B /* DEWorkbookViewController.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = DEWorkbookViewController.h; path = DEWorkbookApp/DEWorkbookViewController.h; sourceTree = "<group>"; };
 		7627F2319AE6299A2ED8EFA8 /* ListenShareViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListenShareViewController.m; path = ListenShare/ListenShareViewController.m; sourceTree = "<group>"; };
 		765713EB8880A3A86854362B /* lists-dict.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "lists-dict.js"; path = "ListsApp/web/lists-dict.js"; sourceTree = "<group>"; };
 		772F99293EFB33B3E6ADF6E4 /* QuotesScheduleViewController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesScheduleViewController.m; path = QuotesApp/Sources/QuotesScheduleViewController.m; sourceTree = "<group>"; };
@@ -518,6 +525,7 @@
 		99B4A70417A7C4B497207027 /* lists.css */ = {isa = PBXFileReference; includeInIndex = 1; name = lists.css; path = ListsApp/web/lists.css; sourceTree = "<group>"; };
 		99D9444F36981D9A3694E3B9 /* QuotesStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesStore.m; path = QuotesApp/Sources/QuotesStore.m; sourceTree = "<group>"; };
 		9AAA4C27E2C30D0CC9906742 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = GoalsApp/Assets.xcassets; sourceTree = "<group>"; };
+		5E12720726DC07B8B0992E71 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = DEWorkbookApp/Assets.xcassets; sourceTree = "<group>"; };
 		9B271864B8BFA26E09F59182 /* ListenBakedConfig.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenBakedConfig.h; path = ListenApp/ListenBakedConfig.h; sourceTree = "<group>"; };
 		9B9C3630350F31EA96DDDA42 /* web */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = web; path = CycleApp/web; sourceTree = "<group>"; };
 		9C294439988784877805A9B2 /* gripes-core.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "gripes-core.js"; path = "GripesApp/web/gripes-core.js"; sourceTree = "<group>"; };
@@ -557,9 +565,11 @@
 		B18EC0121D14F8731D0FD40B /* ListsWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ListsWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B21A2F8ECBA724FB48B0B9A1 /* ListenAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListenAppDelegate.h; path = ListenApp/ListenAppDelegate.h; sourceTree = "<group>"; };
 		B52DBD3997FEB8955B35CEA8 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = GoalsApp/main.m; sourceTree = "<group>"; };
+		42BA9F8FB42D6296F7ECE204 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = DEWorkbookApp/main.m; sourceTree = "<group>"; };
 		B6BB9CBC85561175BA48B137 /* ListenShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = ListenShare.entitlements; path = ListenShare/ListenShare.entitlements; sourceTree = "<group>"; };
 		B946A6FC6128EB16224B1507 /* QuotesImportParser.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesImportParser.m; path = QuotesApp/Sources/QuotesImportParser.m; sourceTree = "<group>"; };
 		B97D72F12ECA621B121093D9 /* GoalsAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GoalsAppDelegate.h; path = GoalsApp/GoalsAppDelegate.h; sourceTree = "<group>"; };
+		06A4B9AB2C591750507E5514 /* DEWorkbookAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = DEWorkbookAppDelegate.h; path = DEWorkbookApp/DEWorkbookAppDelegate.h; sourceTree = "<group>"; };
 		B9AE40E9F9DD31A3EB1971A2 /* ListsAppDelegate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = ListsAppDelegate.h; path = ListsApp/ListsAppDelegate.h; sourceTree = "<group>"; };
 		BB29FFCBF5A764801F4F4346 /* GLWebKeyboardFocus.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = GLWebKeyboardFocus.h; path = Shared/GLWebKeyboardFocus.h; sourceTree = "<group>"; };
 		BBA71FD76F26058F61174D4A /* Quotes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Quotes.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -570,12 +580,14 @@
 		C18F3769FCC5261152B88157 /* GripesAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GripesAppDelegate.m; path = GripesApp/GripesAppDelegate.m; sourceTree = "<group>"; };
 		C26862A877E083F3D9FC04FF /* GLTodoOutbox.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = GLTodoOutbox.m; path = Shared/GLTodoOutbox.m; sourceTree = "<group>"; };
 		C3838A5C5DC494446CCD9A2F /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = GoalsApp/Info.plist; sourceTree = "<group>"; };
+		B64D93EC77034CD0D6C93898 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = DEWorkbookApp/Info.plist; sourceTree = "<group>"; };
 		C733B18E36967EC64A31541F /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = DueSpikeApp/Assets.xcassets; sourceTree = "<group>"; };
 		C86906A951747BF0A1842B6E /* DueSpikeNSE.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DueSpikeNSE.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C98448E20BD9C04FE13AC59A /* ListsStateStore.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListsStateStore.m; path = ListsApp/ListsStateStore.m; sourceTree = "<group>"; };
 		CAF6B70C07708B5E189B8743 /* ListsAppDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ListsAppDelegate.m; path = ListsApp/ListsAppDelegate.m; sourceTree = "<group>"; };
 		CB2A7D4442B0237175820AF5 /* CycleReceipt.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = CycleReceipt.h; path = CycleNSE/CycleReceipt.h; sourceTree = "<group>"; };
 		D23D5B629B5EA0CC42C9A51A /* Goals.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Goals.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7667A9AF0F37CC47DBEC65CB /* DEWorkbook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DEWorkbook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D29CCA00290036E9B8EA1DBC /* QuotesRuleEngine.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = QuotesRuleEngine.m; path = QuotesApp/Sources/QuotesRuleEngine.m; sourceTree = "<group>"; };
 		D2DE1F0CD28F500B42BF6BBB /* lists-core.js */ = {isa = PBXFileReference; includeInIndex = 1; name = "lists-core.js"; path = "ListsApp/web/lists-core.js"; sourceTree = "<group>"; };
 		D3402F5F3C817C2253C97EE0 /* VoiceToDesktop.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VoiceToDesktop.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -703,6 +715,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5CF1AD7790189989115691EA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B8FD492DF189041D8EE5F3CB /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -877,6 +896,7 @@
 				F81607C28178D16CC7838E80 /* MarketplaceApp */,
 				2C6E0B86DCBD446B92447D2A /* GripesApp */,
 				46427FDBB81CBBA1C2357B43 /* GoalsApp */,
+				164A7572093C8B2C9E43F773 /* DEWorkbookApp */,
 				5FC897F905EC5C0093E941B1 /* DueSpikeNSE */,
 				8A7386BE601C34922F581E4F /* DueSpikeApp */,
 				E42359B626B8D0AD2B41DD1B /* CycleApp */,
@@ -903,6 +923,7 @@
 				EA42534321515D2254D7C72F /* Marketplace.app */,
 				13847DB131B784DDFCECFFEC /* Gripes.app */,
 				D23D5B629B5EA0CC42C9A51A /* Goals.app */,
+				7667A9AF0F37CC47DBEC65CB /* DEWorkbook.app */,
 				C86906A951747BF0A1842B6E /* DueSpikeNSE.appex */,
 				93672D722C7BC6F16A40D30F /* DueSpike.app */,
 				81790464364EA8E68F4C7C18 /* Cycle.app */,
@@ -1050,6 +1071,20 @@
 				9AAA4C27E2C30D0CC9906742 /* Assets.xcassets */,
 			);
 			name = GoalsApp;
+			sourceTree = SOURCE_ROOT;
+		};
+		164A7572093C8B2C9E43F773 /* DEWorkbookApp */ = {
+			isa = PBXGroup;
+			children = (
+				894C5F5F9E2183168FF541D5 /* DEWorkbookAppDelegate.m */,
+				8BAE9007226ACFCB8959D08E /* DEWorkbookViewController.m */,
+				42BA9F8FB42D6296F7ECE204 /* main.m */,
+				06A4B9AB2C591750507E5514 /* DEWorkbookAppDelegate.h */,
+				3CCBBDFB13DE7000EBDF924B /* DEWorkbookViewController.h */,
+				B64D93EC77034CD0D6C93898 /* Info.plist */,
+				5E12720726DC07B8B0992E71 /* Assets.xcassets */,
+			);
+			name = DEWorkbookApp;
 			sourceTree = SOURCE_ROOT;
 		};
 		5823A5AB2D8D3BCA4335AB95 /* QuotesApp */ = {
@@ -1620,6 +1655,23 @@
 			productReference = D23D5B629B5EA0CC42C9A51A /* Goals.app */;
 			productType = "com.apple.product-type.application";
 		};
+		72182CD5C30FAFFCBA1E9A3B /* DEWorkbook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 007B45C8E3E7F202672DDB52 /* Build configuration list for PBXNativeTarget "DEWorkbook" */;
+			buildPhases = (
+				9B7EC580D4D7CE8944FBBD34 /* Sources */,
+				B8FD492DF189041D8EE5F3CB /* Frameworks */,
+				C612510AB2E3B297DEED6CC6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DEWorkbook;
+			productName = DEWorkbook;
+			productReference = 7667A9AF0F37CC47DBEC65CB /* DEWorkbook.app */;
+			productType = "com.apple.product-type.application";
+		};
 		D9AA09663733E518D5DEEDE0 /* JournalControl */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = C4D8F634DDF6CB8267285A34 /* Build configuration list for PBXNativeTarget "JournalControl" */;
@@ -1741,6 +1793,7 @@
 				A1297156929B0E24A83E11FF /* Marketplace */,
 				B182CE9C005F0A3EDB39E644 /* Gripes */,
 				C56572D250B20A67BF45B16F /* Goals */,
+				72182CD5C30FAFFCBA1E9A3B /* DEWorkbook */,
 				72FDF22E8274462CDE485AF7 /* DueSpikeNSE */,
 				14A170EC6693E67D1186E75B /* DueSpike */,
 				4B03125E0607B4000E59DC43 /* Cycle */,
@@ -1908,6 +1961,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				01656A7139741925E53416F8 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C612510AB2E3B297DEED6CC6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A9C71375CECDBE4E50EC9E1D /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2116,6 +2177,16 @@
 				08F45349F8BED9B807A9EB87 /* GoalsAppDelegate.m in Sources */,
 				9FB3E3FD4DB1CB5D863BAA88 /* GoalsViewController.m in Sources */,
 				AB80601073FD9DDA171FD93F /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9B7EC580D4D7CE8944FBBD34 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				305601B86820F44178273EBA /* DEWorkbookAppDelegate.m in Sources */,
+				E5F501483BDF0A69F912B521 /* DEWorkbookViewController.m in Sources */,
+				A5E98AE05F347CEC2B50F30D /* main.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3130,6 +3201,37 @@
 			};
 			name = Release;
 		};
+		C47F99041E73509D603605BE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = J66WVM2DTX;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/DEWorkbookApp",
+				);
+				INFOPLIST_FILE = DEWorkbookApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.deworkbook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "DEWorkbook AdHoc";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		9CDEC826DE6C168D0F7E372A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -3399,6 +3501,36 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.goals;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "Goals AppStore";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C7F675A4089D832683F7EC82 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = J66WVM2DTX;
+				ENABLE_BITCODE = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/DEWorkbookApp",
+				);
+				INFOPLIST_FILE = DEWorkbookApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oliverullman.deworkbook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "DEWorkbook AdHoc";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -3742,6 +3874,15 @@
 			buildConfigurations = (
 				8C59B6B2B46B1398629551AF /* Release */,
 				D6E2C79ADC12EE749633D70F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		007B45C8E3E7F202672DDB52 /* Build configuration list for PBXNativeTarget "DEWorkbook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C47F99041E73509D603605BE /* Release */,
+				C7F675A4089D832683F7EC82 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

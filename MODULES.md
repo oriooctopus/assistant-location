@@ -97,6 +97,11 @@ Application Support (`GripesStore`), each write marks the entry dirty in a durab
 sync pushes dirty entries to the box (port 8326, `POST/GET /api/entries`) and pulls newer ones.
 Voice entry is native SFSpeechRecognizer (`GripesVoiceListener`) with a deterministic on-device parser.
 `gripes-shots.yml` (manual) screenshots the key screens from DEBUG-only `GRIPES_SHOT` scenarios.
+DE Workbook is standalone too (`com.oliverullman.deworkbook`, target `DEWorkbook`, `DEWorkbookApp/`,
+`scripts/add_de_workbook_app.py`, `ota-deworkbook.yml`, lane `deworkbook_adhoc`): a WKWebView over the
+page served at `:9366` (repo `~/coding/de-workbook` on the box). Offline comes from the page's own service
+worker, which WKWebView runs only because the host is in `WKAppBoundDomains` and the web view sets
+`limitsNavigationsToAppBoundDomains`. Page changes need no build.
 Cycle is standalone too (`com.oliverullman.cycle`, `CycleApp/`, `scripts/add_cycle_app.rb`,
 `ota-cycle.yml` and `testflight-cycle.yml` (both manual), lanes `cycle_adhoc` and `cycle_beta`): a
 full-screen WKWebView hosts the bundled `CycleApp/web/` folder reference (a folder, so new web files

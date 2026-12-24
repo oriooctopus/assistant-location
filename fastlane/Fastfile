@@ -39,6 +39,9 @@ MARKETPLACE_ADHOC_OUTPUT_DIR = "build/adhoc-marketplace"
 GRIPES_ID = "com.oliverullman.gripes"
 GRIPES_ADHOC_PROFILE_NAME = "Gripes AdHoc"
 GRIPES_ADHOC_OUTPUT_DIR = "build/adhoc-gripes"
+DEWORKBOOK_ID = "com.oliverullman.deworkbook"
+DEWORKBOOK_ADHOC_PROFILE_NAME = "DEWorkbook AdHoc"
+DEWORKBOOK_ADHOC_OUTPUT_DIR = "build/adhoc-deworkbook"
 CYCLE_ID = "com.oliverullman.cycle"
 CYCLE_ADHOC_PROFILE_NAME = "Cycle AdHoc"
 CYCLE_ADHOC_OUTPUT_DIR = "build/adhoc-cycle"
@@ -758,6 +761,65 @@ platform :ios do
     )
 
     UI.success("Gripes ad hoc ipa: #{lane_context[SharedValues::IPA_OUTPUT_PATH]}")
+  end
+
+  desc "Build the standalone DEWorkbook app (no push, no extensions) as an ad-hoc signed ipa"
+  lane :deworkbook_adhoc do
+    api_key = asc_api_key
+
+    Spaceship::ConnectAPI.auth(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key: ENV["ASC_KEY_P8"],
+    )
+    if Spaceship::ConnectAPI::BundleId.find(DEWORKBOOK_ID)
+      UI.message("Bundle id #{DEWORKBOOK_ID} is already registered")
+    else
+      Spaceship::ConnectAPI::BundleId.create(
+        name: "DEWorkbook",
+        identifier: DEWORKBOOK_ID,
+        platform: Spaceship::ConnectAPI::BundleIdPlatform::IOS,
+      )
+      UI.success("Registered bundle id #{DEWORKBOOK_ID}")
+    end
+
+    get_provisioning_profile(
+      api_key: api_key,
+      adhoc: true,
+      app_identifier: DEWORKBOOK_ID,
+      provisioning_name: DEWORKBOOK_ADHOC_PROFILE_NAME,
+      team_id: TEAM_ID,
+      force: true,
+    )
+
+    set_info_plist_value(path: "DEWorkbookApp/Info.plist", key: "CFBundleVersion",
+                         value: Time.now.strftime("%Y%m%d%H%M"))
+
+    update_code_signing_settings(
+      path: "Overland.xcodeproj",
+      targets: ["DEWorkbook"],
+      use_automatic_signing: false,
+      team_id: TEAM_ID,
+      code_sign_identity: "Apple Distribution",
+      profile_name: DEWORKBOOK_ADHOC_PROFILE_NAME,
+    )
+
+    build_app(
+      project: "Overland.xcodeproj",
+      scheme: "DEWorkbook",
+      export_method: "ad-hoc",
+      output_directory: DEWORKBOOK_ADHOC_OUTPUT_DIR,
+      output_name: "DEWorkbook",
+      export_options: {
+        signingStyle: "manual",
+        provisioningProfiles: { DEWORKBOOK_ID => DEWORKBOOK_ADHOC_PROFILE_NAME },
+      },
+      xcargs: "CODE_SIGN_STYLE=Manual " \
+              "DEVELOPMENT_TEAM=#{TEAM_ID} " \
+              "CODE_SIGN_IDENTITY='Apple Distribution'",
+    )
+
+    UI.success("DEWorkbook ad hoc ipa: #{lane_context[SharedValues::IPA_OUTPUT_PATH]}")
   end
 
   # The embedded CycleNSE needs its own app id (no capabilities) before its profile can be generated.
