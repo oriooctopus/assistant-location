@@ -15,3 +15,14 @@ test('DE Workbook: the loaded host is app-bound and the mic is declared', () => 
   assert.match(vc, /limitsNavigationsToAppBoundDomains = YES/);
   assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
 });
+
+test('DE Workbook: every native background is the page color, so launch does not flash', () => {
+  const rgb = ['10', '1a', '17'];
+  for (const f of ['DEWorkbookAppDelegate.m', 'DEWorkbookViewController.m']) {
+    const found = [...read(f).matchAll(/colorWithRed:0x(\w\w) \/ 255\.0 green:0x(\w\w) \/ 255\.0 blue:0x(\w\w)/g)];
+    assert.ok(found.length, f);
+    for (const m of found) assert.deepEqual(m.slice(1, 4), rgb, f);
+  }
+  const launch = read('Assets.xcassets/LaunchBackground.colorset/Contents.json');
+  assert.deepEqual([...launch.matchAll(/"0x(\w\w)"/g)].map((m) => m[1].toLowerCase()), rgb);
+});

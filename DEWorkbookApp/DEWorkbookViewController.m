@@ -14,7 +14,7 @@ static const NSTimeInterval kReloadAfterBackground = 30 * 60;
 @implementation DEWorkbookViewController
 
 - (UIColor *)bgColor {
-    return [UIColor colorWithRed:0x1c / 255.0 green:0x11 / 255.0 blue:0x30 / 255.0 alpha:1];
+    return [UIColor colorWithRed:0x10 / 255.0 green:0x1a / 255.0 blue:0x17 / 255.0 alpha:1];
 }
 
 - (void)viewDidLoad {
