@@ -208,17 +208,34 @@
   }
 
   // JS edge-swipe back. The WKWebView has native back gestures off (single
-  // page, no history entries), so we detect a touch/pointer that starts within
-  // 24px of the left edge and travels right >70px, mostly horizontally.
+  // page, no history entries), so we detect a drag that starts within 24px of
+  // the left edge and travels right >70px, mostly horizontally.
+  // Touch uses touchstart/touchend, NOT pointer events: once the browser claims
+  // a finger drag over a scroller for panning it fires pointercancel and never
+  // pointerup, so a pointer-only swipe never reached back() on a real device.
+  // touchend still fires after the pan starts. Pointer events stay for mouse
+  // only (pointerType 'mouse'), so one gesture is seen by exactly one path.
   var swipe = null;
+  function swipeStart(x, y) { swipe = x <= 24 ? { x: x, y: y } : null; }
+  function swipeEnd(x, y) {
+    var s = swipe; swipe = null;
+    if (s && x - s.x > 70 && Math.abs(y - s.y) < 60) back();
+  }
+  document.addEventListener('touchstart', function (e) {
+    var t = e.touches.length === 1 ? e.touches[0] : null;
+    if (t) swipeStart(t.clientX, t.clientY); else swipe = null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches[0];
+    if (t) swipeEnd(t.clientX, t.clientY);
+  }, { capture: true, passive: true });
+  document.addEventListener('touchcancel', function () { swipe = null; }, { capture: true, passive: true });
   document.addEventListener('pointerdown', function (e) {
-    swipe = e.clientX <= 24 ? { x: e.clientX, y: e.clientY } : null;
+    if (e.pointerType === 'mouse') swipeStart(e.clientX, e.clientY);
   }, true);
   document.addEventListener('pointerup', function (e) {
-    var s = swipe; swipe = null;
-    if (s && e.clientX - s.x > 70 && Math.abs(e.clientY - s.y) < 60) back();
+    if (e.pointerType === 'mouse') swipeEnd(e.clientX, e.clientY);
   }, true);
-  document.addEventListener('pointercancel', function () { swipe = null; }, true);
 
   // ------------------------------------------------------------------ mutate + sync
   // The only way UI code changes state: apply, persist, repaint at once, then

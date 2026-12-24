@@ -43,7 +43,7 @@ describe('lists UI (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_WEBK
   const openList = async () => { await page.click('.row >> text=Groceries'); await page.waitForSelector('.row.item'); };
   const live = () => page.evaluate(() => window.ListsUI.state().items.filter((i) => !i.deleted).length);
   const edgeSwipe = () => page.evaluate(() => {
-    const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'touch' }));
+    const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'mouse' }));
     ev('pointerdown', 6); ev('pointerup', 166);
   });
   const itemName = (id) => page.evaluate((id) => window.ListsUI.state().items.find((i) => i.id === id).name, id);

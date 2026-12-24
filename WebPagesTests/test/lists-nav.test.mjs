@@ -64,7 +64,7 @@ describe('lists back navigation (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_P
   }
   // Edge swipe: pointerdown inside the 24px left edge, pointerup 160px right.
   const edgeSwipe = () => page.evaluate(() => {
-    const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'touch' }));
+    const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'mouse' }));
     ev('pointerdown', 6); ev('pointerup', 166);
   });
 
@@ -86,7 +86,7 @@ describe('lists back navigation (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_P
   it('lists: a swipe that does not start at the edge does not go back', async () => {
     await scrollAndOpen(400);
     await page.evaluate(() => {
-      const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'touch' }));
+      const ev = (t, x) => document.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: 400, bubbles: true, pointerType: 'mouse' }));
       ev('pointerdown', 120); ev('pointerup', 300);
     });
     assert.ok(await page.$('.hist'), 'still on the detail screen');

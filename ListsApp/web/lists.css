@@ -112,15 +112,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 .band-ico svg { width: 17px; height: 17px; fill: currentColor; }
 
 /* Item rows: name, then a pencil cell behind a vertical hairline. Crossed-off
-   items keep their place; a red line slightly wider than the name strikes them.
+   items keep their place; a red line exactly the width of each wrapped line of text strikes them.
    The strike is an overlay copy of the name (transparent text, background
    cloned per line box) so it paints above the glyphs, one line per wrapped line. */
 .item { font-size: 18px; font-weight: 500; padding-left: 16px; min-height: 47px; }
 .item::before { right: 75px !important; }
 .item .grow { padding: 8px 0; }
-.item.done .grow { margin: 0 -7px; position: relative; }
-.item.done .note { margin: 0 7px; }
-.item.done .nm, .nm-x span { padding: 0 7px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.item.done .grow { position: relative; }
+.nm-x span { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .nm-x { position: absolute; left: 0; right: 0; top: 8px; color: transparent; pointer-events: none; overflow-wrap: anywhere; }
 .nm-x span { background: linear-gradient(var(--strike), var(--strike)) no-repeat 0 58% / 100% 2px; }
 .pcell { flex: none; align-self: stretch; width: 75px; background: var(--row); border-left: .5px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--blue); }
