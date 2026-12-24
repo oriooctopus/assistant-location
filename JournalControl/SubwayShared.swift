@@ -101,6 +101,9 @@ struct SubwayAttributes: ActivityAttributes {
 struct WorkOnAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var text: String
+        // Set only by WorkOnNextIntent (never by the server's push), so optional: {"text":"..."} must keep decoding.
+        var loading: Bool?
+        var failed: Bool?
     }
 }
 
@@ -218,6 +221,14 @@ extension SubwayAPI {
         let body = try JSONSerialization.data(withJSONObject: ["token": workOnToken.map { String(format: "%02x", $0) }.joined()])
         _ = try await send(request("/workon/token", method: "POST", body: body))
     }
+
+    /// A fresh Work On line from the server's engine (recorded there as last-shown; no push is sent).
+    static func workOnNext() async throws -> String {
+        struct Reply: Decodable { let ok: Bool; let text: String?; let error: String? }
+        let reply = try JSONDecoder().decode(Reply.self, from: try await send(request("/workon/next", method: "POST")))
+        guard reply.ok, let text = reply.text else { throw SubwayError(description: "/workon/next: \(reply.error ?? "no text")") }
+        return text
+    }
 }
 
 /// App-process side of the Work On card: reports the push-to-start token and keeps at most one card on screen.
@@ -242,6 +253,31 @@ extension SubwayAPI {
                 }
             }
         }
+    }
+}
+
+/// The Work On card's refresh button. A LiveActivityIntent runs in the APP process (not the widget extension) without
+/// opening the app, so it authenticates with the host/token baked into this file for the app target. Swaps the card text
+/// in place; a failure restores the old text and flags `failed`, which turns the button icon into an error mark.
+@available(iOS 17.0, *)
+struct WorkOnNextIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Next Work On"
+
+    func perform() async throws -> some IntentResult {
+        guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
+        let old = activity.content.state
+        func show(_ text: String, loading: Bool, failed: Bool) async {
+            await activity.update(ActivityContent(state: .init(text: text, loading: loading, failed: failed), staleDate: nil))
+        }
+        await show(old.text, loading: true, failed: old.failed == true)
+        do {
+            let text = try await SubwayAPI.workOnNext()
+            await show(text, loading: false, failed: false)
+        } catch {
+            print("workon: next failed: \(error)")
+            await show(old.text, loading: false, failed: true)
+        }
+        return .result()
     }
 }
 

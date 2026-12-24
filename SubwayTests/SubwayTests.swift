@@ -46,6 +46,11 @@ final class SubwayDecodeTests: XCTestCase {
     func testWorkOnContentStateDecodes() throws {
         let state = try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"text":"Ship it"}"#.utf8))
         XCTAssertEqual(state.text, "Ship it")
+        XCTAssertNil(state.loading)
+        XCTAssertNil(state.failed)
+        let busy = try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"text":"A","loading":true,"failed":false}"#.utf8))
+        XCTAssertEqual(busy.loading, true)
+        XCTAssertEqual(busy.failed, false)
         XCTAssertThrowsError(try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"txt":"x"}"#.utf8)))
     }
 

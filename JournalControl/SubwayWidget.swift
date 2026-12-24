@@ -144,19 +144,35 @@ struct SubwayLiveActivity: Widget {
 struct WorkOnLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkOnAttributes.self) { context in
-            VStack(alignment: .leading, spacing: 4) {
-                Text("WORK ON")
-                    .font(.caption2.weight(.semibold))
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("WORK ON")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(context.state.text)
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(intent: WorkOnNextIntent()) {
+                    Group {
+                        if context.state.loading == true {
+                            ProgressView()
+                        } else {
+                            Image(systemName: context.state.failed == true ? "exclamationmark.arrow.circlepath" : "arrow.clockwise")
+                                .font(.title3.weight(.semibold))
+                        }
+                    }
                     .foregroundStyle(.secondary)
-                Text(context.state.text)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
             .activityBackgroundTint(Color.black.opacity(0.7))
         } dynamicIsland: { context in
             DynamicIsland {
