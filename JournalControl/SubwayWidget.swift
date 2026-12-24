@@ -175,13 +175,13 @@ struct WorkOnCard: View {
     private func icon(_ button: WorkOnButton, _ name: String, failed: String) -> some View {
         Group {
             if state.loading == button {
-                ProgressView().tint(.white)
+                ProgressView().tint(.white) // full white: at the icons' 0.8 its fading spokes are too faint over a photo
             } else {
                 Image(systemName: state.failed == button ? failed : name)
                     .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
             }
         }
-        .foregroundStyle(.white.opacity(0.8))
         .frame(width: 44, height: 44)
         .contentShape(Rectangle())
     }
