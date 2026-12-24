@@ -4419,11 +4419,12 @@ async function routeStartNotify(context, handler) {
 }
 const cardBellPressed = (page) => page.getAttribute('#session-clarify-notify', 'aria-pressed');
 
-test("card bell: shows the composer bell's state, a tap only arms the flip, Send commits it, and the POST waits for the Start, with THAT start's key", async () => {
+test("card bell: shows the composer bell's state, a tap applies it with a toast and no Send, and the POST waits for the Start, with THAT start's key", async () => {
   let release;
   const gate = new Promise((r) => { release = r; });
   const { context, page, calls } = await startPageWithStartRoute(async (route) => { await gate; return OK_START(route); });
   const bodies = await routeStartNotify(context, (route, body) => OK_JSON(route, 200, { on: body.on }));
+  const toastText = () => page.locator('#gl-bell-toast').textContent();
   await page.click('#session-notify-btn');
   await pressStart(page, 'ping me when done');
   await waitFor(() => calls.length === 1, 'the start request to be sent');
@@ -4432,28 +4433,27 @@ test("card bell: shows the composer bell's state, a tap only arms the flip, Send
   assert.equal(await page.getAttribute('#session-notify-btn', 'aria-pressed'), 'false', 'the composer bell resets for the next Start');
   await page.click('#session-clarify-notify');
   assert.equal(await cardBellPressed(page), 'false', 'flipped on the tap, before any network');
-  assert.equal(await page.getAttribute('#session-clarify-notify', 'data-armed'), '', 'shown as armed, not applied');
-  assert.equal(await page.evaluate(() => localStorage.getItem('gl-session-pending-start-notify-v1')), null, 'a tap alone queues nothing');
-  await page.click('#session-clarify-send');
-  assert.equal(await page.getAttribute('#session-clarify-notify', 'data-armed'), null, 'Send commits the bell');
+  await page.waitForSelector('#gl-bell-toast', { state: 'visible' });
+  assert.equal(await toastText(), 'Removed from notifications');
   await page.waitForTimeout(400);
   assert.equal(bodies.length, 0, 'no start-notify while the Start is unanswered');
   release();
-  await waitFor(() => bodies.length === 1, 'the bell to be sent after the start resolved');
+  await waitFor(() => bodies.length === 1, 'the bell to be sent after the start resolved, with no Send tap');
   assert.deepEqual(bodies[0], { startKey: calls[0].idempotencyKey, on: false });
   await drained(page, 'gl-session-pending-start-notify-v1');
   await page.click('#session-clarify-notify');
-  await page.click('#session-clarify-notify');
-  await page.click('#session-clarify-send');
-  await page.waitForTimeout(400);
-  assert.equal(bodies.length, 1, 'armed then disarmed: Send has nothing to commit');
-  await page.click('#session-clarify-notify');
-  await page.waitForTimeout(400);
-  assert.equal(bodies.length, 1, 'no POST without Send');
-  await page.click('#session-clarify-send');
+  assert.equal(await toastText(), 'Added to notifications');
+  if (process.env.SHOT_DIR) {
+    await page.setViewportSize({ width: 390, height: 774 }); // the web view's height on Oliver's phone, tab bar excluded
+    await page.screenshot({ path: process.env.SHOT_DIR + '/card-bell-toast-390.png' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: process.env.SHOT_DIR + '/card-bell-toast-1440.png' });
+  }
   await waitFor(() => bodies.length === 2, 'the second flip to be sent');
   assert.deepEqual(bodies[1], { startKey: calls[0].idempotencyKey, on: true });
   assert.equal(await cardBellPressed(page), 'true');
+  await drained(page, 'gl-session-pending-start-notify-v1');
+  await page.waitForSelector('#gl-bell-toast', { state: 'hidden' });
   await context.close();
 });
 
@@ -4464,14 +4464,10 @@ test('card bell: a 4xx flips it back and shows the error; it is not retried', as
   await page.waitForFunction(() => /made it/.test(document.getElementById('session-confirmation-body').textContent));
   assert.equal(await cardBellPressed(page), 'false');
   await page.click('#session-clarify-notify');
-  const armedKey = () => page.evaluate(() => sessionStorage.getItem('gl-session-card-bell-armed-v1'));
-  assert.ok(await armedKey(), 'the unsent arm is kept for a reload');
-  assert.equal(bodies.length, 0, 'still nothing sent');
-  await page.click('#session-clarify-send');
-  assert.equal(await armedKey(), null, 'Send clears the arm');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
   assert.match(await page.locator('#gl-error-text').textContent(), /^Couldn't change the bell$/);
   assert.equal(await cardBellPressed(page), 'false', 'back to what the box has');
+  assert.equal(await page.isVisible('#gl-bell-toast'), false, 'no "Added" left beside the error');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForTimeout(400);
   assert.equal(bodies.length, 1, 'a 4xx must never be replayed');

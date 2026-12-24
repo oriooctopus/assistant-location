@@ -273,9 +273,6 @@
   /* The Started card's bell (#session-clarify-notify) is the same toggle for a Start already sent. */
   #session-notify-btn, #session-clarify-notify { border: 1.5px solid transparent; color: var(--gl-text-dim); }
   #session-notify-btn[aria-pressed="true"], #session-clarify-notify[aria-pressed="true"] { background: var(--gl-accent); color: var(--gl-bg); }
-  /* Tapped but not yet sent: accent outline, no fill. Send commits it. */
-  #session-clarify-notify[data-armed] { box-shadow: inset 0 0 0 2px var(--gl-accent); background: none; color: var(--gl-text-dim); }
-  #session-clarify-notify[data-armed][aria-pressed="true"] { color: var(--gl-accent); }
   .gl-icon-btn:disabled { opacity: 0.5; }
   /* While a stopped clip is transcribed the tapped mic shows a spinning accent ring in place of its icon. */
   .gl-icon-btn.busy { pointer-events: none; }
@@ -498,6 +495,15 @@
   .gl-recent-until + .gl-recent-glyph { margin-left: 0; }
   .gl-recent-group-action { margin-left: auto; padding: 14px 0 14px 12px; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--gl-accent); pointer-events: auto; } /* auto: a search's static header takes no taps, this still does */
   #gl-close-toast-undo { flex: 0 0 auto; min-width: 64px; min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--gl-accent); font-size: 15px; font-weight: 600; }
+
+  /* The Started card's bell confirmation. Under the header, not at the bottom like the close toast: on Oliver's phone the
+     card's buttons end ~49pt above the tab bar, so a bottom toast would cover the bell just tapped. `top` is set by showBellToast. */
+  #gl-bell-toast {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 20; pointer-events: none;
+    padding: 10px 18px; border-radius: 14px; border: 1px solid rgba(127, 127, 127, 0.3); white-space: nowrap;
+    background: var(--gl-text); color: var(--gl-bg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); font-size: 15px; font-weight: 600;
+  }
+  body.detail-mode #gl-bell-toast { display: none; }
 
   /* --- session detail view: transcript + reply composer ------------------
      Swaps in for the launcher (.gl-body) inside the same page. In detail
@@ -1243,6 +1249,7 @@
 </div>
 
 <div id="hide-menu-backdrop" hidden><div id="hide-menu"></div></div>
+<div id="gl-bell-toast" class="gl-hidden" role="status"></div>
 <div id="gl-close-toast" class="gl-hidden" role="status"><span id="gl-close-toast-text"></span><button type="button" id="gl-close-toast-undo">Undo</button></div>
 <script>
 (function () {
@@ -3967,7 +3974,6 @@
     clarifyLaunches.write(inFlight);
     if (voiceClarifyKey === oldKey) voiceClarifyKey = newKey;
     if (clarifyStartKey === oldKey) clarifyStartKey = newKey;
-    if (cardBellArmed === oldKey) armCardBell(newKey);
     setCardBell(newKey, cardBells()[oldKey] === true);
     writeQueue(PENDING_START_NOTIFY_KEY, readQueue(PENDING_START_NOTIFY_KEY).map(function (n) { if (n.startKey === oldKey) n.startKey = newKey; return n; }));
     rerenderRecent();
@@ -4209,7 +4215,6 @@
     var text = clarifyTextEl.value.trim();
     var shots = clarifyShots.slice();
     if (!clarifyStartKey) return;
-    commitCardBell(); // an armed bell goes out with Send, clarification or not
     if (!text && !shots.length) return;
     // The blobs must be on disk before the queued clarification can refer to them.
     Promise.all(shots.map(function (a) { return storedWrites[a.localId]; })).then(function () {
@@ -4318,8 +4323,8 @@
   // --- the Started card's bell: the composer's one-shot bell, still flippable
   // once the Start is sent. Its state per Start key lives in CARD_BELLS_KEY
   // (seeded from the composer bell when the Start is created), so the card
-  // paints it on any reload. A tap only arms the flip (cardBellArmed); Send
-  // commits it and queues POST /sessions/start-notify,
+  // paints it on any reload. A tap applies the flip at once, confirms it with a
+  // toast, and queues POST /sessions/start-notify,
   // which like a clarification waits here until the Start has left this
   // device's queue, and on the box until a spawn in flight has finished.
   var CARD_BELLS_KEY = 'gl-session-card-bells-v1';
@@ -4335,43 +4340,47 @@
     keys.slice(0, Math.max(keys.length - CARD_BELLS_KEEP, 0)).forEach(function (k) { delete map[k]; });
     try { localStorage.setItem(CARD_BELLS_KEY, JSON.stringify(map)); } catch (e) { console.error('card bell not saved', e); }
   }
-  // Start key whose bell was tapped and awaits Send. Kept in sessionStorage so a
-  // reload (shell swap, WebContent kill) brings the card back still armed.
-  var CARD_BELL_ARMED_KEY = 'gl-session-card-bell-armed-v1';
-  var cardBellArmed = sessionStorage.getItem(CARD_BELL_ARMED_KEY);
-  function armCardBell(key) {
-    cardBellArmed = key;
-    if (key) sessionStorage.setItem(CARD_BELL_ARMED_KEY, key); else sessionStorage.removeItem(CARD_BELL_ARMED_KEY);
-  }
   function paintCardBell() {
-    var armed = cardBellArmed === clarifyStartKey;
-    var on = (cardBells()[clarifyStartKey] === true) !== armed;
+    var on = cardBells()[clarifyStartKey] === true;
     clarifyNotifyBtn.setAttribute('aria-pressed', String(on));
     clarifyNotifyBtn.setAttribute('aria-label', on ? 'Stop notifying' : 'Notify');
-    clarifyNotifyBtn.toggleAttribute('data-armed', armed);
   }
   clarifyNotifyBtn.addEventListener('click', function () {
-    if (!clarifyStartKey) return;
-    armCardBell(cardBellArmed === clarifyStartKey ? null : clarifyStartKey);
-    paintCardBell();
+    if (clarifyStartKey) flipCardBell(clarifyStartKey);
   });
-  /** Send's half of the bell: applies an armed flip to this Start and queues it for the box. No-op when nothing is armed. */
-  function commitCardBell() {
-    if (cardBellArmed !== clarifyStartKey) return;
-    armCardBell(null);
-    var on = cardBells()[clarifyStartKey] !== true;
-    setCardBell(clarifyStartKey, on);
-    paintCardBell(); // this frame; the box catches up below
+  /** Flips the bell for this Start, confirms it with a toast (no Undo: a second tap is the undo), and queues it for the box. */
+  function flipCardBell(startKey) {
+    var on = cardBells()[startKey] !== true;
+    setCardBell(startKey, on);
+    if (startKey === clarifyStartKey) paintCardBell(); // this frame; the box catches up below
     // Only the latest tap for a Start matters: an older queued one is replaced, not sent.
-    var queue = readQueue(PENDING_START_NOTIFY_KEY).filter(function (n) { return n.startKey !== clarifyStartKey; });
-    queue.push({ key: randomIdempotencyKey(), startKey: clarifyStartKey, on: on });
+    var queue = readQueue(PENDING_START_NOTIFY_KEY).filter(function (n) { return n.startKey !== startKey; });
+    queue.push({ key: randomIdempotencyKey(), startKey: startKey, on: on });
     if (!writeQueue(PENDING_START_NOTIFY_KEY, queue)) {
-      setCardBell(clarifyStartKey, !on);
-      paintCardBell();
+      setCardBell(startKey, !on);
+      if (startKey === clarifyStartKey) paintCardBell();
       showError("Couldn't save the bell on this device.", 'clarify');
       return;
     }
+    showBellToast(on ? 'Added to notifications' : 'Removed from notifications');
     flushStartNotify();
+  }
+
+  var BELL_TOAST_MS = 2500; // guessed: long enough to read three words
+  var bellToastEl = document.getElementById('gl-bell-toast');
+  var bellToastTimer = null;
+  function hideBellToast() {
+    clearTimeout(bellToastTimer);
+    bellToastEl.classList.add('gl-hidden');
+  }
+  /** Proof that a card-bell tap did something. Its own element, so it never replaces a close toast whose Undo is still wanted. */
+  function showBellToast(text) {
+    clearTimeout(bellToastTimer);
+    bellToastEl.textContent = text;
+    // max(): the header can be scrolled off the top in a plain browser.
+    bellToastEl.style.top = (Math.max(document.querySelector('.gl-header').getBoundingClientRect().bottom, 0) + 8) + 'px';
+    bellToastEl.classList.remove('gl-hidden');
+    bellToastTimer = setTimeout(hideBellToast, BELL_TOAST_MS);
   }
 
   var flushingStartNotify = false;
@@ -4388,7 +4397,7 @@
         console.error('start-notify got HTTP ' + result.status, result.json && result.json.error);
         // The box refused: show what it really has. A newer tap queued meanwhile still wins.
         if (!readQueue(PENDING_START_NOTIFY_KEY).some(function (n) { return n.startKey === item.startKey; })) setCardBell(item.startKey, !item.on);
-        if (item.startKey === clarifyStartKey) { paintCardBell(); showError("Couldn't change the bell", 'clarify'); }
+        if (item.startKey === clarifyStartKey) { paintCardBell(); hideBellToast(); showError("Couldn't change the bell", 'clarify'); }
       }
       flushStartNotify();
     }, function () {
