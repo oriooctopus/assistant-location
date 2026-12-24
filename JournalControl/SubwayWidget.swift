@@ -139,6 +139,44 @@ struct SubwayLiveActivity: Widget {
     }
 }
 
+// MARK: Work On Live Activity
+
+struct WorkOnLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: WorkOnAttributes.self) { context in
+            VStack(alignment: .leading, spacing: 4) {
+                Text("WORK ON")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(context.state.text)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .activityBackgroundTint(Color.black.opacity(0.7))
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.center) {
+                    Text(context.state.text)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } compactLeading: {
+                Image(systemName: "target")
+            } compactTrailing: {
+                EmptyView()
+            } minimal: {
+                Image(systemName: "target")
+            }
+        }
+    }
+}
+
 // MARK: Home-screen widget
 
 struct SubwayEntry: TimelineEntry {

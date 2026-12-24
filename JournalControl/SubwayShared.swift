@@ -96,6 +96,14 @@ struct SubwayAttributes: ActivityAttributes {
     typealias ContentState = SubwayState
 }
 
+/// The "Work On" card the server push-to-starts twice a day (location-server/lib/workon.mjs). The server sends this type
+/// name as `attributes-type`, so it must stay `WorkOnAttributes`.
+struct WorkOnAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var text: String
+    }
+}
+
 struct SubwayError: Error, CustomStringConvertible {
     let description: String
 }
@@ -201,6 +209,39 @@ enum SubwayAPI {
             "lon": loc.coordinate.longitude,
         ])
         _ = try await send(request("/subway/activity", method: "POST", body: body))
+    }
+}
+
+extension SubwayAPI {
+    /// Tells the server this device's Work On push-to-start token (it rotates; the server keeps the latest).
+    static func register(workOnToken: Data) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["token": workOnToken.map { String(format: "%02x", $0) }.joined()])
+        _ = try await send(request("/workon/token", method: "POST", body: body))
+    }
+}
+
+/// App-process side of the Work On card: reports the push-to-start token and keeps at most one card on screen.
+@objc public final class GLWorkOn: NSObject {
+    private static var started = false
+
+    /// Called from SceneDelegate on every scene connect; the observers start once per process.
+    @objc public static func start() {
+        guard #available(iOS 17.2, *), !started else { return }
+        started = true
+        Task {
+            for await token in Activity<WorkOnAttributes>.pushToStartTokenUpdates {
+                do { try await SubwayAPI.register(workOnToken: token) } catch { print("workon: token register failed: \(error)") }
+            }
+        }
+        Task {
+            for await activity in Activity<WorkOnAttributes>.activityUpdates {
+                // The loop is serial, so an activity ended here is already gone from `activities` when its own turn comes.
+                guard Activity<WorkOnAttributes>.activities.contains(where: { $0.id == activity.id }) else { continue }
+                for other in Activity<WorkOnAttributes>.activities where other.id != activity.id {
+                    await other.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+        }
     }
 }
 

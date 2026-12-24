@@ -42,6 +42,13 @@ final class SubwayDecodeTests: XCTestCase {
         XCTAssertNotEqual(state.rows, start.rows, "update fixture must carry different times than the start fixture")
     }
 
+    /// The server's Work On `content-state` ({"text": ...}) must decode into WorkOnAttributes.ContentState.
+    func testWorkOnContentStateDecodes() throws {
+        let state = try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"text":"Ship it"}"#.utf8))
+        XCTAssertEqual(state.text, "Ship it")
+        XCTAssertThrowsError(try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"txt":"x"}"#.utf8)))
+    }
+
     /// Falsifiers: a renamed or dropped key on either level must break the decode, so the test above can fail.
     func testRenamedOrMissingKeysFailDecode() throws {
         let base = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("nearby_update.json")) as? [String: Any])

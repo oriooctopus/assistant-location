@@ -339,6 +339,9 @@ static void GLSceneDebugLog(NSString *message) {
     // No-op unless UITEST_SUBWAY_STATE is set.
     [GLSubwayUITestHook startIfRequested];
 
+    // Work On Live Activity: report the push-to-start token, keep at most one card.
+    [GLWorkOn start];
+
     // Test hook (same pattern as UITEST_JOURNAL_AUTOSTART above): open
     // Journal's Recent-recordings web page (the Settings/More/Recents
     // web-conversion work), through the exact code -recentTapped runs, by

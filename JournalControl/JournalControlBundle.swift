@@ -103,6 +103,7 @@ struct JournalControlBundle: WidgetBundle {
         LockScreenWidgets().body
         SubwayWidget()
         SubwayLiveActivity()
+        WorkOnLiveActivity()
     }
 }
 
