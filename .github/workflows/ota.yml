@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   ota:
-    runs-on: macos-15
+    runs-on: macos-15-intel  # arm64 macOS runners were not being assigned on 2026-12-23 (jobs sat queued 15 min, then cancelled); Intel has the same Xcodes
     steps:
       - uses: actions/checkout@v4
 
