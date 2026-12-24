@@ -1,0 +1,13 @@
+# Dispatch-only: shows which macOS runner labels GitHub is currently handing out.
+name: runner-probe
+on: workflow_dispatch
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-14, macos-15, macos-15-intel, macos-26, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 3
+    steps:
+      - run: sw_vers && xcodebuild -version && ls /Applications | grep -i xcode
