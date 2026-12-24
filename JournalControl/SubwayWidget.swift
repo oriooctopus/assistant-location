@@ -141,39 +141,56 @@ struct SubwayLiveActivity: Widget {
 
 // MARK: Work On Live Activity
 
+/// The lock-screen card's content, separate from the widget so SubwayTests can render it.
+struct WorkOnCard: View {
+    let state: WorkOnAttributes.ContentState
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("WORK ON")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                Text(state.text)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 0) {
+                Button(intent: WorkOnDoneIntent()) { icon(.done, "checkmark", failed: "exclamationmark.circle") }
+                    .accessibilityLabel("Complete")
+                Button(intent: WorkOnNextIntent()) { icon(.next, "arrow.clockwise", failed: "exclamationmark.arrow.circlepath") }
+                    .accessibilityLabel("Next")
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
+    }
+
+    /// The button's symbol, its error mark after a failure, or a spinner while its own tap is running.
+    private func icon(_ button: WorkOnButton, _ name: String, failed: String) -> some View {
+        Group {
+            if state.loading == button {
+                ProgressView().tint(.white)
+            } else {
+                Image(systemName: state.failed == button ? failed : name)
+                    .font(.title3.weight(.semibold))
+            }
+        }
+        .foregroundStyle(.white.opacity(0.8))
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+}
+
 struct WorkOnLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkOnAttributes.self) { context in
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("WORK ON")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                    Text(context.state.text)
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button(intent: WorkOnNextIntent()) {
-                    Group {
-                        if context.state.loading == true {
-                            ProgressView()
-                        } else {
-                            Image(systemName: context.state.failed == true ? "exclamationmark.arrow.circlepath" : "arrow.clockwise")
-                                .font(.title3.weight(.semibold))
-                        }
-                    }
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
+            WorkOnCard(state: context.state)
             .activityBackgroundTint(Color.black.opacity(0.25))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in

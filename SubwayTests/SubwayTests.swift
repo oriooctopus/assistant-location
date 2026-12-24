@@ -48,9 +48,9 @@ final class SubwayDecodeTests: XCTestCase {
         XCTAssertEqual(state.text, "Ship it")
         XCTAssertNil(state.loading)
         XCTAssertNil(state.failed)
-        let busy = try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"text":"A","loading":true,"failed":false}"#.utf8))
-        XCTAssertEqual(busy.loading, true)
-        XCTAssertEqual(busy.failed, false)
+        let busy = try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"text":"A","loading":"done"}"#.utf8))
+        XCTAssertEqual(busy.loading, .done)
+        XCTAssertNil(busy.failed)
         XCTAssertThrowsError(try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"txt":"x"}"#.utf8)))
     }
 
@@ -290,6 +290,20 @@ final class SubwayWidgetRenderTests: XCTestCase {
         att.lifetime = .keepAlways
         add(att)
         XCTAssertGreaterThan(distinctColors(image), 40, "\(name) looks blank")
+    }
+
+    /// The Work On card at the length of the longest list item (75 characters): idle, ✓ running, ✓ failed; then a short one.
+    func testRenderWorkOnCard() throws {
+        let text = "Plan the week on Sunday night so Monday starts with the hardest thing first"
+        func card(_ s: WorkOnAttributes.ContentState) -> some View {
+            WorkOnCard(state: s).background(Color(red: 0.25, green: 0.32, blue: 0.38), in: RoundedRectangle(cornerRadius: 24))
+        }
+        try renderLive(VStack(spacing: 12) {
+            card(.init(text: text))
+            card(.init(text: text, loading: .done))
+            card(.init(text: text, failed: .done))
+            card(.init(text: "Stretch"))
+        }.padding(12), size: CGSize(width: 390, height: 470), dark: true, name: "workon_card")
     }
 
     private func distinctColors(_ image: UIImage) -> Int {

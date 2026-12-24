@@ -96,14 +96,18 @@ struct SubwayAttributes: ActivityAttributes {
     typealias ContentState = SubwayState
 }
 
-/// The "Work On" card the server push-to-starts twice a day (location-server/lib/workon.mjs). The server sends this type
-/// name as `attributes-type`, so it must stay `WorkOnAttributes`.
+/// The two buttons on the Work On card: ✓ checks the line off in the Lists app, ↻ asks for another one.
+enum WorkOnButton: String, Codable, Hashable { case done, next }
+
+/// The "Work On" card the server push-to-starts five times a day (location-server/lib/workon.mjs). The server sends this
+/// type name as `attributes-type`, so it must stay `WorkOnAttributes`.
 struct WorkOnAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var text: String
-        // Set only by WorkOnNextIntent (never by the server's push), so optional: {"text":"..."} must keep decoding.
-        var loading: Bool?
-        var failed: Bool?
+        // Set only by the card's button intents (never by the server's push), so optional: {"text":"..."} must keep
+        // decoding. Each names its button, so only the tapped one shows the spinner or the error mark.
+        var loading: WorkOnButton?
+        var failed: WorkOnButton?
     }
 }
 
@@ -223,10 +227,17 @@ extension SubwayAPI {
     }
 
     /// A fresh Work On line from the server's engine (recorded there as last-shown; no push is sent).
-    static func workOnNext() async throws -> String {
+    static func workOnNext() async throws -> String { try await workOnLine("/workon/next") }
+
+    /// Checks `text` (the line on the card) off in the Lists app; the reply is the next line.
+    static func workOnDone(_ text: String) async throws -> String {
+        try await workOnLine("/workon/done", body: JSONSerialization.data(withJSONObject: ["text": text]))
+    }
+
+    private static func workOnLine(_ path: String, body: Data? = nil) async throws -> String {
         struct Reply: Decodable { let ok: Bool; let text: String?; let error: String? }
-        let reply = try JSONDecoder().decode(Reply.self, from: try await send(request("/workon/next", method: "POST")))
-        guard reply.ok, let text = reply.text else { throw SubwayError(description: "/workon/next: \(reply.error ?? "no text")") }
+        let reply = try JSONDecoder().decode(Reply.self, from: try await send(request(path, method: "POST", body: body)))
+        guard reply.ok, let text = reply.text else { throw SubwayError(description: "\(path): \(reply.error ?? "no text")") }
         return text
     }
 }
@@ -256,27 +267,44 @@ extension SubwayAPI {
     }
 }
 
-/// The Work On card's refresh button. A LiveActivityIntent runs in the APP process (not the widget extension) without
-/// opening the app, so it authenticates with the host/token baked into this file for the app target. Swaps the card text
-/// in place; a failure restores the old text and flags `failed`, which turns the button icon into an error mark.
+/// Shared body of the Work On card's two buttons: spinner on the tapped one, then the new line in place. A failure keeps
+/// the old line and marks that button as failed.
+@available(iOS 17.0, *)
+private func swapWorkOnLine(_ button: WorkOnButton, fetch: (_ shown: String) async throws -> String) async throws {
+    guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
+    let shown = activity.content.state.text
+    func show(_ state: WorkOnAttributes.ContentState) async {
+        await activity.update(ActivityContent(state: state, staleDate: nil))
+    }
+    await show(.init(text: shown, loading: button))
+    do {
+        let text = try await fetch(shown)
+        await show(.init(text: text))
+    } catch {
+        print("workon: \(button.rawValue) failed: \(error)")
+        await show(.init(text: shown, failed: button))
+    }
+}
+
+/// ↻ on the Work On card. A LiveActivityIntent runs in the APP process (not the widget extension) without opening the
+/// app, so it authenticates with the host/token baked into this file for the app target.
 @available(iOS 17.0, *)
 struct WorkOnNextIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Next Work On"
 
     func perform() async throws -> some IntentResult {
-        guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
-        let old = activity.content.state
-        func show(_ text: String, loading: Bool, failed: Bool) async {
-            await activity.update(ActivityContent(state: .init(text: text, loading: loading, failed: failed), staleDate: nil))
-        }
-        await show(old.text, loading: true, failed: old.failed == true)
-        do {
-            let text = try await SubwayAPI.workOnNext()
-            await show(text, loading: false, failed: false)
-        } catch {
-            print("workon: next failed: \(error)")
-            await show(old.text, loading: false, failed: true)
-        }
+        try await swapWorkOnLine(.next) { _ in try await SubwayAPI.workOnNext() }
+        return .result()
+    }
+}
+
+/// ✓ on the Work On card: the shown line is checked off in the Lists app, so it never comes back unless unchecked there.
+@available(iOS 17.0, *)
+struct WorkOnDoneIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Complete Work On"
+
+    func perform() async throws -> some IntentResult {
+        try await swapWorkOnLine(.done) { shown in try await SubwayAPI.workOnDone(shown) }
         return .result()
     }
 }
