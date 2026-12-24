@@ -268,21 +268,24 @@ extension SubwayAPI {
 }
 
 /// Shared body of the Work On card's two buttons: spinner on the tapped one, then the new line in place. A failure keeps
-/// the old line and marks that button as failed.
+/// the old line and marks that button as failed. `tapped` is the line the button was drawn with: on a double tap the card
+/// may already show the next line, and without the two text checks the second tap would check that one off unseen, or its
+/// "already done" error would bring the old line back.
 @available(iOS 17.0, *)
-private func swapWorkOnLine(_ button: WorkOnButton, fetch: (_ shown: String) async throws -> String) async throws {
+private func swapWorkOnLine(_ button: WorkOnButton, tapped: String, fetch: () async throws -> String) async throws {
     guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
-    let shown = activity.content.state.text
+    guard activity.content.state.text == tapped else { return }
     func show(_ state: WorkOnAttributes.ContentState) async {
         await activity.update(ActivityContent(state: state, staleDate: nil))
     }
-    await show(.init(text: shown, loading: button))
+    await show(.init(text: tapped, loading: button))
     do {
-        let text = try await fetch(shown)
+        let text = try await fetch()
         await show(.init(text: text))
     } catch {
         print("workon: \(button.rawValue) failed: \(error)")
-        await show(.init(text: shown, failed: button))
+        guard activity.content.state.text == tapped else { return }
+        await show(.init(text: tapped, failed: button))
     }
 }
 
@@ -292,8 +295,13 @@ private func swapWorkOnLine(_ button: WorkOnButton, fetch: (_ shown: String) asy
 struct WorkOnNextIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Next Work On"
 
+    @Parameter(title: "Line") var text: String
+
+    init() {}
+    init(text: String) { self.text = text }
+
     func perform() async throws -> some IntentResult {
-        try await swapWorkOnLine(.next) { _ in try await SubwayAPI.workOnNext() }
+        try await swapWorkOnLine(.next, tapped: text) { try await SubwayAPI.workOnNext() }
         return .result()
     }
 }
@@ -303,8 +311,13 @@ struct WorkOnNextIntent: LiveActivityIntent {
 struct WorkOnDoneIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Complete Work On"
 
+    @Parameter(title: "Line") var text: String
+
+    init() {}
+    init(text: String) { self.text = text }
+
     func perform() async throws -> some IntentResult {
-        try await swapWorkOnLine(.done) { shown in try await SubwayAPI.workOnDone(shown) }
+        try await swapWorkOnLine(.done, tapped: text) { try await SubwayAPI.workOnDone(text) }
         return .result()
     }
 }

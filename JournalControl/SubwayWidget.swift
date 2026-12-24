@@ -161,9 +161,9 @@ struct WorkOnCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
-                Button(intent: WorkOnDoneIntent()) { icon(.done, "checkmark", failed: "exclamationmark.circle") }
+                Button(intent: WorkOnDoneIntent(text: state.text)) { icon(.done, "checkmark", failed: "exclamationmark.circle") }
                     .accessibilityLabel("Complete")
-                Button(intent: WorkOnNextIntent()) { icon(.next, "arrow.clockwise", failed: "exclamationmark.arrow.circlepath") }
+                Button(intent: WorkOnNextIntent(text: state.text)) { icon(.next, "arrow.clockwise", failed: "exclamationmark.arrow.circlepath") }
                     .accessibilityLabel("Next")
             }
             .buttonStyle(.plain)
