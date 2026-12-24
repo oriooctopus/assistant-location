@@ -148,10 +148,11 @@ struct WorkOnLiveActivity: Widget {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("WORK ON")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.8))
                     Text(context.state.text)
                         .font(.headline.weight(.semibold))
                         .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
                         .multilineTextAlignment(.leading)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
@@ -166,14 +167,15 @@ struct WorkOnLiveActivity: Widget {
                                 .font(.title3.weight(.semibold))
                         }
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.8))
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
-            .activityBackgroundTint(Color.black.opacity(0.7))
+            .activityBackgroundTint(Color.black.opacity(0.25))
+            .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.center) {
