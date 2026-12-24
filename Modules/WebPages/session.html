@@ -4972,10 +4972,11 @@
   }
 
   // --- swipe a row left to close it ---------------------------------------
-  // Only box sessions that are not busy: Terminal rows are the user's open terminals, a
-  // working session would be killed mid-turn, and pending/submission rows are phone-side.
+  // Every box session, working ones included: a left swipe that did nothing on a Working row
+  // read as "close is missing", and the Undo toast covers a slip. Terminal rows are the
+  // user's open terminals (the box refuses them), and pending/submission rows are phone-side.
   function canSwipeClose(s) {
-    return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive' && !isBusyState(s.state);
+    return s.kind !== 'pending' && s.kind !== 'submission' && s.kind !== 'interactive';
   }
   var SWIPE_DECIDE_PX = 10; // movement before it counts as a horizontal drag or a vertical scroll
   var SWIPE_COMMIT_FRACTION = 0.35; // of the row's width; guessed, feels right at 390 wide

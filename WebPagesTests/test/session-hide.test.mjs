@@ -354,12 +354,11 @@ test('a rightward drag starting within 30px of the left edge does nothing', asyn
   await context.close();
 });
 
-test('a busy row and a Terminal row can be hidden by swipe, but a left swipe does not close them', async () => {
+test('a busy row and a Terminal row can be hidden by swipe, but a left swipe does not close a Terminal row', async () => {
   const { context, page, h } = await setup(ALL);
-  await dragRow(page, WORKING.name, -260, { from: 0.7 });
   await dragRow(page, TERMINAL.name, -260, { from: 0.7 });
   assert.equal(await toast(page).isVisible(), false);
-  assert.equal(await groupOf(page, WORKING.name), 'Working');
+  assert.equal(await groupOf(page, TERMINAL.name) !== 'Hidden', true);
   await swipeHide(page, WORKING.name);
   await swipeHide(page, TERMINAL.name);
   assert.equal(await groupOf(page, WORKING.name), 'Hidden');

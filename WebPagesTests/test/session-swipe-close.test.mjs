@@ -244,14 +244,15 @@ test('a vertical drag and a short rightward drag do not close, hide or move the 
   await context.close();
 });
 
-test('a working row and a Terminal row cannot be closed by a left swipe; the others can', async () => {
+test('a Terminal row cannot be closed by a left swipe; a working row and a done row can', async () => {
   const { context, page } = await setup(ALL);
-  await drag(page, WORKING.name, -260);
   await drag(page, TERMINAL.name, -260);
-  assert.equal(await visible(page, WORKING.name), true);
   assert.equal(await visible(page, TERMINAL.name), true);
   assert.equal(await toast(page).isVisible(), false);
   assert.deepEqual(await closeMap(page), {});
+  await swipeClose(page, WORKING.name);
+  assert.equal(await visible(page, WORKING.name), false);
+  assert.equal(Object.keys(await closeMap(page)).length, 1);
   await swipeClose(page, DONE.name);
   assert.equal(await visible(page, DONE.name), false);
   await context.close();
