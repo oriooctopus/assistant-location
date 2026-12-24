@@ -1,4 +1,4 @@
-// Hide button on Recent rows (session.html): tap hides at once with an Undo toast, long press
+// Hiding Recent rows (session.html): swiping right hides at once with an Undo toast, long press
 // picks a time, the Hidden group unhides one or all, and a non-interactive session's hide is
 // mirrored to Claude Code's pin through POST /sessions/<id>/claude-pin (queued offline, reconciled
 // from /sessions/recent). Harness as session-swipe-close.test.mjs; time is Playwright's fake clock.
@@ -79,24 +79,34 @@ const groupOf = (page, name) => page.evaluate((n) => {
 }, name);
 const toast = (page) => page.locator('#gl-close-toast');
 const store = (page, k) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || '{}'), k);
-const hideBtn = (page, name) => row(page, name).locator('.gl-row-hide');
+/** Mouse drag across a row, starting at `from` (fraction of the row width) and moving dx. */
+async function dragRow(page, name, dx, { from = 0.25, release = true } = {}) {
+  const b = await row(page, name).boundingBox();
+  const x = b.x + b.width * from;
+  const y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 8 });
+  if (release) await page.mouse.up();
+}
+const swipeHide = (page, name) => dragRow(page, name, 260);
 const until = async (fn) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('condition never held'); };
 const refresh = async (page) => { await page.click('#gl-refresh-btn'); await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning')); };
 const detailOpen = (page) => page.evaluate(() => document.body.classList.contains('detail-mode'));
 const longPress = async (page, name) => {
-  const b = await hideBtn(page, name).boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  const b = await row(page, name).boundingBox();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
   await page.mouse.down();
   await page.clock.fastForward(500);
 };
 
-test('tap hides at once into Hidden with a toast, sends claude-pin on, and Undo reverses both', async () => {
+test('swipe right hides at once into Hidden with a toast, sends claude-pin on, and Undo reverses both', async () => {
   const { context, page, h } = await setup(ALL);
   assert.equal(await groupOf(page, DONE.name), 'Completed');
-  await hideBtn(page, DONE.name).click();
+  await swipeHide(page, DONE.name);
   assert.equal(await groupOf(page, DONE.name), 'Hidden');
   assert.match(await toast(page).textContent(), /^Hidden launcher - icon picker\s*Undo$/);
-  assert.equal(await detailOpen(page), false, 'the tap must not open the session');
+  assert.equal(await detailOpen(page), false, 'the swipe must not open the session');
   assert.deepEqual(await store(page, UNTIL), {});
   await until(() => h.pins.length === 1);
   assert.deepEqual(h.pins, [{ id: DONE.sessionId, on: true }]);
@@ -107,21 +117,10 @@ test('tap hides at once into Hidden with a toast, sends claude-pin on, and Undo 
   await context.close();
 });
 
-test('the hide button is at least 44 wide and tall and never makes a row taller', async () => {
-  const { context, page } = await setup(ALL);
-  const withBtn = await row(page, DONE.name).boundingBox();
-  const b = await hideBtn(page, DONE.name).boundingBox();
-  assert.ok(b.width >= 44 && b.height >= 44, JSON.stringify(b));
-  await page.evaluate(() => document.querySelectorAll('.gl-row-hide').forEach((e) => { e.style.display = 'none'; }));
-  const without = await row(page, DONE.name).boundingBox();
-  assert.equal(withBtn.height, without.height);
-  await context.close();
-});
-
 test('offline: the hide still shows at once, the write stays queued, and goes out after online', async () => {
   const { context, page, h } = await setup(ALL);
   h.pinStatus = 0;
-  await hideBtn(page, DONE.name).click();
+  await swipeHide(page, DONE.name);
   assert.equal(await groupOf(page, DONE.name), 'Hidden');
   assert.deepEqual(Object.keys(await store(page, QUEUE)), [DONE.sessionId]);
   await until(() => h.pins.length >= 1);
@@ -137,7 +136,7 @@ test('offline: the hide still shows at once, the write stays queued, and goes ou
 test('a 5xx keeps the queued write; a 404 drops it', async () => {
   const { context, page, h } = await setup(ALL);
   h.pinStatus = 500;
-  await hideBtn(page, DONE.name).click();
+  await swipeHide(page, DONE.name);
   await until(() => h.pins.length === 1);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(Object.keys(await store(page, QUEUE)), [DONE.sessionId]);
@@ -216,10 +215,10 @@ test('Unhide all empties Hidden and sends on:false for each non-interactive row 
   await context.close();
 });
 
-test('Unhide on a hidden row unhides just that row', async () => {
+test('swipe right on a hidden row unhides just that row, with an Unhid toast and Undo', async () => {
   const { context, page } = await setup(ALL, { seed: seedHidden([DONE, DONE2]) });
   await page.locator('.gl-recent-group-head', { hasText: 'Hidden' }).click();
-  await hideBtn(page, DONE.name).click();
+  await swipeHide(page, DONE.name);
   assert.equal(await groupOf(page, DONE.name), 'Completed');
   assert.equal(await groupOf(page, DONE2.name), 'Hidden');
   await context.close();
@@ -236,7 +235,7 @@ test('reconcile: a fresh list hides claudePinned:true rows, unhides claudePinned
   assert.equal(await groupOf(page, DONE.name), 'Completed');
   // A phone hide whose write the box has not taken: the stale claudePinned:false must not undo it.
   h.pinStatus = 0;
-  await hideBtn(page, DONE2.name).click();
+  await swipeHide(page, DONE2.name);
   await until(() => h.pins.length === 1);
   h.sessions = h.sessions.map((s) => ({ ...s, claudePinned: false }));
   await refresh(page);
@@ -258,18 +257,6 @@ test('migration: rows hidden before the box mirrored it get on:true queued, a Te
   await context.close();
 });
 
-test('dragging from the hide button starts no row swipe and opens nothing', async () => {
-  const { context, page } = await setup(ALL);
-  const b = await hideBtn(page, DONE.name).boundingBox();
-  await page.mouse.move(b.x + 20, b.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(b.x - 200, b.y + 20, { steps: 6 });
-  await page.mouse.up();
-  assert.equal(await detailOpen(page), false);
-  assert.equal(await row(page, DONE.name).count(), 1);
-  await context.close();
-});
-
 const timedSeed = (rows, id, at) => seedHidden(rows) + `
 (function () { if (!localStorage.getItem('${UNTIL}')) localStorage.setItem('${UNTIL}', JSON.stringify({ '${id}': ${at} })); })();`;
 
@@ -282,7 +269,8 @@ test('an untimed hidden row has no time-left element and its glyph and age sit w
   assert.equal(await x(DONE.name, '.gl-recent-glyph'), shown);
   assert.equal(await x(DONE2.name, '.gl-recent-glyph'), shown);
   const order = await row(page, DONE2.name).evaluate((r) => [...r.children].map((c) => c.className.split(' ')[0]));
-  assert.deepEqual(order.slice(-4), ['gl-recent-until', 'gl-recent-glyph', 'gl-recent-age', 'gl-row-hide']);
+  assert.deepEqual(order.slice(-3), ['gl-recent-until', 'gl-recent-glyph', 'gl-recent-age']);
+  assert.equal(await page.locator('.gl-row-hide').count(), 0, 'no eye buttons');
   await context.close();
 });
 
@@ -316,11 +304,92 @@ test('Unhide all is tappable under a search query (static header) and the folded
 
 test('while the toast shows the list gets bottom padding of toast height + 16, and loses it when the toast goes', async () => {
   const { context, page } = await setup(ALL);
-  await hideBtn(page, DONE.name).click();
+  await swipeHide(page, DONE.name);
   const pad = await page.locator('#session-recent-list').evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom));
   const th = await toast(page).evaluate((e) => e.offsetHeight);
   assert.equal(pad, th + 16);
   await page.clock.fastForward(10000);
   assert.equal(await page.locator('#session-recent-list').evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom)), 0);
+  await context.close();
+});
+
+test('a short rightward drag snaps back and hides nothing', async () => {
+  const { context, page, h } = await setup(ALL);
+  await dragRow(page, DONE.name, 60);
+  await page.waitForTimeout(300);
+  assert.equal(await groupOf(page, DONE.name), 'Completed');
+  assert.equal(await row(page, DONE.name).evaluate((e) => e.style.transform), '');
+  assert.equal(await detailOpen(page), false);
+  assert.deepEqual(h.pins, []);
+  await context.close();
+});
+
+test('the backing says Hide at the left on the accent colour while dragging right, Close on red at the right dragging left', async () => {
+  const { context, page } = await setup(ALL);
+  const other = await setup(ALL);
+  const back = (pg) => row(pg, DONE.name).evaluate((e) => { const b = e.parentElement.querySelector('.gl-swipe-back'); const cs = getComputedStyle(b); return { text: b.textContent, justify: cs.justifyContent, bg: cs.backgroundColor }; });
+  await dragRow(page, DONE.name, 120, { release: false });
+  const hide = await back(page);
+  await dragRow(other.page, DONE.name, -120, { from: 0.7, release: false });
+  const close = await back(other.page);
+  await other.context.close();
+  assert.equal(hide.text, 'Hide');
+  assert.equal(hide.justify, 'flex-start');
+  assert.equal(close.text, 'Close');
+  assert.equal(close.justify, 'flex-end');
+  assert.notEqual(hide.bg, close.bg);
+  await context.close();
+});
+
+test('a rightward drag starting within 30px of the left edge does nothing', async () => {
+  const { context, page, h } = await setup(ALL, { viewport: { width: 390, height: 844 } });
+  const b = await row(page, DONE.name).boundingBox();
+  await page.mouse.move(20, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(280, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  assert.equal(await groupOf(page, DONE.name), 'Completed');
+  assert.deepEqual(h.pins, []);
+  await context.close();
+});
+
+test('a busy row and a Terminal row can be hidden by swipe, but a left swipe does not close them', async () => {
+  const { context, page, h } = await setup(ALL);
+  await dragRow(page, WORKING.name, -260, { from: 0.7 });
+  await dragRow(page, TERMINAL.name, -260, { from: 0.7 });
+  assert.equal(await toast(page).isVisible(), false);
+  assert.equal(await groupOf(page, WORKING.name), 'Working');
+  await swipeHide(page, WORKING.name);
+  await swipeHide(page, TERMINAL.name);
+  assert.equal(await groupOf(page, WORKING.name), 'Hidden');
+  assert.equal(await groupOf(page, TERMINAL.name), 'Hidden');
+  await until(() => h.pins.length === 1);
+  assert.deepEqual(h.pins, [{ id: WORKING.sessionId, on: true }], 'Terminal hides locally only');
+  await context.close();
+});
+
+test('long press on the row opens the menu under the press point and the release does not open the session', async () => {
+  const { context, page } = await setup(ALL);
+  await longPress(page, DONE.name);
+  assert.equal(await page.locator('#hide-menu-backdrop').isVisible(), true);
+  const m = await page.locator('#hide-menu').boundingBox();
+  const b = await row(page, DONE.name).boundingBox();
+  assert.ok(m.y >= b.y, 'menu starts at the press, not above the row');
+  await page.mouse.up();
+  assert.equal(await detailOpen(page), false);
+  assert.equal(await groupOf(page, DONE.name), 'Completed');
+  await context.close();
+});
+
+test('a press that moves more than 10px is not a long press', async () => {
+  const { context, page } = await setup(ALL);
+  const b = await row(page, DONE.name).boundingBox();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2 + 14, { steps: 3 });
+  await page.clock.fastForward(600);
+  await page.mouse.up();
+  assert.equal(await page.locator('#hide-menu-backdrop').isVisible(), false);
   await context.close();
 });

@@ -473,10 +473,11 @@
      our pointer handlers. The backing and the row's opaque fill exist only while
      dragging: at rest the row is see-through (translucent card), so an always-on
      backing would show through it. */
-  .gl-swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .gl-swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   :is(#session-recent-list, #session-starting-list) .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   .gl-swipe > .gl-row { border-top: 0; }
   .gl-swipe-back { display: none; position: absolute; inset: 0; align-items: center; justify-content: flex-end; padding-right: 22px; background: var(--gl-danger); color: #fff; font-size: 15px; font-weight: 600; }
+  .gl-swipe-back.hide { justify-content: flex-start; padding: 0 0 0 22px; background: var(--gl-accent); }
   .gl-swipe.dragging .gl-swipe-back { display: flex; }
   /* Id-qualified: the list's translucent :active highlight (set while the pointer is down, i.e. the whole drag) would otherwise win and let the red backing show through the row. */
   :is(#session-recent-list, #session-starting-list) .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
@@ -493,13 +494,6 @@
   }
   body.detail-mode #gl-close-toast { display: none; }
   #gl-close-toast-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Hide / Unhide at a row's right end: 44 wide and as tall as the row (the negative margins eat the row's padding, so it never grows the row). */
-  .gl-row-hide {
-    flex: 0 0 auto; align-self: stretch; width: 50px; min-height: 44px; margin: -11px -16px -11px -6px; padding: 0 0 0 6px; box-sizing: border-box; border: 0; background: none;
-    display: flex; align-items: center; justify-content: center; color: var(--gl-text-dim);
-    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
-  }
-  .gl-row-hide:active { opacity: 0.5; }
   .gl-recent-until { flex: 0 0 auto; margin-left: auto; margin-right: -4px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--gl-accent); }
   .gl-recent-until + .gl-recent-glyph { margin-left: 0; }
   .gl-recent-group-action { margin-left: auto; padding: 14px 0 14px 12px; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--gl-accent); pointer-events: auto; } /* auto: a search's static header takes no taps, this still does */
@@ -4875,7 +4869,6 @@
     }
     row.appendChild(glyph);
     row.appendChild(age);
-    if (s.kind !== 'pending' && s.kind !== 'submission') row.appendChild(hideButtonEl(s));
     if (s.kind === 'submission' && s.askSkill) return row; // answered by its chips, not by tapping the row
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
@@ -4898,22 +4891,24 @@
   var SWIPE_FLICK_PX_PER_MS = 0.5; // a quick short flick also commits; guessed
   var swipeActive = false; // a horizontal drag is in progress: renderRecent waits so the dragged row survives the poll
   var rerenderAfterSwipe = false;
+  var SWIPE_BACK_EDGE_PX = 30; // a rightward drag starting nearer the screen's left edge is the native back swipe
   function endSwipe() {
     swipeActive = false;
     if (rerenderAfterSwipe) { rerenderAfterSwipe = false; rerenderRecent(); }
   }
 
-  /** Wraps a row in the clipping container that carries the red backing, and wires the drag. */
+  /** Wraps a row in the clipping container that carries the backing, and wires the drags: left closes (when allowed), right hides or unhides, a long press picks a hide time. */
   function swipeWrap(s, row) {
     var wrap = document.createElement('div');
     wrap.className = 'gl-swipe';
     var back = document.createElement('div');
     back.className = 'gl-swipe-back';
-    back.textContent = 'Close';
     wrap.appendChild(back);
     wrap.appendChild(row);
-    var start = null; // {id, x, y, mode: 'undecided' | 'drag' | 'ignore', samples}
+    var start = null; // {id, x, y, mode: 'undecided' | 'drag' | 'ignore' | 'held', dir: -1 close | 1 hide, samples}
     var swallowClick = false;
+    var pressTimer = null;
+    wrap.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
     // A drag ends in a click on the row (mouse always, touch sometimes), which would open the
     // session. Swallowed in the capture phase, before the row's own listener sees it.
     wrap.addEventListener('click', function (ev) {
@@ -4931,23 +4926,34 @@
     wrap.addEventListener('pointerdown', function (ev) {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
       swallowClick = false;
-      start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, mode: 'undecided', samples: [] };
+      start = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, mode: 'undecided', dir: 0, samples: [] };
+      clearTimeout(pressTimer);
+      if (!isHidden(s)) pressTimer = setTimeout(function () {
+        if (!start || start.mode !== 'undecided') return;
+        start.mode = 'held';
+        swallowClick = true; // the click after the release must not open the session
+        openHideMenu(s, start.x, start.y);
+      }, HIDE_LONG_PRESS_MS);
     });
     wrap.addEventListener('pointermove', function (ev) {
-      if (!start || ev.pointerId !== start.id || start.mode === 'ignore') return;
+      if (!start || ev.pointerId !== start.id || start.mode === 'ignore' || start.mode === 'held') return;
       var dx = ev.clientX - start.x;
       var dy = ev.clientY - start.y;
       if (start.mode === 'undecided') {
         if (Math.abs(dx) < SWIPE_DECIDE_PX && Math.abs(dy) < SWIPE_DECIDE_PX) return;
-        // Vertical, or rightward (the left edge is the native back swipe): not ours.
-        if (Math.abs(dy) >= Math.abs(dx) || dx > 0) { start.mode = 'ignore'; return; }
+        clearTimeout(pressTimer);
+        // Vertical, a leftward drag on a row that cannot close, or a rightward one from the native back-swipe edge: not ours.
+        if (Math.abs(dy) >= Math.abs(dx) || (dx < 0 && !canSwipeClose(s)) || (dx > 0 && start.x < SWIPE_BACK_EDGE_PX)) { start.mode = 'ignore'; return; }
         start.mode = 'drag';
+        start.dir = dx < 0 ? -1 : 1;
+        back.className = 'gl-swipe-back' + (start.dir > 0 ? ' hide' : '');
+        back.textContent = start.dir < 0 ? 'Close' : isHidden(s) ? 'Unhide' : 'Hide';
         swipeActive = true;
         wrap.setPointerCapture(ev.pointerId);
         wrap.classList.add('dragging');
         row.style.transition = '';
       }
-      var x = Math.min(0, dx);
+      var x = start.dir < 0 ? Math.min(0, dx) : Math.max(0, dx);
       row.style.transform = 'translateX(' + x + 'px)';
       start.samples.push({ t: ev.timeStamp, x: x });
       while (start.samples.length > 1 && ev.timeStamp - start.samples[0].t > 100) start.samples.shift();
@@ -4956,18 +4962,22 @@
       if (!start || ev.pointerId !== start.id) return;
       var st = start;
       start = null;
+      clearTimeout(pressTimer);
+      if (st.mode === 'held') setTimeout(function () { swallowClick = false; }, 100);
       if (st.mode !== 'drag') return;
       swallowClick = true;
       // The click, when one follows, comes right after this; if none does (touch that moved
       // far), the flag must not outlive the gesture and eat the next real tap.
       setTimeout(function () { swallowClick = false; }, 100);
-      var x = Math.min(0, ev.clientX - st.x);
+      var x = st.dir * (st.dir < 0 ? Math.min(0, ev.clientX - st.x) : Math.max(0, ev.clientX - st.x)); // distance in the drag's direction
       var first = st.samples[0];
       var last = st.samples[st.samples.length - 1];
-      var speed = first && last && last.t > first.t ? (first.x - last.x) / (last.t - first.t) : 0;
-      if (-x > wrap.offsetWidth * SWIPE_COMMIT_FRACTION || (-x > SWIPE_DECIDE_PX * 4 && speed > SWIPE_FLICK_PX_PER_MS)) {
+      var speed = first && last && last.t > first.t ? st.dir * (last.x - first.x) / (last.t - first.t) : 0;
+      if (x > wrap.offsetWidth * SWIPE_COMMIT_FRACTION || (x > SWIPE_DECIDE_PX * 4 && speed > SWIPE_FLICK_PX_PER_MS)) {
         endSwipe();
-        commitClose(s);
+        if (st.dir < 0) commitClose(s);
+        else if (isHidden(s)) unhideSession(s);
+        else hideSession(s);
       } else {
         snapBack();
         endSwipe();
@@ -4975,6 +4985,7 @@
     });
     wrap.addEventListener('pointercancel', function (ev) {
       if (!start || ev.pointerId !== start.id) return;
+      clearTimeout(pressTimer);
       var wasDrag = start.mode === 'drag';
       start = null;
       if (!wasDrag) return;
@@ -5029,7 +5040,7 @@
     undo();
   });
 
-  // --- hide button on a Recent row: tap hides, long press picks a time ----
+  // --- hide a Recent row: swipe right hides, long press picks a time ----
   var HIDE_LONG_PRESS_MS = 450;
   var hideMenuBackdropEl = document.getElementById('hide-menu-backdrop');
   var hideMenuEl = document.getElementById('hide-menu');
@@ -5062,53 +5073,19 @@
     b.addEventListener('click', function () { var s = hideMenuEl.session; closeHideMenu(); hideSession(s, c.until()); });
     hideMenuEl.appendChild(b);
   });
-  function openHideMenu(s, anchor) {
+  function unhideSession(s) {
+    setHidden(s, false);
+    rerenderRecent();
+    showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true); rerenderRecent(); });
+  }
+  /** The duration menu, under the press point (above it when there is no room below). */
+  function openHideMenu(s, x, y) {
     hideMenuEl.session = s;
     hideMenuBackdropEl.hidden = false;
     hideMenuOpenedAt = Date.now();
-    var r = anchor.getBoundingClientRect();
-    hideMenuEl.style.left = Math.max(16, Math.min(r.right - hideMenuEl.offsetWidth, window.innerWidth - hideMenuEl.offsetWidth - 16)) + 'px';
-    if (r.bottom + 6 + hideMenuEl.offsetHeight > window.innerHeight) { hideMenuEl.style.top = 'auto'; hideMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
-    else { hideMenuEl.style.bottom = 'auto'; hideMenuEl.style.top = (r.bottom + 6) + 'px'; }
-  }
-  var EYE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
-  /** The row's end button: Hide (tap, or long press for a time) on a shown row, Unhide on a hidden one. */
-  function hideButtonEl(s) {
-    var hidden = isHidden(s);
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'gl-row-hide';
-    b.setAttribute('aria-label', hidden ? 'Unhide' : 'Hide');
-    b.innerHTML = EYE_SVG + (hidden ? '' : '<path d="M4 4l16 16"/>') + '</svg>';
-    var timer = null;
-    var held = false; // the long press fired, so the click that follows the release is not a tap
-    var moved = false; // the pointer travelled: a drag that began on the button is neither a tap nor a swipe
-    var from = null;
-    function endPress() { clearTimeout(timer); timer = null; endSwipe(); }
-    b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
-    b.addEventListener('pointerdown', function (ev) {
-      ev.stopPropagation(); // the row's swipe never starts here
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-      b.setPointerCapture(ev.pointerId); // the release and its click stay on the button, never the row (which would open the session)
-      held = false;
-      moved = false;
-      from = { x: ev.clientX, y: ev.clientY };
-      if (hidden) return;
-      swipeActive = true; // a poll must not replace the button under the finger
-      timer = setTimeout(function () { timer = null; held = true; openHideMenu(s, b); }, HIDE_LONG_PRESS_MS);
-    });
-    b.addEventListener('pointermove', function (ev) {
-      ev.stopPropagation();
-      if (from && (Math.abs(ev.clientX - from.x) > 10 || Math.abs(ev.clientY - from.y) > 10)) { moved = true; if (timer) endPress(); }
-    });
-    b.addEventListener('pointerup', function (ev) { ev.stopPropagation(); if (!hidden) endPress(); });
-    b.addEventListener('pointercancel', function () { if (!hidden) endPress(); });
-    b.addEventListener('click', function (ev) {
-      ev.stopPropagation(); // not the row's open
-      if (held || moved) { held = false; moved = false; return; }
-      if (hidden) { setHidden(s, false); rerenderRecent(); } else hideSession(s);
-    });
-    return b;
+    hideMenuEl.style.left = Math.max(16, Math.min(x - hideMenuEl.offsetWidth / 2, window.innerWidth - hideMenuEl.offsetWidth - 16)) + 'px';
+    if (y + 16 + hideMenuEl.offsetHeight > window.innerHeight) { hideMenuEl.style.top = 'auto'; hideMenuEl.style.bottom = (window.innerHeight - y + 16) + 'px'; }
+    else { hideMenuEl.style.bottom = 'auto'; hideMenuEl.style.top = (y + 16) + 'px'; }
   }
   function unhideAll() {
     var hidden = readHidden();
@@ -5183,7 +5160,7 @@
       head.insertBefore(count, head.querySelector('.gl-recent-group-action'));
       var card = document.createElement('div');
       card.className = 'gl-card';
-      members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(canSwipeClose(s) ? swipeWrap(s, r) : r); });
+      members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(s.kind !== 'pending' && s.kind !== 'submission' ? swipeWrap(s, r) : r); });
       group.appendChild(card);
     }
     if (foldable) {

@@ -230,11 +230,12 @@ test('a short drag snaps back, closes nothing and does not open the session', as
   await context.close();
 });
 
-test('a vertical drag and a rightward drag do not close or move the row', async () => {
+test('a vertical drag and a short rightward drag do not close, hide or move the row', async () => {
   const { context, page, h } = await setup(ALL);
   await drag(page, DONE.name, -3, 90);
   assert.equal(await visible(page, DONE.name), true);
-  await drag(page, DONE.name, 260);
+  await drag(page, DONE.name, 40);
+  await page.waitForTimeout(300);
   assert.equal(await visible(page, DONE.name), true);
   assert.equal(await row(page, DONE.name).evaluate((e) => e.style.transform), '');
   assert.equal(await toast(page).isVisible(), false);
@@ -243,18 +244,16 @@ test('a vertical drag and a rightward drag do not close or move the row', async 
   await context.close();
 });
 
-test('a working row and a Terminal row are not swipeable; the others are', async () => {
+test('a working row and a Terminal row cannot be closed by a left swipe; the others can', async () => {
   const { context, page } = await setup(ALL);
-  const swipeable = (name) => row(page, name).evaluate((e) => !!e.closest('.gl-swipe'));
-  assert.equal(await swipeable(WORKING.name), false);
-  assert.equal(await swipeable(TERMINAL.name), false);
-  assert.equal(await swipeable(BLOCKED.name), true);
-  assert.equal(await swipeable(DONE.name), true);
   await drag(page, WORKING.name, -260);
   await drag(page, TERMINAL.name, -260);
   assert.equal(await visible(page, WORKING.name), true);
   assert.equal(await visible(page, TERMINAL.name), true);
+  assert.equal(await toast(page).isVisible(), false);
   assert.deepEqual(await closeMap(page), {});
+  await swipeClose(page, DONE.name);
+  assert.equal(await visible(page, DONE.name), false);
   await context.close();
 });
 
