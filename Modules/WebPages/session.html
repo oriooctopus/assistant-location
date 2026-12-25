@@ -711,8 +711,12 @@
   /* Sort toggle above the list: Last used keeps the groups, Launched is one flat list by start time. */
   #recent-top { display: flex; align-items: center; }
   #recent-top > #session-recent-search-wrap { flex: 1 1 auto; min-width: 0; margin-right: 6px; }
-  #recent-sort { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; margin: 0 12px 10px 0; padding: 4px; min-height: 44px; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--gl-text-dim); }
-  #recent-sort:active { opacity: 0.6; }
+  #recent-sort, #recent-hide-time { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; margin: 0 0 10px 0; padding: 4px; min-height: 44px; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--gl-text-dim); }
+  #recent-hide-time { justify-content: flex-end; min-width: 44px; margin-right: 12px; }
+  #recent-hide-time.on { color: var(--gl-accent); font-weight: 600; }
+  #recent-hide-time svg { width: 18px; height: 18px; }
+  #recent-hide-time span:empty { display: none; }
+  #recent-sort:active, #recent-hide-time:active { opacity: 0.6; }
   #recent-sort svg { width: 11px; height: 11px; }
   #recent-projects { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 0 8px 0; padding: 0 8px; }
   #recent-projects::-webkit-scrollbar { display: none; }
@@ -790,6 +794,7 @@
   #sw-menu, #hide-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
   #sw-menu button, #hide-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
   #sw-menu button[hidden] { display: none; }
+  #hide-menu button.cur { color: var(--gl-accent); font-weight: 600; }
   #sw-menu button + button, #hide-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; gap: 20px; }
   #icon-sheet .tray-sheet { height: min(560px, 92vh); }
@@ -1101,6 +1106,7 @@
     <button id="session-recent-search-clear" type="button" aria-label="Clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
   </div>
   <button id="recent-sort" type="button" aria-label="Sort" data-sort="used"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10V2M1.5 4l2-2 2 2M8.5 2v8M6.5 8l2 2 2-2"/></svg><span></span></button>
+  <button id="recent-hide-time" type="button" aria-label="Hide time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span></span></button>
   </div>
   <div id="recent-projects" class="gl-hidden"></div>
   <div id="session-recent-saved" class="gl-saved-mark gl-hidden">Saved copy</div>
@@ -4570,7 +4576,7 @@
     }
     armHideTimer();
   }
-  function toggleHide(s) { setHidden(s, !readHidden()[rowSessionId(s)]); }
+  function toggleHide(s) { setHidden(s, !readHidden()[rowSessionId(s)], hideTimeChoice().until()); }
   /** Ends every timed hide whose time has passed. Callers re-render. */
   function expireHides() {
     var untils = readUntils();
@@ -5049,7 +5055,7 @@
         start.mode = 'drag';
         start.dir = dx < 0 ? -1 : 1;
         back.className = 'gl-swipe-back' + (start.dir > 0 ? ' hide' : '');
-        back.textContent = start.dir < 0 ? 'Close' : isHidden(s) ? 'Unhide' : 'Hide';
+        back.textContent = start.dir < 0 ? 'Close' : isHidden(s) ? 'Unhide' : hideLabel();
         swipeActive = true;
         wrap.setPointerCapture(ev.pointerId);
         wrap.classList.add('dragging');
@@ -5081,7 +5087,7 @@
         endSwipe();
         if (st.dir < 0) commitClose(s);
         else if (isHidden(s)) unhideSession(s);
-        else hideSession(s);
+        else hideSession(s, hideTimeChoice().until());
       } else {
         snapBack();
         endSwipe();
@@ -5144,7 +5150,7 @@
     undo();
   });
 
-  // --- hide a Recent row: swipe right hides, long press picks a time ----
+  // --- hide a Recent row: swipe right hides for the time set by the clock button, long press picks one for that row ----
   var HIDE_LONG_PRESS_MS = 450;
   var hideMenuBackdropEl = document.getElementById('hide-menu-backdrop');
   var hideMenuEl = document.getElementById('hide-menu');
@@ -5156,7 +5162,7 @@
   function hideSession(s, until) {
     setHidden(s, true, until);
     rerenderRecent();
-    showToast('Hidden ' + (s.name || '(untitled)'), function () { setHidden(s, false); rerenderRecent(); });
+    showToast('Hidden ' + (until ? shortLeft(until) + ' · ' : '') + (s.name || '(untitled)'), function () { setHidden(s, false); rerenderRecent(); });
   }
   function tomorrowNine() {
     var d = new Date();
@@ -5165,26 +5171,53 @@
     return d.getTime();
   }
   var HIDE_CHOICES = [
-    { label: '1 hour', until: function () { return Date.now() + 3600e3; } },
-    { label: '3 hours', until: function () { return Date.now() + 3 * 3600e3; } },
-    { label: 'Tomorrow', until: tomorrowNine },
-    { label: '1 week', until: function () { return Date.now() + 7 * 86400e3; } },
+    { label: 'No limit', short: '', until: function () { return 0; } },
+    { label: '1 hour', short: '1h', until: function () { return Date.now() + 3600e3; } },
+    { label: '3 hours', short: '3h', until: function () { return Date.now() + 3 * 3600e3; } },
+    { label: 'Tomorrow', short: 'Tmrw', until: tomorrowNine },
+    { label: '1 week', short: '1w', until: function () { return Date.now() + 7 * 86400e3; } },
   ];
+  // The time every plain hide (swipe, switcher menu) uses, by its label. Kept on this phone until changed.
+  var HIDE_TIME_KEY = 'gl-session-hide-time-v1';
+  var hideTimeEl = document.getElementById('recent-hide-time');
+  function hideTimeChoice() {
+    var label = localStorage.getItem(HIDE_TIME_KEY) || 'No limit';
+    return HIDE_CHOICES.filter(function (c) { return c.label === label; })[0];
+  }
+  function hideLabel() { return ('Hide ' + hideTimeChoice().short).trim(); }
+  function paintHideTime() {
+    var c = hideTimeChoice();
+    hideTimeEl.lastChild.textContent = c.short;
+    hideTimeEl.classList.toggle('on', !!c.short);
+  }
+  paintHideTime();
+  hideTimeEl.addEventListener('click', function () {
+    var r = hideTimeEl.getBoundingClientRect();
+    openHideMenu(null, r.right, r.bottom - 10);
+  });
   HIDE_CHOICES.forEach(function (c) {
     var b = document.createElement('button');
     b.type = 'button';
     b.textContent = c.label;
-    b.addEventListener('click', function () { var s = hideMenuEl.session; closeHideMenu(); hideSession(s, c.until()); });
+    b.addEventListener('click', function () { 
+      var s = hideMenuEl.session;
+      closeHideMenu();
+      if (s) { hideSession(s, c.until()); return; }
+      localStorage.setItem(HIDE_TIME_KEY, c.label);
+      paintHideTime();
+    });
     hideMenuEl.appendChild(b);
   });
   function unhideSession(s) {
+    var until = readUntils()[rowSessionId(s)];
     setHidden(s, false);
     rerenderRecent();
-    showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true); rerenderRecent(); });
+    showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true, until); rerenderRecent(); });
   }
-  /** The duration menu, under the press point (above it when there is no room below). */
+  /** The duration menu, under the press point (above it when there is no room below). With no session it sets the time plain hides use, the current one marked. */
   function openHideMenu(s, x, y) {
     hideMenuEl.session = s;
+    HIDE_CHOICES.forEach(function (c, i) { hideMenuEl.children[i].classList.toggle('cur', !s && c === hideTimeChoice()); });
     hideMenuBackdropEl.hidden = false;
     hideMenuOpenedAt = Date.now();
     hideMenuEl.style.left = Math.max(16, Math.min(x - hideMenuEl.offsetWidth / 2, window.innerWidth - hideMenuEl.offsetWidth - 16)) + 'px';
@@ -6729,7 +6762,7 @@
     document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
-    document.getElementById('sw-menu-hide').textContent = isHidden(s) ? 'Unhide' : 'Hide';
+    document.getElementById('sw-menu-hide').textContent = isHidden(s) ? 'Unhide' : hideLabel();
     document.getElementById('sw-menu-openat').textContent = openAtBottom ? 'Always open at last message' : 'Always open at bottom';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
