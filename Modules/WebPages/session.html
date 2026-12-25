@@ -5248,7 +5248,7 @@
     var n = rows.length;
     showHideMenu([
       { label: (shown.length ? 'Hide ' : 'Unhide ') + n, run: function () { setProjectHidden(project, rows, !!shown.length, 0); } },
-      { label: 'Hide ' + n + ' for…', run: function () {
+      { label: 'Hide ' + n + ' for a while', run: function () {
         markHeld(project);
         showHideMenu(HIDE_CHOICES.filter(function (c) { return c.short; }).map(function (c) {
           return { label: c.label, run: function () { setProjectHidden(project, rows, true, c.until()); } };

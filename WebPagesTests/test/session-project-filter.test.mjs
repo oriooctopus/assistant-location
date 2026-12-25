@@ -121,7 +121,7 @@ test('long press opens two buttons without filtering; Hide hides only that proje
   await page.evaluate(([k, s]) => localStorage.setItem(k, JSON.stringify({ a1: s })), [PINS, A1]);
   await reopen(page);
   await holdCell(page, 'alpha');
-  assert.deepEqual(await menu(page), ['Hide 2', 'Hide 2 for…']);
+  assert.deepEqual(await menu(page), ['Hide 2', 'Hide 2 for a while']);
   assert.equal(await cellFor(page, 'alpha').getAttribute('aria-pressed'), 'false');
   await shot(page, 'menu');
   await pick(page, 0);
@@ -139,7 +139,7 @@ test('long press opens two buttons without filtering; Hide hides only that proje
   await context.close();
 });
 
-test('Hide for… swaps to the times and covers the whole project; with all hidden the menu unhides or changes the time', async () => {
+test('Hide for a while swaps to the times and covers the whole project; with all hidden the menu unhides or changes the time', async () => {
   const { context, page } = await setup(ALL);
   await holdCell(page, 'alpha');
   await pick(page, 1);
@@ -154,7 +154,7 @@ test('Hide for… swaps to the times and covers the whole project; with all hidd
   assert.deepEqual(await held(page), []);
   await shot(page, 'hidden');
   await holdCell(page, 'alpha');
-  assert.deepEqual(await menu(page), ['Unhide 2', 'Hide 2 for…']);
+  assert.deepEqual(await menu(page), ['Unhide 2', 'Hide 2 for a while']);
   await pick(page, 0);
   assert.deepEqual(await stored(page, HIDDEN), {});
   await page.click('#gl-close-toast-undo');
@@ -170,7 +170,7 @@ test('a project with one row hidden already hides only the rest, leaving that ro
   }, [HIDDEN, UNTIL, 'gl-session-claude-pin-migrated-v1', A1, end]);
   await reopen(page);
   await holdCell(page, 'alpha');
-  assert.deepEqual(await menu(page), ['Hide 1', 'Hide 1 for…']);
+  assert.deepEqual(await menu(page), ['Hide 1', 'Hide 1 for a while']);
   await pick(page, 0);
   assert.deepEqual(Object.keys(await stored(page, HIDDEN)).sort(), ['a1', 'a2']);
   assert.deepEqual(await stored(page, UNTIL), { a1: end });
