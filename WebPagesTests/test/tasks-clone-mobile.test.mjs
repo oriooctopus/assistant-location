@@ -476,4 +476,116 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     await page.evaluate(() => window.__tasksOpen({ kind: 'task', id: 'nope' }));
     await page.waitForSelector('.snack-text:has-text("Task not found")');
   });
+
+  // ---- the iOS keyboard: visualViewport shrinks (and may be offset), innerHeight does not ----
+  const KB = 336, H = 852;
+  const homeIndicator = () => page.addStyleTag({ content: ':root { --sab: 34px; }' });
+  const keyboard = (height, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
+    const vv = window.visualViewport;
+    Object.defineProperty(vv, 'height', { configurable: true, get: () => window.innerHeight - height });
+    Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => offsetTop });
+    vv.dispatchEvent(new Event('resize'));
+  }, [height, offsetTop]);
+  const box = (sel) => page.$eval(sel, async (e) => {
+    await Promise.all(document.getAnimations().map((a) => a.finished));
+    const r = e.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, padBottom: getComputedStyle(e).paddingBottom };
+  });
+  const sitsOnKeyboard = async (restPad) => {
+    await keyboard(KB);
+    assert.deepEqual(await box('.m-sheet').then((b) => [b.bottom, b.padBottom]), [H - KB, restPad], 'on the keyboard, no home-indicator padding');
+    assert.deepEqual(await box('.m-scrim').then((b) => [b.top, b.bottom]), [0, H], 'the scrim still covers the screen');
+    await keyboard(0);
+    assert.equal((await box('.m-sheet')).bottom, H, 'back down when the keyboard closes');
+  };
+
+  it('keyboard: the add sheet sits on it, also when iOS has scrolled the viewport', async () => {
+    await homeIndicator();
+    await page.click('.m-fab');
+    await sitsOnKeyboard('12px');
+    assert.equal(await page.textContent('.m-add-date'), 'Date/time', 'no stringified null');
+    assert.equal((await box('.m-sheet')).padBottom, '46px');
+    await page.evaluate(() => { window.__pins = []; window.scrollTo = (x, y) => window.__pins.push([x, y]); });
+    await keyboard(KB, 60);
+    assert.equal((await box('.m-sheet')).bottom, H - KB + 60, 'the visible bottom is offsetTop + height');
+    assert.equal((await box('.m-save')).bottom <= H - KB + 60, true);
+    assert.deepEqual(await page.evaluate(() => window.__pins[0]), [0, 0], 'the page is put back');
+  });
+
+  it('keyboard: the New list and Rename list sheets sit on it', async () => {
+    await homeIndicator();
+    await page.click('.m-tab-new');
+    await sitsOnKeyboard('12px');
+    await page.click('.m-sheet [data-act="Cancel"]');
+    await page.click('[aria-label="List options"]');
+    await page.click('.m-action[data-label="Rename list"]');
+    await sitsOnKeyboard('12px');
+  });
+
+  it('keyboard: a low field on the detail screen scrolls into view above the footer', async () => {
+    const id = 'kb-' + listId;
+    await serverOps([{ opId: 'p' + id, ts: Date.now(), type: 'task.create', id, listId, title: 'Tall' },
+      ...Array.from({ length: 9 }, (_, i) => ({ opId: i + id, ts: Date.now(), type: 'task.create', id: i + id, listId, parentId: id, title: 'Sub ' + i }))]);
+    await page.evaluate(async () => { await window.TasksStore.sync(); await window.TasksStore.sync(); });
+    await homeIndicator();
+    await page.click(`.m-row[data-id="${id}"] .m-title`);
+    const visibleAboveFooter = async (sel) => {
+      const field = await box(sel), foot = await box('.m-d-foot');
+      assert.deepEqual([foot.bottom, foot.padBottom], [H - KB, '4px'], 'the footer sits on the keyboard');
+      assert.ok(field.bottom <= foot.top && field.top >= 56, `field ${field.top}-${field.bottom}, footer ${foot.top}`);
+    };
+    await page.$eval('.m-d-sub-input', (e) => e.focus({ preventScroll: true }));
+    await keyboard(KB); // iOS order: focus, then the keyboard
+    await visibleAboveFooter('.m-d-sub-input');
+    await page.$eval('.m-d-title', (e) => e.focus());
+    await page.$eval('.m-detail-body', (e) => { e.scrollTop = 0; });
+    await page.$eval('.m-d-sub-input', (e) => e.focus({ preventScroll: true })); // keyboard already up
+    await visibleAboveFooter('.m-d-sub-input');
+    await keyboard(0);
+    assert.equal((await box('.m-d-foot')).bottom, H);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+  });
+
+  it('no time row ever sits under the home indicator', async () => {
+    await homeIndicator();
+    await page.click('.m-fab');
+    await page.click('.m-add-date');
+    await page.click('.m-opt[data-row="time"]');
+    const scrollportBottom = () => page.$eval('.m-times', async (e) => {
+      await Promise.all(document.getAnimations().map((a) => a.finished));
+      return Math.round(e.getBoundingClientRect().top + e.clientTop + e.clientHeight);
+    });
+    assert.equal(await scrollportBottom(), H - 34);
+    await page.$eval('.m-times', (e) => { e.scrollTop = e.scrollHeight; });
+    assert.ok((await box('.m-times [data-time="23:45"]')).bottom <= H - 34);
+  });
+
+  it('hover styles are pointer-only; a press still shows', async () => {
+    const bare = await page.evaluate(() => {
+      const out = [];
+      const walk = (rules, gated) => [...rules].forEach((r) => {
+        if (r.selectorText && r.selectorText.includes(':hover') && !gated && !r.selectorText.includes('body.dt')) out.push(r.selectorText);
+        if (r.cssRules) walk(r.cssRules, gated || /hover: *hover/.test(r.conditionText || ''));
+      });
+      [...document.styleSheets].forEach((s) => walk(s.cssRules, false));
+      return out;
+    });
+    assert.deepEqual(bare, []);
+    await page.click('[aria-label="List options"]');
+    const row = page.locator('.m-action[data-label="Rename list"]');
+    const bg = () => row.evaluate((e) => getComputedStyle(e).backgroundColor);
+    const rest = await bg();
+    await row.hover(); await page.mouse.down();
+    assert.notEqual(await bg(), rest);
+    await page.mouse.move(5, 5); await page.mouse.up();
+  });
+
+  it('a starred task has the list star colour on its detail screen', async () => {
+    await addViaSheet('Shiny');
+    await page.click('.m-row .m-star');
+    const colour = async (sel) => { await page.waitForSelector(sel); return page.evaluate((s) => getComputedStyle(document.querySelector(s)).color, sel); };
+    assert.equal(await colour('.m-row .m-star.on'), 'rgb(249, 171, 0)');
+    await page.click('.m-row .m-title');
+    assert.equal(await colour('.m-d-star.on'), 'rgb(249, 171, 0)');
+  });
 });

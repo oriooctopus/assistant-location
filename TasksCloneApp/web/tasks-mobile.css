@@ -2,6 +2,7 @@
    so it cannot touch the desktop layout. Safe-area insets come in through --sat/--sab, which default to
    env() on a device; tests override them to draw the notch and home-indicator strips. */
 :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+:root.kb { --sab: 0px; } /* the keyboard covers the home indicator */
 .is-mobile { --font: -apple-system, "SF Pro Text", "Google Sans", Roboto, system-ui, sans-serif; overscroll-behavior: none; }
 .is-mobile body { overflow: hidden; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .is-mobile input, .is-mobile textarea { -webkit-user-select: text; user-select: text; font-size: 16px; }
@@ -58,7 +59,7 @@
 .is-mobile .viewer, .is-mobile .open-wait { z-index: 1200; }
 
 /* sheets */
-.m-scrim { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; animation: m-fade .15s ease-out; }
+.m-scrim { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; padding-bottom: var(--kbh, 0px); animation: m-fade .15s ease-out; }
 .m-sheet { width: 100%; max-height: 80%; overflow-y: auto; background: var(--surface); border-radius: 16px 16px 0 0; padding: 16px 16px calc(12px + var(--sab)); animation: m-up .18s ease-out; }
 .m-sheet-title { font-size: 18px; font-weight: 500; margin-bottom: 12px; }
 .m-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
@@ -75,10 +76,15 @@
 .m-action { width: 100%; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; text-align: left; font-size: 16px; }
 .m-action.danger { color: var(--danger); } .m-action.disabled { opacity: .4; }
 .m-action-check { width: 24px; height: 24px; color: var(--primary); }
-.m-times { max-height: 60%; }
+/* The home-indicator inset is a border, outside the scrolling area, so no time row ever sits under it. */
+.m-times { max-height: 60%; padding-bottom: 8px; border-bottom: var(--sab) solid var(--surface); }
+/* touch press feedback: hover styles are pointer-only (tasks.css) */
+.is-mobile :is(.icon-btn, .btn:not(.primary), .retry, .m-action, .m-tab, .m-opt, .m-save, .m-d-list, .m-d-complete, .m-d-histbtn):active { background: var(--hover); }
+.is-mobile .btn.primary:active { filter: brightness(1.08); }
+.m-d-star.on { color: #f9ab00; }
 
 /* full screens */
-.m-screen { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; padding-top: var(--sat); animation: m-in .18s ease-out; }
+.m-screen { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; padding-top: var(--sat); padding-bottom: var(--kbh, 0px); animation: m-in .18s ease-out; }
 .m-bar { flex: none; height: 56px; display: flex; align-items: center; padding: 0 8px; gap: 4px; }
 .m-bar-title { flex: 1; font-size: 18px; font-weight: 500; padding-left: 4px; }
 .m-bar-right { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }

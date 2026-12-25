@@ -98,19 +98,6 @@ static NSInteger const kTasksServerPort = 9348;
     self.webView.backgroundColor = bg;
     self.webView.scrollView.backgroundColor = bg;
     [self.view addSubview:self.webView];
-    // Page content scrolls edge to edge, so it would pass visibly under the clock / Dynamic Island.
-    // An opaque strip in the page background colour covers exactly the top safe area, above the web view.
-    UIView *statusStrip = [[UIView alloc] init];
-    statusStrip.translatesAutoresizingMaskIntoConstraints = NO;
-    statusStrip.backgroundColor = bg;
-    statusStrip.userInteractionEnabled = NO;
-    [self.view addSubview:statusStrip];
-    [NSLayoutConstraint activateConstraints:@[
-        [statusStrip.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [statusStrip.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [statusStrip.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [statusStrip.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-    ]];
     [self hideInputAccessoryBar];
     [NSLayoutConstraint activateConstraints:@[
         [self.webView.topAnchor constraintEqualToAnchor:self.view.topAnchor],

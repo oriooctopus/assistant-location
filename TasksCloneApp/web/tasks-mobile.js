@@ -28,6 +28,31 @@
     function task(id) { return S().tasks[id]; }
     function listOf(id) { return S().lists[id]; }
 
+    // ---------------- keyboard ----------------
+    // As ListsApp/CycleApp: a WKWebView keyboard overlays the page (innerHeight keeps its size) and only
+    // visualViewport shrinks. --kbh is the covered height that sheets and screens pad by; `kb` drops the
+    // home-indicator padding (tasks-mobile.css).
+    var vv = window.visualViewport;
+    function fitKeyboard() {
+      var root = document.documentElement;
+      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0); // iOS scrolls the page to show the caret; the page stays put
+      var up = window.innerHeight - vv.height > 100;
+      root.classList.toggle('kb', up);
+      root.style.setProperty('--kbh', (up ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0) + 'px');
+    }
+    function reveal() {
+      var a = document.activeElement, sc = a && a.closest('.m-detail-body, .m-rep-body, .m-sheet');
+      if (!sc) return;
+      var r = a.getBoundingClientRect(), v = sc.getBoundingClientRect();
+      if (r.bottom > v.bottom) sc.scrollTop += Math.min(r.bottom - v.bottom + 12, r.top - v.top);
+    }
+    // Reveal on resize and focus only: revealing on scroll feeds back into itself (CycleApp/web/cycle-ui.js).
+    vv.addEventListener('resize', function () { fitKeyboard(); reveal(); });
+    vv.addEventListener('scroll', fitKeyboard);
+    document.addEventListener('focusin', reveal);
+    // iOS applies :active to a touch only when a touch listener exists.
+    document.addEventListener('touchstart', function () {}, { passive: true });
+
     // ---------------- layers (sheets and screens) ----------------
     function pushLayer(el, close) {
       // Counted from the open layers, so it stays below the dialogs and notices (tasks-mobile.css) however long the app runs.
@@ -324,7 +349,8 @@
       function refresh() {
         det.style.display = a.showDetails ? '' : 'none';
         detBtn.classList.toggle('on', a.showDetails || !!a.details);
-        dateBtn.replaceChildren(icon('event'), a.date ? C.dateLabel(a.date, a.time) : 'Date/time', a.repeat ? icon('repeat') : null);
+        // replaceChildren prints a null argument as the text "null", so the repeat icon is filtered out, not passed as null.
+        dateBtn.replaceChildren(...[icon('event'), a.date ? C.dateLabel(a.date, a.time) : 'Date/time', a.repeat && icon('repeat')].filter(Boolean));
         dateBtn.classList.toggle('set', !!a.date);
         starBtn.replaceChildren(icon(a.starred ? 'star' : 'starO'));
         starBtn.classList.toggle('on', a.starred); starBtn.setAttribute('aria-label', a.starred ? 'Remove star' : 'Add star');

@@ -87,3 +87,9 @@ test('an empty outbox posts no handoff', async () => {
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(s.posted.filter((m) => m.method === 'handoff').length, 0);
 });
+
+// A native view over the web view cannot be dimmed by the page: a strip over the status bar stayed white behind sheets.
+test('the view controller lays nothing native over the status bar', () => {
+  const vc = fs.readFileSync(new URL('../../TasksCloneApp/TasksCloneViewController.m', import.meta.url), 'utf8');
+  assert.doesNotMatch(vc, /safeAreaLayoutGuide|statusStrip/);
+});

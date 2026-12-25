@@ -56,8 +56,11 @@ struct TasksWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     // Row metrics are fixed (not Dynamic Type scaled) so the "how many rows fit" arithmetic below holds.
-    private let rowHeight: CGFloat = 26
-    private let headerHeight: CGFloat = 26
+    // Sizes are estimated (never measured on a device) so that a medium widget, about 125pt inside its margins,
+    // draws 4 rows plus the "+N" line: 22 + 4 * 21 + 13 = 119.
+    private let rowHeight: CGFloat = 21
+    private let headerHeight: CGFloat = 22
+    private let moreHeight: CGFloat = 13
 
     var body: some View {
         content
@@ -98,11 +101,10 @@ struct TasksWidgetView: View {
 
     private func listBody(_ rows: TasksRows) -> some View {
         GeometryReader { geo in
-            // Rows that fit under the header. When the list is longer, the last slot becomes the "+N"
+            // Rows that fit under the header. When the list is longer, room is kept for the short "+N"
             // line, so N counts every row not drawn.
-            let capacity = max(0, Int((geo.size.height - headerHeight) / rowHeight))
-            let overflow = rows.tasks.count > capacity
-            let shown = overflow ? max(0, capacity - 1) : rows.tasks.count
+            let overflow = rows.tasks.count > Int((geo.size.height - headerHeight) / rowHeight)
+            let shown = overflow ? max(0, Int((geo.size.height - headerHeight - moreHeight) / rowHeight)) : rows.tasks.count
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(rows.listTitle ?? "Tasks").font(.system(size: 15, weight: .semibold)).lineLimit(1)
@@ -113,7 +115,7 @@ struct TasksWidgetView: View {
                 ForEach(Array(rows.tasks.prefix(shown)), id: \.id) { task in
                     HStack(spacing: 8) {
                         Button(intent: CompleteTaskIntent(taskId: task.id)) {
-                            Image(systemName: "circle").font(.system(size: 17)).foregroundStyle(.secondary)
+                            Image(systemName: "circle").font(.system(size: 16)).foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
                         // The row opens the task (Link; a small widget only supports widgetURL, below).
@@ -129,7 +131,7 @@ struct TasksWidgetView: View {
                 }
                 if overflow {
                     Text("+\(rows.tasks.count - shown)").font(.system(size: 12)).foregroundStyle(.secondary)
-                        .frame(height: rowHeight, alignment: .leading)
+                        .frame(height: moreHeight, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
