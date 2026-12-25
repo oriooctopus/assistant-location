@@ -547,7 +547,8 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
   const day = (n) => page.evaluate((k) => window.TasksCore.addDays(window.TasksCore.today(), k), n);
   const reloadReady = async () => { await page.reload(); await page.waitForSelector('html[data-ready]'); };
   // Puts server-side rows on screen: ops go straight to the server, then the page pulls them.
-  const give = async (ops) => { await seed(ops); await page.evaluate(() => window.TasksStore.sync()); };
+  // Twice: the first call may join a sync already in flight, whose pull predates the seeded ops.
+  const give = async (ops) => { await seed(ops); await page.evaluate(async () => { await window.TasksStore.sync(); await window.TasksStore.sync(); }); };
   const kebab = async (title, item) => { await rowOf(title).hover(); await rowOf(title).locator('.row-act.more').click(); if (item) await page.click(`.menu .mi[data-label="${item}"]`); };
   const listMenu = async (item) => { await page.click('.col [data-act="List options"]'); if (item) await page.click(`.menu .mi[data-label="${item}"]`); };
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpiJAAAAABJRU5ErkJggg==', 'base64');
