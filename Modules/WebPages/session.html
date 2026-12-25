@@ -5245,10 +5245,9 @@
     var all = recentListed.filter(function (s) { return projectOf(s) === project; });
     var shown = all.filter(function (s) { return !isHidden(s); });
     var rows = shown.length ? shown : all;
-    var n = rows.length;
     showHideMenu([
-      { label: (shown.length ? 'Hide ' : 'Unhide ') + n, run: function () { setProjectHidden(project, rows, !!shown.length, 0); } },
-      { label: 'Hide ' + n + ' for a while', run: function () {
+      { label: shown.length ? 'Hide all' : 'Unhide all', run: function () { setProjectHidden(project, rows, !!shown.length, 0); } },
+      { label: 'Snooze all', run: function () {
         markHeld(project);
         showHideMenu(HIDE_CHOICES.filter(function (c) { return c.short; }).map(function (c) {
           return { label: c.label, run: function () { setProjectHidden(project, rows, true, c.until()); } };
