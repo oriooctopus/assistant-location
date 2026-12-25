@@ -94,3 +94,105 @@ test('filter combined with a typed search only shows that project', async () => 
   assert.ok(!has(names, 'only thing') && !has(names, 'gamma thing'), 'other projects absent: ' + names.join('|'));
   await context.close();
 });
+
+// --- long press on a cell: bulk hide ---
+async function holdCell(page, p) {
+  const b = await cellFor(page, p).boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForSelector('#hide-menu-backdrop:not([hidden])');
+  await page.waitForTimeout(400); // the backdrop ignores the release's click for 350ms
+  await page.mouse.up();
+}
+async function reopen(page) {
+  await page.reload();
+  await page.click('#gl-tab-list');
+  await page.waitForSelector('#session-recent-list .gl-row');
+}
+const menu = (page) => page.$$eval('#hide-menu button', (els) => els.map((e) => e.textContent));
+const held = (page) => page.$$eval('#recent-projects .held', (els) => els.map((e) => e.dataset.project));
+const pick = (page, i) => page.locator('#hide-menu button').nth(i).click();
+const stored = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), key);
+const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null);
+const HIDDEN = 'gl-session-hidden-v1', UNTIL = 'gl-session-hide-until-v1', PINS = 'gl-session-pins-v1', QUEUE = 'gl-session-claude-pin-queue-v1';
+
+test('long press opens two buttons without filtering; Hide hides only that project, Undo restores pins too', async () => {
+  const { context, page } = await setup(ALL); // claude-pin is not routed: the writes stay queued, as offline
+  await page.evaluate(([k, s]) => localStorage.setItem(k, JSON.stringify({ a1: s })), [PINS, A1]);
+  await reopen(page);
+  await holdCell(page, 'alpha');
+  assert.deepEqual(await menu(page), ['Hide 2', 'Hide 2 for…']);
+  assert.equal(await cellFor(page, 'alpha').getAttribute('aria-pressed'), 'false');
+  await shot(page, 'menu');
+  await pick(page, 0);
+  assert.deepEqual(Object.keys(await stored(page, HIDDEN)).sort(), ['a1', 'a2']);
+  assert.deepEqual(await stored(page, UNTIL), {});
+  assert.deepEqual(await stored(page, PINS), {});
+  const q = await stored(page, QUEUE);
+  assert.deepEqual([q.a1.on, q.a2.on, Object.keys(q).length], [true, true, 2]);
+  assert.equal(await page.textContent('#gl-close-toast-text'), 'Hidden 2 in alpha');
+  await page.click('#gl-close-toast-undo');
+  assert.deepEqual(await stored(page, HIDDEN), {});
+  assert.deepEqual(Object.keys(await stored(page, PINS)), ['a1']);
+  await cellFor(page, 'alpha').click(); // a tap after a long press still filters
+  assert.equal(await cellFor(page, 'alpha').getAttribute('aria-pressed'), 'true');
+  await context.close();
+});
+
+test('Hide for… swaps to the times and covers the whole project; with all hidden the menu unhides or changes the time', async () => {
+  const { context, page } = await setup(ALL);
+  await holdCell(page, 'alpha');
+  await pick(page, 1);
+  assert.deepEqual(await menu(page), ['1 hour', '3 hours', 'Tomorrow', '1 week']);
+  assert.deepEqual(await held(page), ['alpha'], 'the cell stays marked while its menu is open');
+  await shot(page, 'times');
+  const t0 = Date.now();
+  await pick(page, 1);
+  const until = await stored(page, UNTIL);
+  assert.deepEqual(Object.keys(until).sort(), ['a1', 'a2']);
+  Object.values(until).forEach((u) => assert.ok(Math.abs(u - t0 - 3 * 3600e3) < 5000));
+  assert.deepEqual(await held(page), []);
+  await shot(page, 'hidden');
+  await holdCell(page, 'alpha');
+  assert.deepEqual(await menu(page), ['Unhide 2', 'Hide 2 for…']);
+  await pick(page, 0);
+  assert.deepEqual(await stored(page, HIDDEN), {});
+  await page.click('#gl-close-toast-undo');
+  assert.deepEqual(await stored(page, UNTIL), until, 'Undo puts the times back');
+  await context.close();
+});
+
+test('a project with one row hidden already hides only the rest, leaving that row its time', async () => {
+  const { context, page } = await setup(ALL);
+  const end = Date.now() + 3600e3;
+  await page.evaluate(([h, u, m, s, e]) => {
+    localStorage.setItem(h, JSON.stringify({ a1: s })); localStorage.setItem(u, JSON.stringify({ a1: e })); localStorage.setItem(m, '1');
+  }, [HIDDEN, UNTIL, 'gl-session-claude-pin-migrated-v1', A1, end]);
+  await reopen(page);
+  await holdCell(page, 'alpha');
+  assert.deepEqual(await menu(page), ['Hide 1', 'Hide 1 for…']);
+  await pick(page, 0);
+  assert.deepEqual(Object.keys(await stored(page, HIDDEN)).sort(), ['a1', 'a2']);
+  assert.deepEqual(await stored(page, UNTIL), { a1: end });
+  await context.close();
+});
+
+test('a press that moves (scrolling the strip) opens nothing', async () => {
+  const { context, page } = await setup(ALL);
+  const b = await cellFor(page, 'alpha').boundingBox();
+  await page.mouse.move(b.x + 20, b.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 32, b.y + 20, { steps: 3 });
+  await page.waitForTimeout(700);
+  assert.equal(await page.locator('#hide-menu-backdrop').isHidden(), true);
+  await page.mouse.up();
+  await context.close();
+});
+
+if (process.env.SHOTS) test('desktop shot', async () => {
+  const { context, page } = await setup(ALL);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await holdCell(page, 'alpha');
+  await shot(page, 'menu-desktop');
+  await context.close();
+});

@@ -5155,7 +5155,11 @@
   var hideMenuBackdropEl = document.getElementById('hide-menu-backdrop');
   var hideMenuEl = document.getElementById('hide-menu');
   var hideMenuOpenedAt = 0;
-  function closeHideMenu() { hideMenuBackdropEl.hidden = true; }
+  function closeHideMenu() {
+    hideMenuBackdropEl.hidden = true;
+    var cell = recentProjectsEl.querySelector('.held');
+    if (cell) cell.classList.remove('held');
+  }
   hideMenuBackdropEl.addEventListener('click', function (e) {
     if (e.target === hideMenuBackdropEl && Date.now() - hideMenuOpenedAt > 350) closeHideMenu();
   });
@@ -5195,34 +5199,77 @@
     var r = hideTimeEl.getBoundingClientRect();
     openHideMenu(null, r.right, r.bottom - 10);
   });
-  HIDE_CHOICES.forEach(function (c) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = c.label;
-    b.addEventListener('click', function () { 
-      var s = hideMenuEl.session;
-      closeHideMenu();
-      if (s) { hideSession(s, c.until()); return; }
-      localStorage.setItem(HIDE_TIME_KEY, c.label);
-      paintHideTime();
-    });
-    hideMenuEl.appendChild(b);
-  });
   function unhideSession(s) {
     var until = readUntils()[rowSessionId(s)];
     setHidden(s, false);
     rerenderRecent();
     showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true, until); rerenderRecent(); });
   }
-  /** The duration menu, under the press point (above it when there is no room below). With no session it sets the time plain hides use, the current one marked. */
-  function openHideMenu(s, x, y) {
-    hideMenuEl.session = s;
-    HIDE_CHOICES.forEach(function (c, i) { hideMenuEl.children[i].classList.toggle('cur', !s && c === hideTimeChoice()); });
+  /** Shows items [{label, cur, run}] under the point (above it when there is no room below). */
+  function showHideMenu(items, x, y) {
+    hideMenuEl.innerHTML = '';
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = it.label;
+      b.classList.toggle('cur', !!it.cur);
+      b.addEventListener('click', function () { closeHideMenu(); it.run(); });
+      hideMenuEl.appendChild(b);
+    });
     hideMenuBackdropEl.hidden = false;
     hideMenuOpenedAt = Date.now();
     hideMenuEl.style.left = Math.max(16, Math.min(x - hideMenuEl.offsetWidth / 2, window.innerWidth - hideMenuEl.offsetWidth - 16)) + 'px';
     if (y + 16 + hideMenuEl.offsetHeight > window.innerHeight) { hideMenuEl.style.top = 'auto'; hideMenuEl.style.bottom = (window.innerHeight - y + 16) + 'px'; }
     else { hideMenuEl.style.bottom = 'auto'; hideMenuEl.style.top = (y + 16) + 'px'; }
+  }
+  /** The duration menu for one session. With no session it sets the time plain hides use, the current one marked. */
+  function openHideMenu(s, x, y) {
+    showHideMenu(HIDE_CHOICES.map(function (c) {
+      return {
+        label: c.label,
+        cur: !s && c === hideTimeChoice(),
+        run: function () {
+          if (s) { hideSession(s, c.until()); return; }
+          localStorage.setItem(HIDE_TIME_KEY, c.label);
+          paintHideTime();
+        },
+      };
+    }), x, y);
+  }
+  /** Highlights the project cell whose menu is open; closeHideMenu clears it. */
+  function markHeld(project) {
+    Array.prototype.forEach.call(recentProjectsEl.children, function (c) { c.classList.toggle('held', c.dataset.project === project); });
+  }
+  /** Long press on a project cell: hide its shown sessions, or, when all are hidden already, unhide them or change their time. */
+  function openProjectHideMenu(project, x, y) {
+    var all = recentListed.filter(function (s) { return projectOf(s) === project; });
+    var shown = all.filter(function (s) { return !isHidden(s); });
+    var rows = shown.length ? shown : all;
+    var n = rows.length;
+    showHideMenu([
+      { label: (shown.length ? 'Hide ' : 'Unhide ') + n, run: function () { setProjectHidden(project, rows, !!shown.length, 0); } },
+      { label: 'Hide ' + n + ' for…', run: function () {
+        markHeld(project);
+        showHideMenu(HIDE_CHOICES.filter(function (c) { return c.short; }).map(function (c) {
+          return { label: c.label, run: function () { setProjectHidden(project, rows, true, c.until()); } };
+        }), x, y);
+      } },
+    ], x, y);
+  }
+  /** Hides or unhides a project's rows in one go; Undo puts back each row's hide, time and pin. */
+  function setProjectHidden(project, rows, on, until) {
+    var hidden = readHidden();
+    var untils = readUntils();
+    var pins = readPins();
+    rows.forEach(function (s) { setHidden(s, on, until); });
+    rerenderRecent();
+    showToast((on ? 'Hidden ' : 'Unhid ') + (until ? shortLeft(until) + ' · ' : '') + rows.length + ' in ' + project, function () {
+      rows.forEach(function (s) { var id = rowSessionId(s); setHidden(s, !!hidden[id], untils[id]); });
+      var restored = readPins();
+      rows.forEach(function (s) { var id = rowSessionId(s); if (pins[id]) restored[id] = pins[id]; });
+      writePins(restored);
+      rerenderRecent();
+    });
   }
   function unhideAll() {
     var hidden = readHidden();
@@ -5318,11 +5365,14 @@
   /** Renders the grouped list; returns the sessions in on-screen order. */
   // Project filter strip above the list: one cell per project among the listed sessions,
   // newest activity first. Tapping a cell shows only that project; tapping it again clears.
+  // Long press opens the bulk hide menu.
   var recentProjectsEl = document.getElementById('recent-projects');
   var recentProject = '';
   var recentProjectsSig = '';
+  var recentListed = []; // every session the strip counts, hidden ones included
   function inRecentProject(s) { return !recentProject || projectOf(s) === recentProject; }
   function renderRecentProjects(sessions) {
+    recentListed = sessions;
     var latest = {};
     sessions.forEach(function (s) {
       var p = projectOf(s);
@@ -5352,7 +5402,23 @@
       lab.textContent = p;
       b.appendChild(wrap);
       b.appendChild(lab);
+      var timer = null, held = false, sx = 0, sy = 0;
+      b.addEventListener('pointerdown', function (e) {
+        held = false; sx = e.clientX; sy = e.clientY;
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          if (!b.isConnected) return; // the strip was redrawn mid-press
+          held = true;
+          markHeld(p);
+          var r = b.getBoundingClientRect();
+          openProjectHideMenu(p, r.left + r.width / 2, r.bottom - 10);
+        }, HIDE_LONG_PRESS_MS);
+      });
+      b.addEventListener('pointermove', function (e) { if (Math.abs(e.clientX - sx) > 8 || Math.abs(e.clientY - sy) > 8) clearTimeout(timer); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(timer); }); });
+      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
       b.addEventListener('click', function () {
+        if (held) { held = false; return; } // the release of a long press
         recentProject = recentProject === p ? '' : p;
         rerenderRecent();
       });
