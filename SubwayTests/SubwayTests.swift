@@ -54,6 +54,39 @@ final class SubwayDecodeTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"txt":"x"}"#.utf8)))
     }
 
+    /// ✓ with the server unreachable, down, refusing, and answering: which taps stay saved, and what the card shows.
+    func testWorkOnDoneKeepsAnUnansweredTap() async throws {
+        func run(_ reply: Result<String, Error>) async -> (state: WorkOnAttributes.ContentState, saved: [String], flushed: Bool) {
+            var saved: [String: String] = [:]
+            var flushed = false
+            let state = await completeWorkOn("A \"b\"", save: { body in
+                saved["1"] = (try JSONSerialization.jsonObject(with: body) as? [String: String])?["text"]
+                return "1"
+            }, discard: { saved[$0] = nil }, flush: { flushed = true }) {
+                XCTAssertEqual(saved.count, 1, "must be on disk before the network is tried")
+                return try reply.get()
+            }
+            return (state, Array(saved.values), flushed)
+        }
+        for error in [URLError(.timedOut), SubwayError(description: "down", status: 503)] as [Error] {
+            let r = await run(.failure(error))
+            XCTAssertEqual(r.state, .init(text: "A \"b\"", queued: true))
+            XCTAssertEqual(r.saved, ["A \"b\""])
+            XCTAssertTrue(r.flushed)
+        }
+        let refused = await run(.failure(SubwayError(description: "no item named")))
+        XCTAssertEqual(refused.state, .init(text: "A \"b\"", failed: .done))
+        XCTAssertEqual(refused.saved, [])
+        let ok = await run(.success("Next"))
+        XCTAssertEqual(ok.state, .init(text: "Next"))
+        XCTAssertEqual(ok.saved, [])
+        let unsaved = await completeWorkOn("A", save: { _ in throw SubwayError(description: "disk full") }, discard: { _ in }, flush: {}) {
+            XCTFail("sent without being saved")
+            return "Next"
+        }
+        XCTAssertEqual(unsaved, .init(text: "A", failed: .done))
+    }
+
     /// Falsifiers: a renamed or dropped key on either level must break the decode, so the test above can fail.
     func testRenamedOrMissingKeysFailDecode() throws {
         let base = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("nearby_update.json")) as? [String: Any])
@@ -292,7 +325,7 @@ final class SubwayWidgetRenderTests: XCTestCase {
         XCTAssertGreaterThan(distinctColors(image), 40, "\(name) looks blank")
     }
 
-    /// The Work On card at the length of the longest list item (75 characters): idle, ✓ running, ✓ failed; then a short one.
+    /// The Work On card at the length of the longest list item (75 characters): idle, ✓ running, ✓ failed, ✓ saved but unsent; then a short one.
     func testRenderWorkOnCard() throws {
         let text = "Plan the week on Sunday night so Monday starts with the hardest thing first"
         func card(_ s: WorkOnAttributes.ContentState) -> some View {
@@ -302,8 +335,9 @@ final class SubwayWidgetRenderTests: XCTestCase {
             card(.init(text: text))
             card(.init(text: text, loading: .done))
             card(.init(text: text, failed: .done))
+            card(.init(text: text, queued: true))
             card(.init(text: "Stretch"))
-        }.padding(12), size: CGSize(width: 390, height: 470), dark: true, name: "workon_card")
+        }.padding(12), size: CGSize(width: 390, height: 580), dark: true, name: "workon_card")
     }
 
     private func distinctColors(_ image: UIImage) -> Int {

@@ -108,11 +108,14 @@ struct WorkOnAttributes: ActivityAttributes {
         // decoding. Each names its button, so only the tapped one shows the spinner or the error mark.
         var loading: WorkOnButton?
         var failed: WorkOnButton?
+        /// ✓ was tapped and is saved on the phone, but the server has not answered yet.
+        var queued: Bool?
     }
 }
 
 struct SubwayError: Error, CustomStringConvertible {
     let description: String
+    var status: Int? = nil
 }
 
 enum SubwayAPI {
@@ -135,7 +138,7 @@ enum SubwayAPI {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let status = (resp as! HTTPURLResponse).statusCode
         guard status == 200 else {
-            throw SubwayError(description: "\(req.url!.path) HTTP \(status): \(String(decoding: data.prefix(200), as: UTF8.self))")
+            throw SubwayError(description: "\(req.url!.path) HTTP \(status): \(String(decoding: data.prefix(200), as: UTF8.self))", status: status)
         }
         return data
     }
@@ -231,8 +234,10 @@ extension SubwayAPI {
 
     /// Checks `text` (the line on the card) off in the Lists app; the reply is the next line.
     static func workOnDone(_ text: String) async throws -> String {
-        try await workOnLine("/workon/done", body: JSONSerialization.data(withJSONObject: ["text": text]))
+        try await workOnLine("/workon/done", body: workOnDoneBody(text))
     }
+
+    static func workOnDoneBody(_ text: String) throws -> Data { try JSONSerialization.data(withJSONObject: ["text": text]) }
 
     private static func workOnLine(_ path: String, body: Data? = nil) async throws -> String {
         struct Reply: Decodable { let ok: Bool; let text: String?; let error: String? }
@@ -245,6 +250,13 @@ extension SubwayAPI {
 /// App-process side of the Work On card: reports the push-to-start token and keeps at most one card on screen.
 @objc public final class GLWorkOn: NSObject {
     private static var started = false
+
+    // The app's durable outbox (GLDurableOutbox), wired in AppDelegate: this file also compiles into the widget extension,
+    // which has no outbox. Button intents always run in the app process.
+    /// Writes a POST /workon/done body to disk and returns its id; nil if the write failed.
+    @objc public static var saveDone: ((Data) -> String?)?
+    @objc public static var discardDone: ((String) -> Void)?
+    @objc public static var flushDone: (() -> Void)?
 
     /// Called from SceneDelegate on every scene connect; the observers start once per process.
     @objc public static func start() {
@@ -267,7 +279,7 @@ extension SubwayAPI {
     }
 }
 
-/// Shared body of the Work On card's two buttons: spinner on the tapped one, then the new line in place. A failure keeps
+/// Body of the card's ↻ button: spinner on it, then the new line in place. A failure keeps
 /// the old line and marks that button as failed. `tapped` is the line the button was drawn with: on a double tap the card
 /// may already show the next line, and without the two text checks the second tap would check that one off unseen, or its
 /// "already done" error would bring the old line back.
@@ -278,14 +290,40 @@ private func swapWorkOnLine(_ button: WorkOnButton, tapped: String, fetch: () as
     func show(_ state: WorkOnAttributes.ContentState) async {
         await activity.update(ActivityContent(state: state, staleDate: nil))
     }
-    await show(.init(text: tapped, loading: button))
+    let queued = activity.content.state.queued
+    await show(.init(text: tapped, loading: button, queued: queued))
     do {
         let text = try await fetch()
         await show(.init(text: text))
     } catch {
         print("workon: \(button.rawValue) failed: \(error)")
         guard activity.content.state.text == tapped else { return }
-        await show(.init(text: tapped, failed: button))
+        await show(.init(text: tapped, failed: button, queued: queued))
+    }
+}
+
+/// ✓: saved to disk before the network is tried, because the first request after the phone wakes can find the VPN still
+/// down. No answer leaves it saved, and the outbox resends it until the server replies. Only a refusal drops it.
+/// Returns what the card shows next.
+func completeWorkOn(_ text: String, save: (Data) throws -> String, discard: (String) -> Void, flush: () -> Void,
+                    send: () async throws -> String) async -> WorkOnAttributes.ContentState {
+    let id: String
+    do { id = try save(SubwayAPI.workOnDoneBody(text)) } catch {
+        print("workon: done not saved: \(error)")
+        return .init(text: text, failed: .done)
+    }
+    do {
+        let next = try await send()
+        discard(id)
+        return .init(text: next)
+    } catch {
+        print("workon: done failed: \(error)")
+        if error is URLError || ((error as? SubwayError)?.status ?? 0) >= 500 {
+            flush()
+            return .init(text: text, queued: true)
+        }
+        discard(id)
+        return .init(text: text, failed: .done)
     }
 }
 
@@ -317,7 +355,18 @@ struct WorkOnDoneIntent: LiveActivityIntent {
     init(text: String) { self.text = text }
 
     func perform() async throws -> some IntentResult {
-        try await swapWorkOnLine(.done, tapped: text) { try await SubwayAPI.workOnDone(text) }
+        guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
+        guard let save = GLWorkOn.saveDone, let discard = GLWorkOn.discardDone, let flush = GLWorkOn.flushDone else {
+            throw SubwayError(description: "Work On outbox not wired")
+        }
+        guard activity.content.state.text == text, activity.content.state.queued != true else { return .result() }
+        await activity.update(ActivityContent(state: .init(text: text, loading: .done), staleDate: nil))
+        let state = await completeWorkOn(text, save: { body in
+            guard let id = save(body) else { throw SubwayError(description: "outbox write failed") }
+            return id
+        }, discard: discard, flush: flush) { try await SubwayAPI.workOnDone(text) }
+        guard activity.content.state.text == text else { return .result() }
+        await activity.update(ActivityContent(state: state, staleDate: nil))
         return .result()
     }
 }
