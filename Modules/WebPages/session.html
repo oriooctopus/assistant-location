@@ -789,7 +789,8 @@
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
   .gl-caught-check svg { width: 26px; height: 26px; }
   .gl-caught-title { font-size: 20px; font-weight: 600; text-align: center; margin: 20px 0; }
-  #sw-menu-backdrop, #hide-menu-backdrop { position: fixed; inset: 0; z-index: 12; }
+  /* Opens under a finger still held down: without no-select, iOS selects the menu's text. */
+  #sw-menu-backdrop, #hide-menu-backdrop { position: fixed; inset: 0; z-index: 12; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #sw-menu-backdrop[hidden], #hide-menu-backdrop[hidden] { display: none; }
   #sw-menu, #hide-menu { position: fixed; min-width: 180px; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); overflow: hidden; }
   #sw-menu button, #hide-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
@@ -7280,6 +7281,9 @@
       else if (shownView) viewScroll[shownView] = window.scrollY;
       document.body.classList.toggle('detail-mode', v === 'detail');
       placeTopButtons();
+      // Native can switch the view (lock-screen shortcut, push tap) with a menu still open over the old one.
+      closeHideMenu();
+      closeSwitchMenu();
       launcherEl.classList.toggle('gl-hidden', v !== 'new');
       recentWrapEl.classList.toggle('gl-hidden', v !== 'list');
       detailEl.classList.toggle('gl-hidden', v !== 'detail');

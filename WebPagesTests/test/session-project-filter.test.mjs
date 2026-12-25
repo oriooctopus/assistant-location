@@ -209,6 +209,20 @@ test('a press that moves (scrolling the strip) opens nothing', async () => {
   await context.close();
 });
 
+test('the menu text is not selectable, and a lock-screen launch to New closes the menu', async () => {
+  const { context, page } = await setup(ALL);
+  await holdCell(page, 'alpha');
+  await page.evaluate(() => window.focusTextMode());
+  await shot(page, 'new-after-menu');
+  assert.equal(await page.locator('#hide-menu-backdrop').isHidden(), true);
+  assert.equal(await page.locator('#gl-tab-new').getAttribute('aria-selected'), 'true');
+  await page.click('#gl-tab-list');
+  assert.deepEqual(await held(page), []);
+  await holdCell(page, 'alpha');
+  assert.equal(await page.locator('#hide-menu button').first().evaluate((e) => getComputedStyle(e).webkitUserSelect), 'none');
+  await context.close();
+});
+
 if (process.env.SHOTS) test('desktop shot', async () => {
   const { context, page } = await setup(ALL);
   await page.setViewportSize({ width: 1440, height: 900 });
