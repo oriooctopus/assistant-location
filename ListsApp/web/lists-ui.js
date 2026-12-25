@@ -86,6 +86,7 @@
     layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
     dots: '<circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/>',
     trash: '<path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+    star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
     pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6"/>',
     broom: '<path d="M14 3l4 4-5 5M13 12l-8 7 3 2c4-1 7-4 8-8"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
@@ -122,7 +123,7 @@
     localStorage.setItem(HIDE_KEY, JSON.stringify(m));
   }
   function ico(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>'; }
-  function iconBtn(name, label, cls, fn) { return h('button', { class: cls, html: ico(name), 'aria-label': label, onclick: fn }); }
+  function iconBtn(name, label, cls, fn) { return h('button', { class: cls, html: ico(name), 'aria-label': label, title: label, onclick: fn }); }
 
   // ------------------------------------------------------------------ navigation
   // stack of {route, scroll}. The last entry is the visible screen; `scroll` of
@@ -688,14 +689,21 @@
           })])];
       },
       body: function () {
-        var cats = Core.liveCategories(state, listId), rows = h('div', { class: 'card topgap' });
+        var cats = Core.liveCategories(state, listId), rows = h('div', { class: 'card topgap' }), def = Core.defaultCategory(state, listId);
         cats.forEach(function (c, i) {
+          var isDef = !!def && def.id === c.id;
           rows.appendChild(h('div', { class: 'row lrow', onclick: function () { editCat(c); } }, [
             h('span', { class: 'dot', style: 'background:' + c.color }), h('div', { class: 'grow nm', text: c.name }),
             ui.edit ? h('div', { class: 'tail' }, [
               i > 0 && c.id !== Core.OTHER_ID ? iconBtn('up', 'Move up', 'icon-btn', function (e) { e.stopPropagation(); mutate(function (s) { Core.moveCategory(s, c.id, -1); }); }) : null,
               i < cats.length - 2 && c.id !== Core.OTHER_ID ? iconBtn('down', 'Move down', 'icon-btn', function (e) { e.stopPropagation(); mutate(function (s) { Core.moveCategory(s, c.id, 1); }); }) : null
-            ]) : h('div', { class: 'tail' }, [h('span', { class: 'chev', html: ico('fwd') })])
+            ]) : h('div', { class: 'tail' }, [
+              isDef ? h('span', { class: 'def-lbl', text: 'Default' }) : null,
+              // Tapping the current default's star clears it. Other has none: it is already where items go without a default.
+              c.id !== Core.OTHER_ID ? iconBtn('star', isDef ? 'Clear default' : 'Make default', 'icon-btn star' + (isDef ? ' on' : ''), function (e) {
+                e.stopPropagation(); mutate(function (s) { Core.setDefaultCategory(s, listId, isDef ? null : c.id); });
+              }) : null,
+              h('span', { class: 'chev', html: ico('fwd') })])
           ]));
         });
         return [rows];

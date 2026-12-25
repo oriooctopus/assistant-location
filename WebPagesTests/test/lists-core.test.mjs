@@ -500,3 +500,32 @@ test('lists: matchItem is a case-insensitive substring on name or note; blank ma
   assert.ok(!C.matchItem(x, 'pasta'));
   assert.ok(C.matchItem({ name: 'Milk' }, 'milk'));
 });
+
+test('lists: a default category takes unrecognised names without the AI; known names keep their own category', () => {
+  const s = C.newState();
+  C.setDefaultCategory(s, L, catId('Pantry'));
+  assert.ok(s.sync.outbox.lists[L], 'queued for sync');
+  const loaded = reload(s);
+  const a = C.addItem(loaded, L, 'gochujang');
+  assert.equal(a.categoryId, catId('Pantry'));
+  assert.deepEqual(loaded.sync.pending, {});
+  assert.equal(loaded.learned.gochujang, undefined, 'a default is not a learned choice');
+  assert.equal(C.addItem(loaded, L, 'milk').categoryId, catId('Dairy'));
+  // Cleared: back to Other + AI.
+  C.setDefaultCategory(loaded, L, null);
+  assert.ok(!('defaultCategoryId' in C.find(loaded.lists, L)));
+  const b = C.addItem(loaded, L, 'drain cleaner');
+  assert.equal(b.categoryId, C.OTHER_ID);
+  assert.ok(loaded.sync.pending[b.id]);
+});
+
+test('lists: a deleted default category counts as unset, and a default must be the list\'s own category', () => {
+  const s = C.newState();
+  const work = C.addList(s, 'Work');
+  assert.equal(C.setDefaultCategory(s, work.id, catId('Pantry')), null);
+  assert.equal(C.setDefaultCategory(s, L, C.OTHER_ID), null);
+  C.setDefaultCategory(s, L, catId('Pantry'));
+  C.deleteCategory(s, catId('Pantry'));
+  assert.equal(C.defaultCategory(s, L), null);
+  assert.equal(C.addItem(s, L, 'gochujang').categoryId, C.OTHER_ID);
+});
