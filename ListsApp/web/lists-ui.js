@@ -129,7 +129,7 @@
   // stack of {route, scroll}. The last entry is the visible screen; `scroll` of
   // every OTHER entry is the offset of its .scroll element when we left it.
   var stack = [{ route: { name: 'home' }, scroll: 0 }];
-  var ui = { edit: false, adding: false, q: '' };   // transient, never persisted
+  var ui = { edit: false, adding: false, q: '', pick: null };   // transient, never persisted
 
   // ---- never drop typed text ----
   // fieldFlushers: detail-screen fields (rebuilt on every repaint). sheetFlushers:
@@ -217,7 +217,8 @@
   // touchend still fires after the pan starts. Pointer events stay for mouse
   // only (pointerType 'mouse'), so one gesture is seen by exactly one path.
   var swipe = null;
-  function swipeStart(x, y) { swipe = x <= 24 ? { x: x, y: y } : null; }
+  // An open category grid owns the finger: no swipe back underneath it.
+  function swipeStart(x, y) { swipe = x <= 24 && !(hold && hold.open) ? { x: x, y: y } : null; }
   function swipeEnd(x, y) {
     var s = swipe; swipe = null;
     if (s && x - s.x > 70 && Math.abs(y - s.y) < 60) back();
@@ -237,6 +238,154 @@
   document.addEventListener('pointerup', function (e) {
     if (e.pointerType === 'mouse') swipeEnd(e.clientX, e.clientY);
   }, true);
+
+  // ------------------------------------------------------------------ hold a row to pick its category
+  // Hold an item row: the category grid opens by the finger; slide to a category and release, or lift in place and
+  // tap. `hold` carries only the item id, never a row or item object: a sync repaint replaces both mid-gesture.
+  // Touch listeners sit on the row itself because a touch keeps firing on its (possibly detached) target.
+  var HOLD_MS = 320, hold = null;
+  function heldRow() { return document.querySelector('.row.item[data-id="' + hold.id + '"]'); }
+  function closeHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    if (hold.open) {
+      hold.shade.remove(); hold.menu.remove();
+      document.querySelector('.screen').classList.remove('holding');
+      var r = heldRow();
+      if (r) r.classList.remove('held');
+    }
+    hold = null;
+  }
+  // The new gesture, or null where a hold does nothing: the swipe-back edge and the pencil cell.
+  function newHold(e, id, p) {
+    closeHold();
+    if (p.clientX <= 24 || e.target.closest('.pcell')) return null;
+    hold = { id: id, x: p.clientX, y: p.clientY, open: false, timer: setTimeout(openHold, HOLD_MS) };
+    return hold;
+  }
+  function openHold() {
+    clearTimeout(hold.timer);
+    var it = Core.find(state.items, hold.id);
+    if (!it || it.deleted || Core.liveCategories(state, it.listId).length < 2) { hold = null; return; }
+    var screen = document.querySelector('.screen');
+    hold.open = true;
+    hold.shade = h('div', { class: 'shade', onclick: closeHold });
+    hold.menu = h('div', { class: 'hold', onmousedown: keepFocus });
+    screen.classList.add('holding');   // the list must not scroll under the finger
+    screen.appendChild(hold.shade); screen.appendChild(hold.menu);
+    paintHold();
+    if (!hold) return;
+    var box = screen.getBoundingClientRect(), y = hold.y - box.top;
+    var min = parseFloat(getComputedStyle(screen.querySelector('.nav')).paddingTop) + 8;
+    hold.menu.style.maxHeight = (box.height - min - 40) + 'px';
+    var mh = hold.menu.offsetHeight, top = y - 48 - mh >= min ? y - 48 - mh : y + 44;
+    hold.menu.style.top = Math.max(min, Math.min(top, box.height - mh - 40)) + 'px';
+  }
+  // (Re)build the open grid from current state; a repaint may have moved, renamed or deleted things.
+  function paintHold() {
+    var it = Core.find(state.items, hold.id);
+    var cats = it && !it.deleted ? Core.liveCategories(state, it.listId) : [];
+    if (cats.length < 2) return closeHold();
+    hold.title = h('div', { class: 'nm' });
+    hold.menu.innerHTML = '';
+    hold.menu.appendChild(h('div', { class: 'head' }, [hold.title]));
+    hold.menu.appendChild(h('div', { class: 'grid' }, cats.map(function (c) { return chip(c, c.id === Core.categoryOf(state, it).id, pickHeld); })));
+    setHot(hold.hot);
+    var r = heldRow();
+    if (r) r.classList.add('held');
+  }
+  // The chip under the sliding finger (null: none), named in the grid's title.
+  function setHot(id) {
+    var it = Core.find(state.items, hold.id), name = it.name;
+    hold.hot = null;
+    Array.prototype.forEach.call(hold.menu.querySelectorAll('.chip'), function (b) {
+      var on = b.getAttribute('data-cat') === id;
+      b.classList.toggle('hot', on);
+      if (on) { hold.hot = id; name += ' \u2192 ' + b.textContent; }
+    });
+    hold.title.textContent = name;
+  }
+  function holdMove(p) {
+    var far = Math.abs(p.clientX - hold.x) > 10 || Math.abs(p.clientY - hold.y) > 10;
+    if (!hold.open) { if (far) closeHold(); return; }   // moved before the hold fired: a scroll
+    if (hold.sticky) return;
+    if (far) hold.moved = true;
+    if (!hold.moved) return;   // lifting without sliding never picks what happens to be under the finger
+    var el = document.elementFromPoint(p.clientX, p.clientY), c = el && el.closest('.hold .chip');
+    setHot(c ? c.getAttribute('data-cat') : null);
+  }
+  function holdEnd() {
+    if (!hold.open) return closeHold();
+    if (hold.sticky) return;
+    if (hold.hot) pickHeld(hold.hot);
+    else if (hold.moved) closeHold();
+    else hold.sticky = true;   // lifted in place: the grid stays for a tap
+  }
+  // Move the held item and slide every row from where it was, so the item visibly travels to its new band.
+  function pickHeld(categoryId) {
+    var id = hold.id, it = Core.find(state.items, id);
+    closeHold();
+    if (categoryId === Core.categoryOf(state, it).id && !state.sync.pending[id]) return;
+    function tops() {
+      var m = {};
+      Array.prototype.forEach.call(document.querySelectorAll('.row.item[data-id]'), function (e) { m[e.getAttribute('data-id')] = e; });
+      Object.keys(m).forEach(function (k) { m[k] = { el: m[k], top: m[k].getBoundingClientRect().top }; });
+      return m;
+    }
+    var old = tops();
+    ui.flash = { id: id, at: Date.now(), scrolled: false, block: 'nearest' };
+    mutate(function (s) { Core.setCategory(s, id, categoryId); });
+    var now = tops();
+    Object.keys(now).forEach(function (k) {
+      var d = old[k] ? old[k].top - now[k].top : 0;
+      if (!d) return;
+      var el = now[k].el;
+      if (k === id) el.classList.add('moving');
+      el.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.7,.3,1)' })
+        .onfinish = function () { el.classList.remove('moving'); };
+    });
+  }
+  function holdable(row, id) {
+    var g = null;   // this row's touch gesture; g.open stays true after the grid closes, so its release never clicks
+    row.addEventListener('touchstart', function (e) {
+      g = e.touches.length === 1 ? newHold(e, id, e.touches[0]) : null;
+    }, { passive: true });
+    row.addEventListener('touchmove', function (e) {
+      if (!g) return;
+      if (g.open) e.preventDefault();
+      if (hold === g) holdMove(e.touches[0]);
+    }, { passive: false });
+    row.addEventListener('touchend', function (e) {
+      if (!g) return;
+      if (g.open) e.preventDefault();   // no click: the release must not cross the item off
+      if (hold === g) holdEnd();
+    });
+    row.addEventListener('touchcancel', function () { if (g && hold === g) closeHold(); });
+    // Mouse: the grid covers the row once open, so the release cannot click it.
+    row.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      var m = newHold(e, id, e);
+      if (!m) return;
+      function move(ev) { if (hold === m) holdMove(ev); }
+      function up() {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+        if (hold === m) holdEnd();
+      }
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+    });
+    // Right-click. A touch long-press also raises this in some browsers: its gesture is already running.
+    row.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      if (hold || !newHold(e, id, e)) return;
+      openHold();
+      if (hold) hold.sticky = true;
+    });
+  }
+  function keepFocus(e) { e.preventDefault(); }   // tapping must not drop the keyboard
+  function chip(cat, on, pick) {
+    return h('button', { class: 'chip' + (on ? ' on' : ''), 'data-cat': cat.id, 'aria-pressed': on ? 'true' : 'false', onclick: function () { pick(cat.id); } },
+      [cat.color ? h('span', { class: 'dot', style: 'background:' + cat.color }) : null, h('span', { text: cat.name })]);
+  }
 
   // ------------------------------------------------------------------ mutate + sync
   // The only way UI code changes state: apply, persist, repaint at once, then
@@ -480,15 +629,23 @@
     var input;
     function setAdding(on) {
       ui.adding = on;
+      ui.pick = null;
       document.querySelector('.screen').classList.toggle('adding', on);
       if (!on) { input.value = ''; input.blur(); }
       paintBody();
     }
     // Adding leaves add mode and shows the list scrolled to the new row, which flashes once.
-    function add(name) {
+    // ui.pick is the chip tapped for the typed text. Only that choice goes through setCategory (which learns it);
+    // an untouched preselection is left to addItem.
+    function addWith(s, name, pick) {
+      var it = Core.addItem(s, id, name);
+      if (it && pick) Core.setCategory(s, it.id, pick);
+      return it;
+    }
+    function add(name, pick) {
       if (!name.trim()) return;
       var it = null;
-      mutate(function (s) { it = Core.addItem(s, id, name); });
+      mutate(function (s) { it = addWith(s, name, pick); });
       if (!it) return;
       ui.flash = { id: it.id, at: Date.now(), scrolled: false };
       setAdding(false);
@@ -496,7 +653,7 @@
     }
     input = h('input', { type: 'text', placeholder: '+ Add Item', enterkeyhint: 'enter', autocapitalize: 'sentences', autocomplete: 'off', autocorrect: 'off', maxlength: Core.MAX_NAME,
       onfocus: function () { if (!ui.adding) setAdding(true); }, oninput: function () { paintBody(); },
-      onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); add(input.value); } } });
+      onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); add(input.value, ui.pick); } } });
     function eyeBtn() {
       var hid = hiddenCrossed(id);
       var b = h('button', { class: 'tb-ico', html: ico(hid ? 'eyeOff' : 'eye'), 'aria-label': hid ? 'Show Crossed Off Items' : 'Hide Crossed Off Items', 'aria-pressed': hid ? 'true' : 'false',
@@ -528,23 +685,43 @@
       // Like the reference app, every suggestion has a pencil cell: it adds the item (or
       // reuses the one already on the list) and opens Item Details, so the category can be
       // picked while adding instead of hunting for the row afterwards.
-      function row(label, n, onList) {
-        return h('div', { class: 'row item sugg', onmousedown: function (e) { e.preventDefault(); }, onclick: function () { add(n); } }, [
+      // `typed`: the row for the typed text, the only one the chips' choice applies to.
+      function row(label, n, onList, typed) {
+        return h('div', { class: 'row item sugg', onmousedown: keepFocus, onclick: function () { add(n, typed ? ui.pick : null); } }, [
           onList ? h('span', { class: 'sugg-on', html: ico('onList'), 'aria-label': 'On list' }) : null,
           h('div', { class: 'grow nm', text: label }),
           h('button', { class: 'pcell', html: ico('pencil'), 'aria-label': 'Add with details', onmousedown: function (e) { e.preventDefault(); },
             onclick: function (e) {
               e.stopPropagation();
-              var it = null;
-              mutate(function (s) { it = Core.addItem(s, id, n); });
+              var it = null, pick = typed ? ui.pick : null;
+              mutate(function (s) { it = addWith(s, n, pick); });
               kickCategorize();
               go({ name: 'item', id: it.id });
             } })
         ]);
       }
-      if (q) box.appendChild(row('Add “' + q + '”', q));
+      if (q) box.appendChild(row('Add “' + q + '”', q, false, true));
       Core.suggest(state, q, id, 12).forEach(function (x) { box.appendChild(row(x.name, x.name, x.onList)); });
+      paintPanel(q);
       return [box];
+    }
+    // Category chips for the typed text, under the suggestions and so right above the keyboard. The preselected one
+    // is what addItem would do; "Auto" (the AI decides) is offered only when that is what it would do.
+    function paintPanel(q) {
+      var p = document.querySelector('.panel'), cats = Core.liveCategories(state, id);
+      var top = p.scrollTop;
+      p.innerHTML = '';
+      if (!q) ui.pick = null;
+      if (!q || cats.length < 2) return;
+      if (ui.pick && !Core.find(cats, ui.pick)) ui.pick = null;   // that category was deleted on another device
+      var guess = Core.planAdd(state, id, q).categoryId, sel = ui.pick || guess;
+      function pick(c) { ui.pick = c; paintPanel(q); }
+      var grid = h('div', { class: 'grid' }, cats.map(function (c) { return chip(c, c.id === sel, pick); }));
+      if (!guess) grid.appendChild(chip({ id: 'auto', name: 'Auto' }, !sel, function () { pick(null); }));
+      p.appendChild(grid);
+      p.scrollTop = top;
+      var on = grid.querySelector('.chip.on'), a = on.getBoundingClientRect(), b = p.getBoundingClientRect();
+      if (a.bottom > b.bottom) p.scrollTop += a.bottom - b.bottom + 8; else if (a.top < b.top) p.scrollTop -= b.top - a.top + 8;
     }
     return {
       title: list ? list.name : '', sub: list ? remaining(tally(id)) : '', glyph: true,
@@ -560,6 +737,7 @@
           menu(items);
         })];
       },
+      panel: h('div', { class: 'panel', onmousedown: keepFocus }),
       // The clear ⓧ sits inside the field; CSS shows it only in add mode with text typed
       // (:placeholder-shown), so no JS has to track visibility. mousedown is cancelled so the
       // field keeps focus and the keyboard stays up, as in the reference app.
@@ -568,6 +746,7 @@
         onclick: function () { input.value = ''; paintBody(); } })]), searchBtn, eyeBtn(), h('button', { class: 'tb-done', text: 'Done', onmousedown: function (e) { e.preventDefault(); }, onclick: function () { setAdding(false); } })]),
       body: function () {
         if (ui.adding) return suggRows();
+        document.querySelector('.panel').innerHTML = '';
         var hide = hiddenCrossed(id), q = ui.q.trim();
         var groups = inlineGroups(id).map(function (grp) {
           var items = q ? grp.items.filter(function (it) { return Core.matchItem(it, q); }) : hide ? grp.items.filter(function (it) { return !it.checked; }) : grp.items;
@@ -587,11 +766,13 @@
     var pending = !!state.sync.pending[it.id];
     // A repaint mid-flash (e.g. the category arriving) resumes the animation instead of restarting it.
     var f = ui.flash && ui.flash.id === it.id ? Date.now() - ui.flash.at : -1, flashing = f >= 0 && f < FLASH_MS;
-    return h('div', { class: 'row item' + (it.checked ? ' done' : '') + (flashing ? ' flash' : ''), style: flashing ? 'animation-delay:-' + f + 'ms' : null, onclick: function () { mutate(function (s) { Core.toggle(s, it.id); }); } }, [
+    var row = h('div', { 'data-id': it.id, class: 'row item' + (it.checked ? ' done' : '') + (flashing ? ' flash' : '') + (hold && hold.open && hold.id === it.id ? ' held' : ''), style: flashing ? 'animation-delay:-' + f + 'ms' : null, onclick: function () { mutate(function (s) { Core.toggle(s, it.id); }); } }, [
       h('div', { class: 'grow' }, [h('span', { class: 'nm', text: it.name }), it.checked ? h('div', { class: 'nm-x', 'aria-hidden': 'true' }, [h('span', { text: it.name })]) : null, it.note ? h('span', { class: 'note', text: it.note }) : null]),
       pending ? h('span', { class: 'spin', 'aria-label': 'Categorizing' }) : null,
       h('button', { class: 'pcell', html: ico('pencil'), 'aria-label': 'Details', onclick: function (e) { e.stopPropagation(); go({ name: 'item', id: it.id }); } })
     ]);
+    holdable(row, it.id);
+    return row;
   }
 
   function itemScreen(id) {
@@ -744,6 +925,7 @@
   function renderScreen() {
     var app = document.getElementById('app');
     flushAll();   // a sheet or field from the screen being replaced must not lose its text
+    closeHold(); ui.pick = null;   // neither the category grid nor a chip choice outlives its view
     ui.q = '';   // search never outlives its list screen
     view = build(cur().route);
     if (!view) { stack.pop(); if (!stack.length) stack = [{ route: { name: 'home' }, scroll: 0 }]; renderScreen(); return; }
@@ -755,7 +937,7 @@
         h('div', { class: 'nav-slot right', 'data-slot': 'right' }, [])
       ]),
       view.add, view.search,
-      h('div', { class: 'scroll' })
+      h('div', { class: 'scroll' }), view.panel
     ]);
     app.appendChild(screen);
     paintTitle(); paintRight(); paintBody();
@@ -780,7 +962,7 @@
     view.body().forEach(function (n) { s.appendChild(n); });
     s.scrollTop = top;   // content swap keeps the reader's place
     var fl = ui.flash && !ui.flash.scrolled && s.querySelector('.row.flash');
-    if (fl) { ui.flash.scrolled = true; fl.scrollIntoView({ block: 'center' }); }
+    if (fl) { ui.flash.scrolled = true; fl.scrollIntoView({ block: ui.flash.block || 'center' }); }
   }
   // Repaint after a state change without touching the add bar or open sheets.
   // `force` = our own write; a remote/background repaint (force=false) is skipped
@@ -799,6 +981,7 @@
       view.body = fresh.body; view.title = fresh.title; view.sub = fresh.sub;   // keep the live add bar, take new closures
     } else { view = build(r); }
     paintTitle(); paintRight(); paintBody(); setStatus();
+    if (hold && hold.open) paintHold();
   }
 
   // ------------------------------------------------------------------ boot

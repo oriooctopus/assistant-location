@@ -212,24 +212,30 @@
   function catName(state, id) { var c = find(state.categories, id); return c ? c.name : 'Other'; }
 
   // ---------------- items ----------------
+  // What adding this name would do: the item it reuses (open first, else crossed off), and the category the item
+  // ends up in; categoryId null means unknown, so the AI decides. addItem and the add-mode chips both read this.
+  function planAdd(state, listId, name) {
+    var key = normName(cleanName(name));
+    var dup = state.items.filter(function (i) { return !i.deleted && i.listId === listId && normName(i.name) === key; });
+    var item = dup.filter(function (i) { return !i.checked; })[0] || dup[0];
+    if (item) return { item: item, categoryId: categoryOf(state, item).id };
+    // A default category takes every unrecognised name straight away, so the AI is only asked on lists without one
+    // (it nearly always picks something, which would leave the default unused).
+    var r = resolveCategory(state, cleanName(name), listId) || defaultCategory(state, listId);
+    return { item: null, categoryId: r ? r.id : null };
+  }
   // Re-adding a name that is already checked unchecks it (what a shopper means);
   // re-adding one already on the list returns it unchanged.
   function addItem(state, listId, name) {
     name = cleanName(name);
     if (!name) return null;
-    var key = normName(name), t = env.now();
-    var dup = state.items.filter(function (i) { return !i.deleted && i.listId === listId && normName(i.name) === key; });
-    var open = dup.filter(function (i) { return !i.checked; })[0];
-    if (open) return open;
-    if (dup.length) { toggle(state, dup[0].id); return dup[0]; }
-    // A default category takes every unrecognised name straight away, so the AI is only asked on lists without one
-    // (it nearly always picks something, which would leave the default unused).
-    var r = resolveCategory(state, name, listId) || defaultCategory(state, listId);
+    var t = env.now(), plan = planAdd(state, listId, name), cid = plan.categoryId;
+    if (plan.item) { if (plan.item.checked) toggle(state, plan.item.id); return plan.item; }
     var item = {
-      id: env.uid(), listId: listId, name: name, note: '', categoryId: r ? r.id : OTHER_ID, checked: false,
+      id: env.uid(), listId: listId, name: name, note: '', categoryId: cid || OTHER_ID, checked: false,
       createdAt: t, updatedAt: t, deleted: false, history: [{ at: t, what: 'Added' }]
     };
-    if (r) hist(item, 'Categorized as ' + catName(state, r.id));
+    if (cid) hist(item, 'Categorized as ' + catName(state, cid));
     else if (listCategories(state, listId).length) state.sync.pending[item.id] = true; // spinner until the AI answers (or offline retry); a list with only Other has nothing to ask
     state.items.push(item);
     state.sync.outbox.items[item.id] = true;
@@ -606,7 +612,7 @@
     setEnv: function (o) { if (o.now) env.now = o.now; if (o.uid) env.uid = o.uid; },
     normName: normName, find: find, newState: newState, normalizeLoaded: normalizeLoaded,
     liveLists: liveLists, itemLive: itemLive, reapOrphans: reapOrphans, liveCategories: liveCategories, listCategories: listCategories, categoryOf: categoryOf, itemCounts: itemCounts,
-    grouped: grouped, suggest: suggest, resolveCategory: resolveCategory,
+    grouped: grouped, suggest: suggest, resolveCategory: resolveCategory, planAdd: planAdd,
     addItem: addItem, toggle: toggle, renameItem: renameItem, setNote: setNote, deleteItem: deleteItem,
     deleteChecked: deleteChecked, setCategory: setCategory, applyAI: applyAI, pendingItems: pendingItems,
     addList: addList, renameList: renameList, deleteList: deleteList, setListPinned: setListPinned, defaultCategory: defaultCategory, setDefaultCategory: setDefaultCategory, moveList: moveList,
