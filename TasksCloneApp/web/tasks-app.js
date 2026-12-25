@@ -48,6 +48,14 @@
       if (store.status().error) { spin.remove(); if (!off.parentNode) app.appendChild(off); }
     });
     store.start();
+  }, function (e) {
+    if (e.name !== 'VersionError') throw e;
+    // This cached app is older than the database a newer one wrote: reloading picks up the newer app.
+    var off = document.createElement('div'); off.className = 'boot-offline';
+    var reload = document.createElement('button'); reload.className = 'retry'; reload.setAttribute('data-act', 'Reload'); reload.textContent = 'Reload';
+    reload.onclick = function () { reload.textContent = 'Reloading'; location.reload(); };
+    off.appendChild(reload);
+    document.getElementById('app').appendChild(off);
   });
 
   if ('serviceWorker' in navigator && !root.TASKS_NO_SW) navigator.serviceWorker.register('sw.js');

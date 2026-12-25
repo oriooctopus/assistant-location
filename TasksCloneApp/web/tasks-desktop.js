@@ -91,11 +91,11 @@
       return h('div', { class: 'nav' },
         h('button', { class: 'create', 'data-act': 'Create', onclick: function () { createTaskDialog(); } }, icon('add'), h('span', null, 'Create')),
         h('div', { class: 'nav-item' + (allActive ? ' active' : ''), 'data-nav': 'all', tabindex: '0', onclick: function () { prefs.view = 'lists'; prefs.shown = lists.map(function (l) { return l.id; }); savePrefs(); render(); } }, icon('taskAlt'), h('span', null, 'All tasks')),
-        h('div', { class: 'nav-item' + (starActive ? ' active' : ''), 'data-nav': 'starred', tabindex: '0', onclick: function () { prefs.view = 'starred'; savePrefs(); render(); } }, icon('starO'), h('span', null, 'Starred')),
+        h('div', { class: 'nav-item' + (starActive ? ' active' : ''), 'data-nav': 'starred', tabindex: '0', onclick: function () { prefs.view = 'starred'; savePrefs(); render(); } }, icon(starActive ? 'star' : 'starO'), h('span', null, 'Starred')),
         h('div', { class: 'nav-section' }, h('span', null, 'Lists'), h('span', { class: 'grow' }),
           h('button', { class: 'icon-btn', 'aria-label': 'Toggle collapsing lists', 'data-act': 'Toggle lists', onclick: function () { prefs.listsOpen = !prefs.listsOpen; savePrefs(); render(); } }, icon(prefs.listsOpen ? 'expandLess' : 'dropDown'))),
         h('div', { class: 'nav-lists' }, prefs.listsOpen ? lists.map(function (l) {
-          var on = prefs.view === 'lists' && prefs.shown.indexOf(l.id) >= 0;
+          var on = prefs.shown.indexOf(l.id) >= 0;
           var n = C.listView(S(), l).open.length;
           return h('div', { class: 'nav-list', 'data-list': l.id, tabindex: '0', onclick: function () { toggleList(l.id); },
             oncontextmenu: function (e) { e.preventDefault(); listMenu({ x: e.clientX, y: e.clientY }, l); } },
@@ -166,7 +166,13 @@
       if (recent.length) body.push(h('div', { class: 'star-sec' }, 'Starred recently'));
       body = body.concat(recent);
       if (older.length) body.push(h('div', { class: 'star-sec' }, 'Starred over a month ago'));
-      return colShell('starred', null, body.concat(older));
+      var col = colShell('starred', null, body.concat(older));
+      col.appendChild(h('button', { class: 'icon-btn col-kebab', 'aria-label': 'List options', 'data-act': 'List options', onclick: function (e) {
+        U.menu(e.currentTarget.getBoundingClientRect(), [{ label: 'Print list', onClick: function () {
+          U.printList('Starred', { open: C.starredView(S()).map(function (t) { return { task: t, subs: [] }; }), done: [] });
+        } }]);
+      } }, icon('more')));
+      return col;
     }
     function addRow(listId) {
       return h('button', { class: 'add-row' + (ui.adding && ui.adding.listId === listId && !ui.adding.parentId ? ' open' : ''), 'data-act': 'Add a task', onclick: function () { openEditor(listId, null); } }, icon('addTask'), h('span', null, 'Add a task'));
@@ -307,7 +313,10 @@
     function taskMenu(at, t, o) {
       var items = [];
       var deadline = { label: t.deadline ? 'Edit deadline' : 'Add deadline', icon: 'target', onClick: function () { pickDeadline(t.id); } };
-      var attach = { label: 'Add attachment', icon: o.flat ? 'clip' : 'attach', onClick: function () { U.pickFiles(store, t.id); } };
+      var attach = { label: 'Add attachment', icon: o.flat ? 'clip' : 'attach', onClick: function () {
+        U.pickFiles(store, t.id);
+        if (ui.editing && ui.editing.id === t.id) { ui.focus = { f: 'ed-title' }; render(); } // the menu took the focus with it
+      } };
       var remove = { label: 'Delete', icon: 'del', onClick: function () { del(t); } };
       // The Starred view has its own, shorter set of actions.
       if (o.flat) {
@@ -322,22 +331,26 @@
       }
       // The reference lists every list under the actions, the current one highlighted: picking one moves the task.
       if (!t.parentId) { items.push({ sep: true }); C.liveLists(S()).forEach(function (l) {
-        items.push({ label: l.title, selected: l.id === t.listId, onClick: function () { if (l.id !== t.listId) store.dispatch('task.move', { id: t.id, listId: l.id }); } });
+        items.push({ label: l.title, pad: o.flat, selected: l.id === t.listId, onClick: function () { if (l.id !== t.listId) store.dispatch('task.move', { id: t.id, listId: l.id }); } });
       }); }
       items.push({ sep: true }, { label: 'History', icon: 'history', onClick: function () { openHistory(t.id); } });
-      U.menu(at, items, { alignRight: true });
+      // Starred rows open rightward from the 24px circle around the kebab, as in the reference.
+      if (o.flat) U.menu(inset(at), items, { cls: 'starred-menu' });
+      else U.menu(at, items, { alignRight: true });
     }
 
+    // A row button's rect shrunk to the reference's 24px one; a context-menu point has no width and stays.
+    function inset(r) { return r.width === undefined ? r : { left: r.left + 2, right: r.right - 2, top: r.top + 2, bottom: r.bottom - 2, width: r.width - 4 }; }
     function rescheduleMenu(at, t) {
       var today = C.today(), tomorrow = C.addDays(today, 1), later = C.laterToday();
       var monday = C.addDays(today, (8 - C.parseDate(today).getDay()) % 7 || 7);
       function to(date, time) { setDue(task(t.id), { date: date, time: time, repeat: t.repeat }); }
-      U.menu(at, [
+      U.menu(inset(at), [
         later ? { label: 'Later today', hint: C.timeLabel(later), onClick: function () { to(today, later); } } : null,
         { label: 'Tomorrow', hint: C.DAY[C.parseDate(tomorrow).getDay()], onClick: function () { to(tomorrow, t.dueTime); } },
         { label: 'Next week', hint: 'Mon', onClick: function () { to(monday, t.dueTime); } },
         { label: 'Custom', onClick: function () { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); }); } }
-      ].filter(Boolean));
+      ].filter(Boolean), { cls: 'resched-menu' });
     }
 
     // Rename is a modal in the reference (Cancel / Done), not an inline title edit.
@@ -367,7 +380,8 @@
     function editor() {
       var a = ui.adding, today = C.today(), tomorrow = C.addDays(today, 1);
       function pick(anchor) {
-        U.datePicker({ date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; ui.focus = { f: 'ed-title' }; render(); });
+        U.datePicker({ date: a.date, time: a.time, repeat: a.repeat }, function (r) { a.date = r.date; a.time = r.time; a.repeat = r.repeat; },
+          function () { if (ui.adding) { ui.focus = { f: 'ed-title' }; render(); } });
       }
       function quick(label, d) {
         return h('button', { class: 'ed-chip' + (a.date === d ? ' set' : ''), 'data-act': label, onclick: function () { a.date = a.date === d ? null : d; if (!a.date) { a.time = null; a.repeat = null; } ui.focus = { f: 'ed-title' }; render(); } }, label);
@@ -602,7 +616,9 @@
     function editRow(t, o) {
       var e = ui.editing, today = C.today(), tomorrow = C.addDays(today, 1);
       function upd(fields) { flushEdit(); ui.editing.title = fields.title !== undefined ? fields.title : ui.editing.title; ui.focus = { f: 'ed-title' }; store.dispatch('task.update', { id: t.id, fields: fields }); }
-      function pick(anchor) { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); ui.focus = { f: 'ed-title' }; }); }
+      // Focus goes back to the title however the picker is left, or a background click could no longer close the editor.
+      function refocus() { if (ui.editing && ui.editing.id === t.id) { ui.focus = { f: 'ed-title' }; render(); } }
+      function pick(anchor) { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); }, refocus); }
       function quick(label, d) {
         return h('button', { class: 'ed-chip' + (t.dueDate === d ? ' set' : ''), 'data-act': label, onclick: function () { flushEdit(); setDue(task(t.id), t.dueDate === d ? { date: null, time: null, repeat: null } : { date: d, time: t.dueTime, repeat: t.repeat }); ui.focus = { f: 'ed-title' }; } }, label);
       }
@@ -617,8 +633,7 @@
         h('span', { class: 'drag-handle edit-handle' }, icon('drag')),
         h('button', { class: 'ed-check', 'aria-label': 'Mark completed', 'data-act': 'complete', onclick: function () { flushEdit(); ui.editing = null; complete(task(t.id), el); } }),
         h('textarea', { class: 'ed-title', 'data-f': 'ed-title', rows: 1, placeholder: 'Title', value: e.title, 'aria-label': 'Title', oninput: function (ev) { e.title = ev.target.value; fit(ev.target); }, onkeydown: keys() }),
-        h('button', { class: 'row-act more on', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (ev) { taskMenu(ev.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
-        h('button', { class: 'star row-act on-hover' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { upd({ starred: !t.starred }); } }, icon(t.starred ? 'star' : 'starO')),
+        h('button', { class: 'row-act more on', 'aria-label': 'More actions', 'data-act': 'Task options', onmousedown: function (ev) { ev.preventDefault(); }, onclick: function (ev) { taskMenu(ev.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
         h('div', { class: 'ed-det' }, icon('notes'), h('input', { class: 'ed-details', 'data-f': 'ed-details', placeholder: 'Details', value: e.details, 'aria-label': 'Details', oninput: function (ev) { e.details = ev.target.value; }, onkeydown: keys() })),
         h('div', { class: 'ed-row' },
           t.dueDate

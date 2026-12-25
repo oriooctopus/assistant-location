@@ -56,14 +56,16 @@ describe('outbox batching', () => {
 // Upload server: /api/sync accepts everything, /api/files/<id> fails while `down`.
 function fileServer() {
   const srv = fakeServer(), files = new Map();
-  const state = { down: true };
+  const state = { down: true, offline: false }, puts = [];
   const fetch = async (url, o) => {
     if (!url.includes('api/files/')) return srv.fetch(url, o);
+    puts.push(url);
+    if (state.offline) throw new TypeError('fetch failed');
     if (state.down) return { ok: false, status: 503 };
     files.set(url.split('/').pop(), Buffer.from(o.body).toString());
     return { ok: true, status: 200 };
   };
-  return { fetch, got: srv.got, files, state };
+  return { fetch, got: srv.got, files, state, puts };
 }
 const textFile = { name: 'a.txt', type: 'text/plain', size: 5, arrayBuffer: async () => new TextEncoder().encode('bytes').buffer };
 
@@ -86,6 +88,37 @@ describe('attachment uploads', () => {
     assert.equal(second.uploadState(meta.id), null);
     second.stop();
   });
+  it('a server error backs off per file, doubling up to an hour; Retry resets it', async () => {
+    const srv = fileServer(), s = D.create({ fetch: srv.fetch, token: 't', dbName: 'data-test-backoff' });
+    await s.ready();
+    const real = Date.now;
+    let now = real();
+    Date.now = () => now;
+    try {
+      s.dispatch('task.create', { id: 'T', listId: 'L', title: 'x' });
+      const meta = s.attach('T', textFile);
+      const pass = async (ms) => { now += ms; await s.sync(); await s.idle(); await new Promise((r) => setTimeout(r, 30)); };
+      await pass(0);
+      assert.equal(srv.puts.length, 1);
+      await pass(19000); assert.equal(srv.puts.length, 1, 'still backing off');
+      await pass(2000); assert.equal(srv.puts.length, 2);
+      await pass(21000); assert.equal(srv.puts.length, 2, 'second wait is longer');
+      await pass(20000); assert.equal(srv.puts.length, 3);
+      for (let i = 0; i < 12; i++) await pass(3600000);
+      assert.equal(srv.puts.length, 15, 'never waits longer than an hour');
+      await s.retryUploads(); assert.equal(srv.puts.length, 16, 'Retry sends at once');
+      await pass(21000); assert.equal(srv.puts.length, 17, 'and starts the back-off over');
+      assert.equal(s.uploadState(meta.id), 'failed');
+    } finally { Date.now = real; }
+  });
+  it('with the network down nothing backs off: every pass tries again', async () => {
+    const srv = fileServer(), s = D.create({ fetch: srv.fetch, token: 't', dbName: 'data-test-offline' });
+    await s.ready();
+    srv.state.offline = true;
+    s.attach('T', textFile);
+    for (let i = 0; i < 3; i++) { await s.sync(); await s.idle(); await new Promise((r) => setTimeout(r, 30)); }
+    assert.equal(srv.puts.length, 3);
+  });
   it('upgrading the version 1 database keeps its queued ops', async () => {
     const dbName = 'data-test-v1';
     await new Promise((done) => {
@@ -101,5 +134,42 @@ describe('attachment uploads', () => {
     await s.ready(); await s.sync(); await s.idle();
     assert.deepEqual(srv.got.map((o) => o.id), ['OLD']);
     s.stop();
+  });
+});
+
+describe('a failing IndexedDB', () => {
+  const fail = (store) => { indexedDB.failPut = (n) => n === store; };
+  it('one failed outbox write is reported, and later writes are still saved and synced', async () => {
+    const srv = fakeServer(), dbName = 'data-test-idbfail';
+    const s = D.create({ fetch: srv.fetch, token: 't', dbName });
+    await s.ready();
+    fail('outbox');
+    s.dispatch('list.create', { id: 'first', title: 'first' });
+    await s.idle().catch(() => {});
+    await new Promise((r) => setTimeout(r, 30));
+    indexedDB.failPut = null;
+    assert.equal(s.status().rejects.length, 1, 'the failed save is visible');
+    s.dispatch('list.create', { id: 'second', title: 'second' });
+    await s.sync(); await s.idle();
+    assert.deepEqual(srv.got.map((o) => o.id), ['first', 'second']);
+    assert.equal(s.status().pending, 0);
+  });
+  it('a downloaded file opens even when it cannot be cached', async () => {
+    const s = D.create({ token: 't', dbName: 'data-test-idbcache', fetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode('bytes').buffer }) });
+    await s.ready();
+    fail('files');
+    try {
+      const blob = await s.fileBlob({ id: 'f1', mime: 'text/plain' });
+      assert.equal(await blob.text(), 'bytes');
+      const again = await s.fileBlob({ id: 'f1', mime: 'text/plain' });
+      assert.equal(await again.text(), 'bytes');
+    } finally { indexedDB.failPut = null; }
+  });
+  it('rows cached by the older app gain the new fields when the server sends them without them', async () => {
+    const s = D.create({ token: 't', dbName: 'data-test-oldrows', fetch: async () => ({ ok: true, json: async () => ({ cursor: 1, lists: [], results: [], tasks: [{ id: 'T', listId: 'L', title: 'old' }] }) }) });
+    await s.ready();
+    await s.sync(); await s.idle();
+    assert.deepEqual(s.state().tasks.T.attachments, []);
+    assert.equal(s.state().tasks.T.deadline, null);
   });
 });

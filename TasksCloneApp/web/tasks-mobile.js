@@ -43,6 +43,10 @@
       var l = pushLayer(scrim, onClose);
       return l;
     }
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || U.closePops() || U.closeTopDialog()) return;
+      var top = layers[layers.length - 1]; if (top) top.close();
+    });
     function screen(cls, bar, body, onClose) {
       var el = h('div', { class: 'm-screen ' + cls }, bar, body);
       var l = pushLayer(el, onClose);
@@ -241,8 +245,7 @@
 
     // ---------------- actions ----------------
     function complete(t, rowEl) {
-      rowEl.classList.add('completing');
-      ui.holdUntil = Date.now() + HOLD_MS;
+      if (rowEl) { rowEl.classList.add('completing'); ui.holdUntil = Date.now() + HOLD_MS; }
       var op = store.dispatch('task.complete', { id: t.id, nextId: t.repeat ? C.uuid() : undefined });
       U.snack('Task completed', 'Undo', function () { ui.holdUntil = 0; store.dispatch('task.uncomplete', { id: t.id }); });
       return op;
@@ -444,6 +447,11 @@
     function openDetail(id) {
       var t0 = task(id); if (!t0) return;
       var histOpen = false, lastSig = null;
+      var done = h('button', { class: 'm-d-complete', 'data-act': 'complete', onclick: function () {
+        var t = task(id);
+        if (t.completed) { uncomplete(t); return; }
+        l.close(); complete(t);
+      } });
       var top = h('div', { class: 'm-d-top' }), mid = h('div', { class: 'm-d-mid' }), hist = h('div', { class: 'm-d-hist' });
       var title = h('input', { class: 'm-d-title', 'data-f': 'title', placeholder: 'Title', 'aria-label': 'Title', value: t0.title, onblur: commit,
         onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } } });
@@ -456,7 +464,7 @@
       } }));
       var l = screen('m-detail', bar(h('button', { class: 'icon-btn', 'data-act': 'Back', 'aria-label': 'Back', onclick: function () { l.close(); } }, icon('left')), '',
         h('span', { class: 'm-bar-right' }, starBtn, h('button', { class: 'icon-btn', 'data-act': 'Delete', 'aria-label': 'Delete', onclick: function () { l.close(); var t = task(id); if (t) del(t); } }, icon('del')))),
-        h('div', { class: 'm-detail-body' }, top, h('div', { class: 'm-d-row' }, icon('sub', 'hidden'), title), h('div', { class: 'm-d-row' }, icon('notes'), det), mid, addSub, hist),
+        [h('div', { class: 'm-detail-body' }, top, h('div', { class: 'm-d-row' }, icon('sub', 'hidden'), title), h('div', { class: 'm-d-row' }, icon('notes'), det), mid, addSub, hist), h('div', { class: 'm-d-foot' }, done)],
         function () { commit(); var i = detailSubs.indexOf(sub); if (i >= 0) detailSubs.splice(i, 1); });
       function commit() {
         var t = task(id); if (!t || t.deleted) return;
@@ -472,10 +480,11 @@
         // Rebuilding the rows under a finger loses the tap: a title blur commits, the store notifies, and the
         // Date/time row the user is pressing would be replaced before its click fires. Redraw only when something
         // those rows show has changed.
-        var sig = JSON.stringify([t.starred, t.dueDate, t.dueTime, t.repeat, t.deadline, t.attachments.map(function (a) { return [a.id, store.uploadState(a.id)]; }), t.listId, t.parentId, C.children(S(), id).map(function (s) { return [s.id, s.title, s.completed]; }),
+        var sig = JSON.stringify([t.completed, t.starred, t.dueDate, t.dueTime, t.repeat, t.deadline, t.attachments.map(function (a) { return [a.id, store.uploadState(a.id)]; }), t.listId, t.parentId, C.children(S(), id).map(function (s) { return [s.id, s.title, s.completed]; }),
           S().lists[t.listId].title, C.overdue(t), histOpen]);
         if (sig === lastSig) return;
         lastSig = sig;
+        done.textContent = t.completed ? 'Mark uncompleted' : 'Mark completed';
         starBtn.replaceChildren(icon(t.starred ? 'star' : 'starO'));
         starBtn.classList.toggle('on', t.starred); starBtn.setAttribute('aria-label', t.starred ? 'Remove star' : 'Add star');
         var lists = C.liveLists(S());

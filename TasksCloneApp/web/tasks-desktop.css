@@ -94,7 +94,7 @@ body.dt .desktop .add-row { width: 282px; margin: 4px 0 4px 8px; height: 32px; p
 body.dt .desktop .add-row:hover, body.dt .desktop .add-row:focus-visible { background: var(--dt-tonal); color: var(--dt-primary); }
 body.dt .desktop .add-row .ic, body.dt .desktop .add-row svg { width: 20px; height: 20px; margin: 0 5px 0 0; flex: none; font-weight: 300; }
 body.dt .desktop .add-row:hover { background: var(--dt-hover); }
-body.dt .desktop .group-head { padding: 12px 16px 4px; font: 500 12px/16px var(--font); color: var(--dt-icon); }
+body.dt .desktop .group-head { padding: 10px 16px 6px; font: 500 12px/16px var(--font); color: var(--dt-icon); }
 body.dt .desktop .trow { padding: 6px 4px 6px 12px; min-height: 32px; gap: 0; align-items: flex-start; font: 400 14px/20px var(--font); margin: 0; }
 body.dt .desktop .trow:hover, body.dt .desktop .trow:focus-visible, body.dt .desktop .trow:focus-within { background: var(--dt-hover); }
 body.dt .desktop .trow.sub { padding-left: 46px; }
@@ -112,8 +112,8 @@ body.dt .desktop .trow.done .ttitle { color: var(--dt-icon); }
 body.dt .desktop .trow.completing { opacity: 1; }
 body.dt .desktop .trow.completing .ttitle { color: var(--dt-text); }
 body.dt .desktop .tdetails { font: 400 12px/16px var(--font); letter-spacing: .26px; color: var(--dt-icon); margin: -1px 0 0; padding: 0 0 2px; -webkit-line-clamp: 2; }
-body.dt .desktop .chip { height: 24px; margin: 6px 0 3px -2px; padding: 0 10px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); gap: 4px; }
-body.dt .desktop .chip.overdue { color: #b3261e; border-color: #b3261e; }
+body.dt .desktop .chip { height: 24px; margin: 5px 0 3px -2px; padding: 0 10px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); gap: 5px; }
+body.dt .desktop .chip.overdue { color: #b3261e; border-color: var(--dt-sep); }
 body.dt .desktop .row-act { width: 28px; height: 28px; margin: -4px 0 0 0; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--dt-icon); flex: none; opacity: 0; }
 body.dt .desktop .row-act .ic, body.dt .desktop .row-act svg { width: 20px; height: 20px; }
 body.dt .desktop .row-act:hover { background: rgba(31,31,31,.08); }
@@ -325,23 +325,23 @@ body.dt .confirm-dialog .btn.primary, body.dt .list-dialog .btn.primary { backgr
 /* In-place row editing (click a row): grey block, ring, title input, kebab + hover star, details, chips. Rects from computed/22. */
 body.dt .desktop .editor.edit { margin: 0; padding: 6px 0 8px 0; display: block; }
 body.dt .desktop .editor.edit .ed-check { left: 12px; top: 2px; width: 28px; height: 28px; background: none; border: 0; padding: 0; cursor: pointer; }
-body.dt .desktop .editor.edit .ed-check::before { left: 5px; top: 5px; width: 18px; height: 18px; border-width: 1.6px; }
+body.dt .desktop .editor.edit .ed-check::before { left: 5px; top: 5px; width: 18px; height: 18px; border-width: 1.6px; box-sizing: border-box; }
 body.dt .desktop .editor.edit .ed-title { margin: 0 0 0 52px; width: 196px; display: block; }
 body.dt .desktop .editor.edit textarea.ed-title { resize: none; overflow: hidden; min-height: 20px; padding: 0; border: 0; outline: 0; background: none; box-sizing: content-box; }
 body.dt .desktop .editor.edit .ed-det { margin: 4px 0 0 52px; height: 20px; gap: 8px; }
 body.dt .desktop .editor.edit .ed-det .ic, body.dt .desktop .editor.edit .ed-det svg { width: 20px; height: 20px; }
-body.dt .desktop .editor.edit .ed-details { width: 198px; flex: none; }
+body.dt .desktop .editor.edit .ed-details { width: 198px; flex: none; margin-left: -1px; }
 body.dt .desktop .editor.edit .ed-row { margin: 6px 8px 0 50px; gap: 4px; height: 32px; align-items: center; display: flex; padding: 0; }
 body.dt .desktop .editor.edit .ed-chip.ic-only { padding: 0 10px; }
 body.dt .desktop .editor.edit .ed-icon { width: 32px; height: 32px; }
 body.dt .desktop .editor.edit .row-act { position: absolute; top: 2px; margin: 0; opacity: 1; }
 body.dt .desktop .editor.edit .row-act.more { right: 10px; }
-body.dt .desktop .editor.edit:hover .row-act.more { right: 42px; }
+body.dt .desktop .editor.add:hover .row-act.more { right: 42px; }
 body.dt .desktop .editor.edit .star { right: 10px; margin: 0; width: 28px; height: 28px; color: var(--dt-icon); opacity: 0; }
 body.dt .desktop .editor.edit:hover .star, body.dt .desktop .editor.edit .star.on { opacity: 1; }
 body.dt .desktop .editor.edit .star.on { color: var(--dt-primary); }
-body.dt .desktop .editor.edit .edit-handle { opacity: 0; position: absolute; left: 0; top: 50%; margin-top: -16px; width: 24px; height: 32px; color: #bdc1c6; display: flex; align-items: center; justify-content: center; overflow: visible; }
-body.dt .desktop .editor.edit .edit-handle svg { width: 20px; height: 20px; }
+body.dt .desktop .editor.edit .edit-handle { opacity: 0; position: absolute; left: -3px; top: 50%; margin-top: -16px; width: 24px; height: 32px; color: #bdc1c6; display: flex; align-items: center; justify-content: center; overflow: visible; }
+body.dt .desktop .editor.edit .edit-handle svg { width: 21px; height: 21px; flex: none; transform: scaleX(1.14); }
 
 body.dt .desktop .editor.edit .ed-icon.on { color: var(--dt-primary); }
 body.dt .desktop .ttitle:last-child { margin-bottom: -2px; }
@@ -357,8 +357,8 @@ body.dt .desktop .editor.edit.sub { margin: 0; padding-left: 0; }
 body.dt .desktop .editor.edit.sub .edit-handle { left: 34px; }
 body.dt .desktop .editor.edit.sub .ed-check { left: 46px; }
 body.dt .desktop .editor.edit.sub .ed-title { margin-left: 86px; width: 162px; }
-body.dt .desktop .editor.edit:hover .ed-title, body.dt .desktop .editor.edit.starred .ed-title { width: 164px; }
-body.dt .desktop .editor.edit.sub:hover .ed-title, body.dt .desktop .editor.edit.starred.sub .ed-title { width: 130px; }
+body.dt .desktop .editor.add:hover .ed-title { width: 164px; }
+body.dt .desktop .editor.add.sub:hover .ed-title { width: 130px; }
 body.dt .desktop .editor.edit.sub .ed-det { margin-left: 86px; }
 body.dt .desktop .editor.edit.sub .ed-details { width: 164px; }
 body.dt .desktop .editor.edit.sub .ed-row { margin-left: 84px; height: 24px; }
@@ -408,16 +408,40 @@ body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
 body.dt .desktop .group-head.overdue { color: #b3261e; }
 body.dt .desktop .tmain .chip { margin-left: -2px; }
 body.dt .desktop .editor .dl-chip, body.dt .desktop .editor .att-chip { display: inline-flex; align-items: center; margin: 0; height: 24px; padding: 0 8px 0 10px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); background: var(--dt-col); }
-body.dt .desktop .editor .dl-chip.overdue { color: #b3261e; border-color: #b3261e; }
+body.dt .desktop .editor .dl-chip.overdue { color: #b3261e; }
 body.dt .desktop .editor .chip-main .ic, body.dt .desktop .editor .chip-main svg, body.dt .desktop .editor .chip-x .ic, body.dt .desktop .editor .chip-x svg { width: 16px; height: 16px; }
 body.dt .desktop .editor.edit .ed-row.ed-extra { height: auto; flex-wrap: wrap; row-gap: 6px; margin-top: 4px; }
 body.dt .desktop .chip.clip-pill { width: 38px; justify-content: center; padding: 0; }
 body.dt .desktop .chip.clip-pill .ic, body.dt .desktop .chip.clip-pill svg { width: 16px; height: 16px; }
-body.dt .desktop .col[data-col=starred] .trow .row-act.more { right: 40px; }
-body.dt .desktop .col[data-col=starred] .trow .row-act.resched { right: 70px; }
-body.dt .desktop .col[data-col=starred] .trow .row-act { top: 7px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act.more { right: 44px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act.resched { right: 74px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act { top: 6px; }
 body.dt .desktop .col[data-col=starred] .tmain { padding-right: 102px; }
 body.dt .desktop .col[data-col=starred] .trow:has(.tchips) { height: auto; min-height: 42px; padding: 4px 0; }
 body.dt .mi-hint { color: var(--dt-icon); }
 /* Google centres the Starred column in the main area, with its row actions 12px from the right edge. */
-body.dt .desktop .col[data-col=starred] { margin-left: auto; margin-right: auto; padding-right: 2px; }
+body.dt .desktop .col[data-col=starred] { margin-left: auto; margin-right: auto; padding-right: 0; position: relative; left: 1px; }
+/* Starred rows keep checkbox, title and actions on the first line, however tall the row gets. */
+body.dt .desktop .col[data-col=starred] .trow { height: auto; min-height: 42px; padding: 7px 0; align-items: flex-start; }
+body.dt .desktop .col[data-col=starred] .trow:has(.tchips) { padding: 7px 0 4px; }
+body.dt .desktop .col[data-col=starred] .trow .check { margin: -1px 4px 0 0; }
+body.dt .desktop .col[data-col=starred] .tmain { padding: 3px 102px 0 1px; }
+body.dt .desktop .col[data-col=starred] .trow .star { right: 14px; }
+body.dt .desktop .col[data-col=starred] .col-grip { visibility: hidden; }
+body.dt .desktop .col-kebab { position: absolute; top: 13px; right: 10px; width: 36px; height: 36px; }
+body.dt .desktop .col[data-col=starred] .chip.clip-pill { width: auto; border: 0; background: none; }
+body.dt .desktop .chip.clip-pill svg { width: 15.3px; height: 15.3px; transform: scaleX(1.14); }
+body.dt .desktop .trow:has(.clip-pill) { padding-bottom: 10px; }
+body.dt .chip[data-act=Deadline] .ic, body.dt .desktop .editor .dl-chip .chip-main .ic { width: 14px; height: 16px; display: flex; align-items: center; justify-content: center; }
+body.dt .chip[data-act=Deadline] svg, body.dt .desktop .editor .dl-chip .chip-main svg { width: 17px; height: 17px; margin: 0; flex: none; }
+body.dt .menu.starred-menu { min-width: 203px; }
+body.dt .starred-menu .mi { height: 40px; flex: none; padding-left: 12px; }
+body.dt .starred-menu .mi-ic { width: 16px; height: 16px; margin-right: 16px; }
+body.dt .starred-menu .mi-ic svg { width: 16px; height: 16px; margin: 0; }
+body.dt .menu.resched-menu { width: 250px; min-width: 0; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.2), 0 2px 6px rgba(0,0,0,.1); }
+@media (prefers-color-scheme: light) { body.dt .menu.resched-menu { background: rgb(240,244,249); } }
+body.dt .resched-menu .mi { padding: 0 25px 0 16px; }
+body.dt .scrim:has(.dl-dialog) { background: rgba(0,0,0,.54); }
+body.dt .dl-dialog .cal-nav { position: relative; left: -4px; }
+body.dt .dl-dialog .cal-day.today { border-width: 2px; }
+body.dt .dl-dialog .btn.primary { min-width: 83px; }

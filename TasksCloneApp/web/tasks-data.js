@@ -38,6 +38,7 @@
 
   function create(cfg) {
     var db, base = C.newState(), view = C.newState(), outbox = [], cursor = 0, qn = 0;
+    var back = {}, tried = {}; // per file id: upload back-off after server errors, and what this pass has sent
     var pending = {}, uploader = null, listeners = [], synced = false, syncing = null, lastError = null, rejects = [], wq = Promise.resolve(), timer = null;
     var url = function (p) { return (cfg.baseUrl || '.') + '/' + p; };
     var headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token };
@@ -45,8 +46,9 @@
 
     function emit() { listeners.forEach(function (f) { f(); }); }
     function persist(fn) {
-      wq = wq.then(fn);
-      return wq;
+      var p = wq.then(fn);
+      wq = p.catch(function () {}); // one failed write must not stop every later one; the caller reports it
+      return p;
     }
     function rebuild() {
       view = C.copyState(base);
@@ -78,7 +80,11 @@
     }
     function dispatch(type, fields) {
       var rec = enqueue(type, fields);
-      persist(function () { var tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').put(rec); return txDone(tx); });
+      persist(function () { var tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').put(rec); return txDone(tx); }).catch(function (e) {
+        // Still in memory, so it syncs if the app stays open, but a reload would lose it: tell the user.
+        rejects.push({ type: rec.type, error: 'not saved on this device: ' + ((e && e.message) || e), op: rec });
+        emit();
+      });
       emit();
       sync();
       return rec;
@@ -89,8 +95,8 @@
     // the server has not acknowledged. Both are written in the same transaction as the attach op.
     function attach(taskId, file) {
       var meta = { id: C.uuid(), name: file.name.slice(-C.LIMITS.fileName), mime: file.type, size: file.size };
-      pending[meta.id] = 'uploading';
       var rec = enqueue('task.attach', { id: taskId, file: meta });
+      pending[meta.id] = 'uploading';
       persist(async function () {
         try {
           var buf = await file.arrayBuffer();
@@ -118,26 +124,42 @@
       var got = await cached(id);
       if (!got) throw new Error('no local bytes for pending upload ' + id);
       var r = await fetcher(url('api/files/' + id), { method: 'PUT', headers: { Authorization: headers.Authorization }, body: got.buf });
-      if (!r.ok) throw new Error('upload ' + r.status);
+      if (!r.ok) throw Object.assign(new Error('upload ' + r.status), { http: true });
       await persist(function () { var tx = db.transaction('uploads', 'readwrite'); tx.objectStore('uploads').delete(id); return txDone(tx); });
     }
-    // Sends every pending file once; a failure stays listed, shows on its chip and is retried by the next sync.
+    // Sends every pending file once; a failure stays listed, shows on its chip and is retried by a later sync. A file
+    // the server answered with an error waits twice as long each time (up to an hour); with no network it does not.
     function pushUploads() {
       if (uploader || !Object.keys(pending).length) return uploader;
+      tried = {};
       uploader = (async function () {
-        var tried = {}, id;
+        var id;
+        var due = function (k) { return !tried[k] && !(back[k] && back[k].until > Date.now()); };
         try {
           await wq;
-          while ((id = Object.keys(pending).find(function (k) { return !tried[k]; }))) {
+          while ((id = Object.keys(pending).find(due))) {
             tried[id] = true;
             if (pending[id] !== 'uploading') { pending[id] = 'uploading'; emit(); }
-            try { await upload(id); delete pending[id]; }
-            catch (e) { console.error(e); pending[id] = 'failed'; }
+            try { await upload(id); delete pending[id]; delete back[id]; }
+            catch (e) {
+              console.error(e); pending[id] = 'failed';
+              if (e.http) {
+                var wait = back[id] ? Math.min(3600000, back[id].wait * 2) : 20000;
+                back[id] = { wait: wait, until: Date.now() + wait };
+              }
+            }
             emit();
           }
         } finally { uploader = null; }
       })();
       return uploader;
+    }
+    // A tap on Retry: everything is due again, and the chips show it on this frame.
+    function retryUploads() {
+      back = {}; tried = {};
+      Object.keys(pending).forEach(function (id) { pending[id] = 'uploading'; });
+      emit();
+      return pushUploads();
     }
     // The bytes as a Blob, fetched and cached if this device doesn't hold them. null: not uploaded by the other device yet.
     async function fileBlob(meta) {
@@ -147,7 +169,9 @@
       if (r.status === 404) return null;
       if (!r.ok) throw new Error('download ' + r.status);
       var buf = await r.arrayBuffer();
-      await persist(function () { var tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put({ buf: buf, mime: meta.mime }, meta.id); return txDone(tx); });
+      // Only a cache: the file opens whether or not it can be kept.
+      persist(function () { var tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put({ buf: buf, mime: meta.mime }, meta.id); return txDone(tx); })
+        .catch(function (e) { console.warn('file not cached: ' + ((e && e.message) || e)); });
       return new Blob([buf], { type: meta.mime });
     }
 
@@ -194,7 +218,7 @@
             });
             outbox = outbox.filter(function (o) { return sent.indexOf(o) < 0; });
             j.lists.forEach(function (l) { base.lists[l.id] = l; });
-            j.tasks.forEach(function (t) { base.tasks[t.id] = t; });
+            j.tasks.forEach(function (t) { base.tasks[t.id] = withFields(t); });
             cursor = j.cursor;
             var persisted = persist(function () {
               var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox'], 'readwrite');
@@ -208,6 +232,8 @@
             await persisted;
             if (!outbox.length) return;
           }
+        } catch (e) { // the local mirror could not be written; a reload re-sends, which the server ignores by opId
+          console.error(e); lastError = 'not saved on this device: ' + (e.message || e);
         } finally { syncing = null; emit(); }
       })();
       emit();
@@ -231,7 +257,7 @@
 
     return {
       ready: load, start: start, dispatch: dispatch, sync: sync, history: history,
-      attach: attach, fileBlob: fileBlob, uploadState: function (id) { return pending[id] || null; }, retryUploads: pushUploads,
+      attach: attach, fileBlob: fileBlob, uploadState: function (id) { return pending[id] || null; }, retryUploads: retryUploads,
       state: function () { return view; },
       status: status,
       dismissRejects: function () { rejects = []; emit(); },

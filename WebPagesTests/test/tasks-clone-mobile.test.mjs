@@ -370,6 +370,18 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     await page.evaluate(() => window.TasksStore.sync());
   };
   const openDetail = async (title) => { await row(title).locator('.m-title').click(); await page.waitForSelector('.m-detail'); };
+
+  it('Escape closes the date screen and the deadline dialog', async () => {
+    await addViaSheet('Esc me');
+    await openDetail('Esc me');
+    for (const [opener, layer] of [['.m-d-date', '.m-screen.m-date'], ['.m-d-deadline', '.dl-dialog']]) {
+      await page.click(opener);
+      await page.waitForSelector(layer);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator(layer).count(), 0, layer);
+      assert.equal(await page.locator('.m-detail').count(), 1, 'detail stays');
+    }
+  });
   const menu = async (...path) => { await page.click('[data-act="List options"]'); for (const l of path) await page.getByText(l, { exact: true }).click(); };
   const pickFile = async (file) => {
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.m-detail [data-act="Add attachment"]')]);
@@ -440,6 +452,19 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     await page.click('.m-detail [aria-label="Remove dot.png"]');
     assert.equal(await page.locator('.m-detail .att-chip').count(), 0);
     await until(async () => (await mine()).every((x) => !x.attachments.length), 'detached');
+  });
+
+  it('detail Mark completed returns to the list with Undo, and Mark uncompleted reopens it', async () => {
+    await addViaSheet('Finish me');
+    await openDetail('Finish me');
+    await page.click('.m-detail .m-d-complete:has-text("Mark completed")');
+    await page.waitForSelector('.snack-text:has-text("Task completed")');
+    assert.equal(await page.locator('.m-detail').count(), 0);
+    await until(async () => (await mine()).some((t) => t.completed), 'completed on server');
+    await page.locator('.m-done-head, [data-act=Completed]').first().click();
+    await page.locator('.m-row', { hasText: 'Finish me' }).locator('.m-title').click();
+    await page.click('.m-detail .m-d-complete:has-text("Mark uncompleted")');
+    await until(async () => (await mine()).every((t) => !t.completed), 'uncompleted on server');
   });
 
   it('opening an unsynced task waits, then opens its detail; an unknown one says so', async () => {

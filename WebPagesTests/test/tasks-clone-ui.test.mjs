@@ -590,6 +590,20 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     assert.equal(await rowOf('Soon').locator('.dl-chip').count(), 1);
   });
 
+  it('the Starred card kebab offers Print list, and the edit row has no star', async () => {
+    const title = 'Kebab ' + listId.slice(5);
+    await add(title);
+    await rowOf(title).hover();
+    await rowOf(title).locator('[data-act=star]').click();
+    await rowOf(title).locator('.ttitle').click();
+    assert.equal(await page.locator('.editor:not(.add)').count(), 1);
+    assert.equal(await page.locator('.editor:not(.add) [data-act=star]').count(), 0);
+    await page.keyboard.press('Escape');
+    await page.click('.nav-item:has-text("Starred")');
+    await page.click('.col-kebab');
+    assert.deepEqual(await page.locator('.menu .mi-label').allInnerTexts(), ['Print list']);
+  });
+
   it('Starred rows offer Reschedule, More options and the star; the menus act on the task', async () => {
     const other = 'list-' + Math.random().toString(36).slice(2);
     await serverOps([{ opId: 'mk-' + other, ts: Date.now(), type: 'list.create', id: other, title: 'Elsewhere' }]);
@@ -749,5 +763,42 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await page.evaluate(() => window.__tasksOpen({ kind: 'list', id: 'nope' }));
     await page.waitForSelector('.snack-text:has-text("reach the server")');
     assert.equal(await page.locator('.open-wait').count(), 0);
+  });
+
+  // ---- review fixes: the editor keeps its focus, so a background click still closes it ----
+  const background = () => page.mouse.click(1420, 870);
+  const editors = () => page.locator('.editor.edit').count();
+
+  it('leaving the date picker with Cancel or Escape keeps an editor that a background click closes', async () => {
+    await add('Dated');
+    for (const leave of [() => page.click('.dialog [data-act="Cancel"]'), () => page.keyboard.press('Escape')]) {
+      await page.click('.trow.open .ttitle');
+      await page.click('.editor.edit [data-act="Date/time"]');
+      await leave();
+      assert.equal(await editors(), 1);
+      await background();
+      await until(async () => (await editors()) === 0, 'editor closed by the background click');
+    }
+  });
+
+  it('Add attachment from the editor kebab keeps the editor open with the file chip', async () => {
+    await add('Kept open');
+    await page.click('.trow.open .ttitle');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'),
+      page.click('.editor.edit [data-act="Task options"]', { delay: 80 }).then(() => page.click('.menu .mi[data-label="Add attachment"]', { delay: 80 }))]);
+    await chooser.setFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('plan') });
+    await page.waitForSelector('.editor.edit .att-chip');
+    await background();
+    await until(async () => (await editors()) === 0, 'editor closed by the background click');
+  });
+
+  it('a cached client older than its database offers Reload instead of a blank page', async () => {
+    const other = await browser.newContext();
+    const p = await other.newPage();
+    await p.goto(BASE + '/favicon.svg');
+    await p.evaluate(() => new Promise((done) => { const r = indexedDB.open('tasks-clone', 99); r.onsuccess = () => { r.result.close(); done(); }; }));
+    await p.goto(BASE + '/');
+    await p.waitForSelector('.boot-offline [data-act="Reload"]', { timeout: 6000 });
+    await other.close();
   });
 });

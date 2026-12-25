@@ -84,7 +84,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; height: 24px; padding: 0 8px 0 4px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text); }
 .chip .ic, .chip svg { width: 16px; height: 16px; }
 .chip:hover { background: var(--hover); }
-.chip.overdue { color: var(--danger); border-color: var(--danger); }
+.chip.overdue { color: var(--danger); }
 .star { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); flex: none; margin: -4px 0 0; opacity: 0; }
 .star .ic, .star svg { width: 20px; height: 20px; }
 .trow:hover .star, .trow .star.on, .trow:focus-visible .star, .editor .star, .d-head .star { opacity: 1; }
@@ -178,7 +178,9 @@ input, textarea, select { font: inherit; color: inherit; }
 .chip-x { flex: none; padding-left: 2px; }
 .att-chip { max-width: 100%; min-width: 0; }
 .att-chip .att-file { color: var(--primary); }
-.att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+.att-name { display: flex; min-width: 0; max-width: 160px; white-space: pre; }
+.att-head { overflow: hidden; text-overflow: ellipsis; }
+.att-tail { flex: none; }
 .att-spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
 .att-warn, .att-chip.failed, .clip-pill.failed { color: var(--danger); }
 .busy { position: relative; }
@@ -188,14 +190,15 @@ input, textarea, select { font: inherit; color: inherit; }
 body div.dialog.dl-dialog { width: 280px; min-width: 0; height: 410px; padding: 20px 6px 0; position: relative; box-sizing: border-box; }
 .dl-dialog .dialog-actions { position: absolute; right: 24px; bottom: 24px; margin: 0; }
 /* image overlay and the wait for a not-yet-synced target */
-.viewer { position: fixed; inset: 0; z-index: 300; background: #000; display: flex; align-items: center; justify-content: center; }
-.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.viewer-close { position: absolute; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.5); }
+.viewer { position: fixed; inset: 0; z-index: 300; padding: var(--sat, 0px) 0 var(--sab, 0px); box-sizing: border-box; background: #000; display: flex; align-items: center; justify-content: center; }
+.viewer img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.viewer-close { position: absolute; right: 12px; top: calc(12px + var(--sat, 0px)); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.5); }
 .viewer-spin, .open-wait { width: 36px; height: 36px; border: 3px solid rgba(128,128,128,.35); border-top-color: #0b57d0; border-radius: 50%; animation: spin .8s linear infinite; }
 .viewer-spin { position: absolute; }
 .open-wait { position: fixed; left: 50%; top: 50%; margin: -18px 0 0 -18px; z-index: 250; pointer-events: none; box-sizing: border-box; }
 /* ---- print list: the sheet exists only while printing, black on white whatever the theme ---- */
 .print-root { display: none; }
+@page { margin: 0.5in; }
 @media print {
   html, body, body.dt { height: auto !important; overflow: visible !important; background: #fff !important; }
   body.printing > :not(.print-root) { display: none !important; }
@@ -213,14 +216,15 @@ body div.dialog.dl-dialog { width: 280px; min-width: 0; height: 410px; padding: 
   .pr-star .ic, .pr-star svg { width: 20px; height: 20px; }
 }
 /* The calendar's own styles are desktop-scoped (tasks-desktop.css); the phone needs its own for this dialog. */
-.is-mobile .dl-dialog .cal { padding: 0 8px; }
+body.is-mobile div.dialog.dl-dialog, .is-mobile div.dialog.dl-dialog { width: 328px; height: 468px; padding: 20px 0 0; }
+.is-mobile .dl-dialog .cal { padding: 0 10px; }
 .is-mobile .dl-dialog .cal-head { height: 48px; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; font-size: 14px; font-weight: 500; }
 .is-mobile .dl-dialog .cal-nav { display: flex; }
 .is-mobile .dl-dialog .cal-btn { width: 40px; height: 40px; display: grid; place-items: center; color: var(--text); }
-.is-mobile .dl-dialog .cal-grid { border-collapse: collapse; width: 252px; table-layout: fixed; }
+.is-mobile .dl-dialog .cal-grid { border-collapse: collapse; width: 308px; table-layout: fixed; }
 .is-mobile .dl-dialog .cal-grid th { height: 34px; padding: 0; font-size: 12px; }
-.is-mobile .dl-dialog .cal-grid td { padding: 0; height: 36px; text-align: center; }
-.is-mobile .dl-dialog .cal-day { width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 50%; font-size: 13px; color: var(--text); }
+.is-mobile .dl-dialog .cal-grid td { padding: 0; height: 44px; text-align: center; }
+.is-mobile .dl-dialog .cal-day { width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 50%; font-size: 13px; color: var(--text); }
 .is-mobile .dl-dialog .cal-day.other { opacity: .4; }
 .is-mobile .dl-dialog .cal-day.today { border-color: var(--primary); color: var(--primary); }
 .is-mobile .dl-dialog .cal-day.sel { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
