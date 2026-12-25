@@ -38,7 +38,8 @@
       if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0); // iOS scrolls the page to show the caret; the page stays put
       var up = window.innerHeight - vv.height > 100;
       root.classList.toggle('kb', up);
-      root.style.setProperty('--kbh', (up ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0) + 'px');
+      // offsetTop is left out: iOS pans the page on focus before the pin above takes effect, and subtracting that pan left the padding at 0.
+      root.style.setProperty('--kbh', (up ? window.innerHeight - vv.height : 0) + 'px');
     }
     function reveal() {
       var a = document.activeElement, sc = a && a.closest('.m-detail-body, .m-rep-body, .m-sheet');
@@ -50,6 +51,7 @@
     vv.addEventListener('resize', function () { fitKeyboard(); reveal(); });
     vv.addEventListener('scroll', fitKeyboard);
     document.addEventListener('focusin', reveal);
+    document.addEventListener('input', reveal);
     // iOS applies :active to a touch only when a touch listener exists.
     document.addEventListener('touchstart', function () {}, { passive: true });
 
@@ -63,8 +65,8 @@
       return l;
     }
     function sheet(cls, body, onClose) {
-      var scrim = h('div', { class: 'm-scrim', onpointerdown: function (e) { if (e.target === scrim) l.close(); } },
-        h('div', { class: 'm-sheet ' + cls, role: 'dialog' }, body));
+      var scrim = h('div', { class: 'm-scrim' }, h('div', { class: 'm-sheet ' + cls, role: 'dialog' }, body));
+      U.onScrimTap(scrim, function () { l.close(); });
       var l = pushLayer(scrim, onClose);
       return l;
     }
@@ -486,7 +488,9 @@
       function grow() { det.style.height = 'auto'; det.style.height = det.scrollHeight + 'px'; }
       var starBtn = h('button', { class: 'icon-btn m-d-star', 'data-act': 'star', onclick: function () { var t = task(id); store.dispatch('task.update', { id: id, fields: { starred: !t.starred } }); } });
       var addSub = h('div', { class: 'm-d-sub add' }, icon('sub'), h('input', { class: 'm-d-sub-input', 'data-f': 'subtask', placeholder: 'Add subtasks', 'aria-label': 'Add subtasks', enterkeyhint: 'done', onkeydown: function (e) {
-        if (e.key === 'Enter' && e.target.value.trim()) { var t = task(id); store.dispatch('task.create', { id: C.uuid(), listId: t.listId, parentId: id, title: e.target.value.trim() }); e.target.value = ''; }
+        if (e.key !== 'Enter') return;
+        if (!e.target.value.trim()) e.target.blur();
+        else { var t = task(id); store.dispatch('task.create', { id: C.uuid(), listId: t.listId, parentId: id, title: e.target.value.trim() }); e.target.value = ''; reveal(); }
       } }));
       var l = screen('m-detail', bar(h('button', { class: 'icon-btn', 'data-act': 'Back', 'aria-label': 'Back', onclick: function () { l.close(); } }, icon('left')), '',
         h('span', { class: 'm-bar-right' }, starBtn, h('button', { class: 'icon-btn', 'data-act': 'Delete', 'aria-label': 'Delete', onclick: function () { l.close(); var t = task(id); if (t) del(t); } }, icon('del')))),

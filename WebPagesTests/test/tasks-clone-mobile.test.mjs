@@ -25,7 +25,7 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
 
   beforeEach(async (t) => {
     await ctx?.close();
-    ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+    ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true });
     page = await ctx.newPage();
     page.on('pageerror', (e) => { throw e; });
     page.setDefaultTimeout(6000); // a missing element fails with its selector instead of eating the test budget
@@ -46,7 +46,7 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     await page.click('.m-scrim', { position: { x: 200, y: 100 } });
   };
   const swipe = async (sel, dx) => {
-    const b = await page.locator(sel).first().boundingBox();
+    const b = await until(() => page.locator(sel).first().boundingBox(), 'row box'); // null while a sync redraws the row
     const y = b.y + b.height / 2, x = b.x + 120;
     await page.mouse.move(x, y); await page.mouse.down();
     await page.mouse.move(x + dx / 2, y, { steps: 4 }); await page.mouse.move(x + dx, y, { steps: 4 });
@@ -507,8 +507,7 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     assert.equal((await box('.m-sheet')).padBottom, '46px');
     await page.evaluate(() => { window.__pins = []; window.scrollTo = (x, y) => window.__pins.push([x, y]); });
     await keyboard(KB, 60);
-    assert.equal((await box('.m-sheet')).bottom, H - KB + 60, 'the visible bottom is offsetTop + height');
-    assert.equal((await box('.m-save')).bottom <= H - KB + 60, true);
+    assert.equal((await box('.m-sheet')).bottom, H - KB, 'a pan does not eat the padding');
     assert.deepEqual(await page.evaluate(() => window.__pins[0]), [0, 0], 'the page is put back');
   });
 
@@ -541,9 +540,24 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     await page.$eval('.m-detail-body', (e) => { e.scrollTop = 0; });
     await page.$eval('.m-d-sub-input', (e) => e.focus({ preventScroll: true })); // keyboard already up
     await visibleAboveFooter('.m-d-sub-input');
+    await keyboard(KB, KB); // iOS pans the page by up to the keyboard height on focus
+    await visibleAboveFooter('.m-d-sub-input');
+    for (const t of ['x1', 'x2', 'x3']) { await page.keyboard.type(t); await page.keyboard.press('Enter'); await visibleAboveFooter('.m-d-sub-input'); }
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true, 'done on an empty field closes the keyboard');
     await keyboard(0);
     assert.equal((await box('.m-d-foot')).bottom, H);
     assert.equal(await page.evaluate(() => window.scrollY), 0);
+  });
+
+  it('a tap on the dimmed area closes the sheet and does not reach the row beneath', async () => {
+    await addViaSheet('Beneath');
+    const b = await page.locator('.m-row.open .m-title').boundingBox();
+    await page.click('[aria-label="List options"]');
+    assert.equal(await page.locator('.m-sheet').count(), 1);
+    await page.touchscreen.tap(b.x + 5, b.y + b.height / 2);
+    await page.waitForFunction(() => !document.querySelector('.m-sheet'));
+    assert.equal(await page.locator('.m-detail').count(), 0);
   });
 
   it('no time row ever sits under the home indicator', async () => {

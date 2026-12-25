@@ -93,3 +93,9 @@ test('the view controller lays nothing native over the status bar', () => {
   const vc = fs.readFileSync(new URL('../../TasksCloneApp/TasksCloneViewController.m', import.meta.url), 'utf8');
   assert.doesNotMatch(vc, /safeAreaLayoutGuide|statusStrip/);
 });
+
+test('the view controller holds the web view still when iOS pans it for the keyboard', () => {
+  const vc = fs.readFileSync(new URL('../../TasksCloneApp/TasksCloneViewController.m', import.meta.url), 'utf8');
+  assert.match(vc, /scrollView\.delegate = self/);
+  assert.match(vc, /scrollViewDidScroll:[\s\S]{0,160}contentOffset = CGPointZero/);
+});

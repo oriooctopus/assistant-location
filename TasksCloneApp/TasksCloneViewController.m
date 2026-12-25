@@ -16,7 +16,7 @@ static NSInteger const kTasksServerPort = 9348;
 // Native -> page calls (the web app must define them):
 //   window.__tasksOpen({kind: "task"|"list", id}) shows that task's details / that list;
 // plus the public store API window.TasksStore.sync().
-@interface TasksCloneViewController () <WKNavigationDelegate, WKScriptMessageHandler>
+@interface TasksCloneViewController () <WKNavigationDelegate, WKScriptMessageHandler, UIScrollViewDelegate>
 @property (nonatomic, strong) TasksCloneStateStore *store;
 @property (nonatomic, strong) WKWebView *webView;
 @property (nonatomic, assign) BOOL pageLoaded;
@@ -93,6 +93,7 @@ static NSInteger const kTasksServerPort = 9348;
     // viewport-fit=cover and env(safe-area-inset-*), so the web view must reach the screen edges.
     self.webView.translatesAutoresizingMaskIntoConstraints = NO;
     self.webView.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.webView.scrollView.delegate = self;
     self.webView.navigationDelegate = self;
     self.webView.opaque = NO;
     self.webView.backgroundColor = bg;
@@ -108,6 +109,12 @@ static NSInteger const kTasksServerPort = 9348;
 
     [self loadPage];
     [self drainWidgetOps]; // edits made from the widget while the app was closed
+}
+
+// All scrolling happens in the page's own scroll areas. iOS still pans the whole web view when a field is
+// focused, which pushed the header under the clock; the page scrolls the field into view itself.
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if (!CGPointEqualToPoint(scrollView.contentOffset, CGPointZero)) scrollView.contentOffset = CGPointZero;
 }
 
 // ---- JS -> native ----

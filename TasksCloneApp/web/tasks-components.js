@@ -81,6 +81,13 @@
   // items: { label, onClick, danger, checked, disabled, sub:[items] } or { sep:true }.
   // Closes on outside press, Escape, or after an item runs.
   var openMenus = [];
+  // Closes on the click, not on pointerdown: a scrim removed under a finger lets the click hit what is beneath it.
+  // The press must also start on the scrim, so a text selection dragged out of a field does not close the dialog.
+  function onScrimTap(scrim, close) {
+    var down = false;
+    scrim.addEventListener('pointerdown', function (e) { down = e.target === scrim; });
+    scrim.addEventListener('click', function (e) { if (down && e.target === scrim) close(); });
+  }
   function closeMenus() { openMenus.splice(0).forEach(function (m) { m.remove(); if (m._onClose) m._onClose(); }); document.removeEventListener('pointerdown', outside, true); }
   function outside(e) { if (!openMenus.some(function (m) { return m.contains(e.target); })) closeMenus(); }
   function menu(at, items, opts) {
@@ -115,7 +122,8 @@
   // ---------------- modal dialog ----------------
   var dialogs = [];
   function dialog(o) {
-    var scrim = h('div', { class: 'scrim', onpointerdown: function (e) { if (e.target === scrim && !o.noScrimClose) close(true); } });
+    var scrim = h('div', { class: 'scrim' });
+    if (!o.noScrimClose) onScrimTap(scrim, function () { close(true); });
     var box = h('div', { class: 'dialog ' + (o.cls || ''), role: 'dialog', 'aria-label': o.title || '' });
     if (o.title) box.appendChild(h('div', { class: 'dialog-title' }, o.title));
     box.appendChild(o.body);
@@ -517,5 +525,5 @@
 
   root.TasksUI = { deadlinePicker: deadlinePicker, deadlineChip: deadlineChip, pickFiles: pickFiles, attachmentChip: attachmentChip, clipPill: clipPill,
     printList: printList, cleanUp: cleanUp, openTarget: openTarget, h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, rejectNotice: rejectNotice, hideSnack: hideSnack,
-    datePicker: datePicker, repeatDialog: repeatDialog, calendarPopover: calendarPopover, timeList: timeList, selectMenu: selectMenu, closePops: closePops, longDate: longDate, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
+    datePicker: datePicker, repeatDialog: repeatDialog, calendarPopover: calendarPopover, timeList: timeList, selectMenu: selectMenu, closePops: closePops, onScrimTap: onScrimTap, longDate: longDate, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
 })(window);
