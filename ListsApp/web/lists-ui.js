@@ -693,12 +693,11 @@
         cats.forEach(function (c, i) {
           var isDef = !!def && def.id === c.id;
           rows.appendChild(h('div', { class: 'row lrow', onclick: function () { editCat(c); } }, [
-            h('span', { class: 'dot', style: 'background:' + c.color }), h('div', { class: 'grow nm', text: c.name }),
+            h('span', { class: 'dot', style: 'background:' + c.color }), h('div', { class: 'grow' }, [h('div', { class: 'nm', text: c.name }), isDef ? h('div', { class: 'sub', text: 'Default' }) : null]),
             ui.edit ? h('div', { class: 'tail' }, [
               i > 0 && c.id !== Core.OTHER_ID ? iconBtn('up', 'Move up', 'icon-btn', function (e) { e.stopPropagation(); mutate(function (s) { Core.moveCategory(s, c.id, -1); }); }) : null,
               i < cats.length - 2 && c.id !== Core.OTHER_ID ? iconBtn('down', 'Move down', 'icon-btn', function (e) { e.stopPropagation(); mutate(function (s) { Core.moveCategory(s, c.id, 1); }); }) : null
             ]) : h('div', { class: 'tail' }, [
-              isDef ? h('span', { class: 'def-lbl', text: 'Default' }) : null,
               // Tapping the current default's star clears it. Other has none: it is already where items go without a default.
               c.id !== Core.OTHER_ID ? iconBtn('star', isDef ? 'Clear default' : 'Make default', 'icon-btn star' + (isDef ? ' on' : ''), function (e) {
                 e.stopPropagation(); mutate(function (s) { Core.setDefaultCategory(s, listId, isDef ? null : c.id); });
