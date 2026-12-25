@@ -139,7 +139,7 @@ test('long press opens two buttons without filtering; Hide hides only that proje
   await context.close();
 });
 
-test('Snooze all swaps to the times and covers the whole project; with all hidden the menu unhides or changes the time', async () => {
+test('Snooze all swaps to the times and covers the whole project, whose cell leaves the strip until Undo', async () => {
   const { context, page } = await setup(ALL);
   await holdCell(page, 'alpha');
   await pick(page, 1);
@@ -153,12 +153,32 @@ test('Snooze all swaps to the times and covers the whole project; with all hidde
   Object.values(until).forEach((u) => assert.ok(Math.abs(u - t0 - 3 * 3600e3) < 5000));
   assert.deepEqual(await held(page), []);
   await shot(page, 'hidden');
-  await holdCell(page, 'alpha');
-  assert.deepEqual(await menu(page), ['Unhide all', 'Snooze all']);
-  await pick(page, 0);
-  assert.deepEqual(await stored(page, HIDDEN), {});
+  assert.deepEqual(await projects(page), ['beta', 'gamma']);
   await page.click('#gl-close-toast-undo');
-  assert.deepEqual(await stored(page, UNTIL), until, 'Undo puts the times back');
+  assert.deepEqual(await stored(page, UNTIL), {});
+  assert.deepEqual(await projects(page), ['beta', 'gamma', 'alpha']);
+  await context.close();
+});
+
+test('Hide all on the project being filtered drops its cell and the filter; Unhide all brings the cell back', async () => {
+  const { context, page } = await setup(ALL);
+  await cellFor(page, 'alpha').click();
+  await holdCell(page, 'alpha');
+  await pick(page, 0);
+  assert.deepEqual(await projects(page), ['beta', 'gamma']);
+  assert.ok(has(await rowNames(page), 'only thing'), 'other projects show again');
+  await page.getByText('Unhide all', { exact: true }).click();
+  assert.deepEqual(await projects(page), ['beta', 'gamma', 'alpha']);
+  await context.close();
+});
+
+test('hiding down to one project clears a filter on the one left, since its cell goes too', async () => {
+  const { context, page } = await setup([A1, B1, PLAIN]);
+  await cellFor(page, 'beta').click();
+  await holdCell(page, 'alpha');
+  await pick(page, 0);
+  assert.equal(await page.locator('#recent-projects').isVisible(), false);
+  assert.ok(has(await rowNames(page), 'no project prefix'));
   await context.close();
 });
 
@@ -194,5 +214,7 @@ if (process.env.SHOTS) test('desktop shot', async () => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await holdCell(page, 'alpha');
   await shot(page, 'menu-desktop');
+  await pick(page, 0);
+  await shot(page, 'hidden-desktop');
   await context.close();
 });

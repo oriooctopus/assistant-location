@@ -5240,30 +5240,26 @@
   function markHeld(project) {
     Array.prototype.forEach.call(recentProjectsEl.children, function (c) { c.classList.toggle('held', c.dataset.project === project); });
   }
-  /** Long press on a project cell: hide its shown sessions, or, when all are hidden already, unhide them or change their time. */
+  /** Long press on a project cell: hide its shown sessions, for good or for a set time. */
   function openProjectHideMenu(project, x, y) {
-    var all = recentListed.filter(function (s) { return projectOf(s) === project; });
-    var shown = all.filter(function (s) { return !isHidden(s); });
-    var rows = shown.length ? shown : all;
+    var rows = recentListed.filter(function (s) { return projectOf(s) === project; });
     showHideMenu([
-      { label: shown.length ? 'Hide all' : 'Unhide all', run: function () { setProjectHidden(project, rows, !!shown.length, 0); } },
+      { label: 'Hide all', run: function () { hideProject(project, rows, 0); } },
       { label: 'Snooze all', run: function () {
         markHeld(project);
         showHideMenu(HIDE_CHOICES.filter(function (c) { return c.short; }).map(function (c) {
-          return { label: c.label, run: function () { setProjectHidden(project, rows, true, c.until()); } };
+          return { label: c.label, run: function () { hideProject(project, rows, c.until()); } };
         }), x, y);
       } },
     ], x, y);
   }
-  /** Hides or unhides a project's rows in one go; Undo puts back each row's hide, time and pin. */
-  function setProjectHidden(project, rows, on, until) {
-    var hidden = readHidden();
-    var untils = readUntils();
+  /** Hides a project's rows in one go; Undo shows them again and puts back their pins. */
+  function hideProject(project, rows, until) {
     var pins = readPins();
-    rows.forEach(function (s) { setHidden(s, on, until); });
+    rows.forEach(function (s) { setHidden(s, true, until); });
     rerenderRecent();
-    showToast((on ? 'Hidden ' : 'Unhid ') + (until ? shortLeft(until) + ' · ' : '') + rows.length + ' in ' + project, function () {
-      rows.forEach(function (s) { var id = rowSessionId(s); setHidden(s, !!hidden[id], untils[id]); });
+    showToast('Hidden ' + (until ? shortLeft(until) + ' · ' : '') + rows.length + ' in ' + project, function () {
+      rows.forEach(function (s) { setHidden(s, false); });
       var restored = readPins();
       rows.forEach(function (s) { var id = rowSessionId(s); if (pins[id]) restored[id] = pins[id]; });
       writePins(restored);
@@ -5368,17 +5364,17 @@
   var recentProjectsEl = document.getElementById('recent-projects');
   var recentProject = '';
   var recentProjectsSig = '';
-  var recentListed = []; // every session the strip counts, hidden ones included
+  var recentListed = []; // the sessions the strip counts: hidden ones don't, so a fully hidden project has no cell
   function inRecentProject(s) { return !recentProject || projectOf(s) === recentProject; }
   function renderRecentProjects(sessions) {
-    recentListed = sessions;
+    recentListed = sessions.filter(function (s) { return !isHidden(s); });
     var latest = {};
-    sessions.forEach(function (s) {
+    recentListed.forEach(function (s) {
       var p = projectOf(s);
       if (p) latest[p] = Math.max(latest[p] || 0, s.activityAt || s.startedAt || 0);
     });
     var projects = Object.keys(latest).sort(function (a, b) { return latest[b] - latest[a] || (a < b ? -1 : 1); });
-    if (projects.indexOf(recentProject) === -1) recentProject = '';
+    if (projects.length < 2 || projects.indexOf(recentProject) === -1) recentProject = '';
     recentProjectsEl.classList.toggle('gl-hidden', projects.length < 2);
     var sig = JSON.stringify(projects.map(function (p) { return [p, p === recentProject, iconData.projects[p], jobRunning(p)]; }));
     if (sig === recentProjectsSig) return;
