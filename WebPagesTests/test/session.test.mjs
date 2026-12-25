@@ -165,6 +165,12 @@ function trayRowLocator(page, name) {
 /** The tray always shows a "None" row first, and every skill row as "/<name>". */
 function slashNames(names) { return names.map((n) => '/' + n); }
 
+/** Types into the search popup, opening it from the header first. */
+const searchFor = async (page, q) => {
+  if (!await page.locator('#search-pop').isVisible()) await page.click('#list-search-btn');
+  await page.fill('#session-recent-search', q);
+};
+
 test('exactly 7 projects: all 7 appear under Recent, no All-projects section, "None" pinned first', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
@@ -821,10 +827,12 @@ test('recent-sessions group headers show a count and fold; the fold persists, an
   await page.waitForSelector('.gl-recent-group');
   assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
 
-  await page.fill('#session-recent-search', 'Old done');
-  await page.waitForSelector('.gl-row-label:text("Old done")');
-  assert.equal(await page.locator('.gl-row-label', { hasText: 'Old done' }).isVisible(), true);
-  await page.fill('#session-recent-search', '');
+  await searchFor(page, 'Old done');
+  await page.waitForSelector('#session-search-results .gl-row-label:text("Old done")');
+  assert.equal(await page.locator('#session-search-results .gl-row-label', { hasText: 'Old done' }).isVisible(), true);
+  await page.click('#session-recent-search-clear');
+  await page.click('#session-recent-search-clear'); // empty field: closes
+  assert.equal(await page.locator('#search-pop').isVisible(), false);
   assert.equal(await group('Completed').locator('.gl-card').isVisible(), false);
   await group('Completed').locator('.gl-recent-group-head').click();
   assert.equal(await group('Completed').locator('.gl-card').isVisible(), true);
@@ -6364,31 +6372,34 @@ test('Search: typing filters Recent at once, an older session the box finds join
   await context.route(`${API_BASE}/sessions/search/related*`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' }));
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
-  const names = () => page.locator('#session-recent-list .gl-row-label').allTextContents();
+  const names = () => page.locator('#session-search-results .gl-row-label').allTextContents();
   await page.waitForSelector('#session-recent-list .gl-row');
 
-  await page.fill('#session-recent-search', 'FOOTball');
+  await searchFor(page, 'FOOTball');
   // Before the server answers: the loaded rows are filtered and the box spins.
   assert.deepEqual(await names(), ['Fix the football scores']);
   assert.equal(await page.locator('#session-recent-search-wrap.searching').count(), 1);
   release();
-  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('#session-search-results .gl-row').length === 2);
   assert.deepEqual(await names(), ['Fix the football scores', 'Football ticket alerts']);
   assert.equal(await page.locator('#session-recent-search-wrap.searching').count(), 0);
   assert.deepEqual(searches, ['FOOTball']);
 
-  await page.fill('#session-recent-search', 'episodes'); // matches a summary
+  await searchFor(page, 'episodes'); // matches a summary
   assert.deepEqual(await names(), ['Listen podcast import']);
 
-  await page.fill('#session-recent-search', 'zzz');
-  await page.waitForFunction(() => document.getElementById('session-recent-empty').textContent === 'No matches');
-  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 0);
+  await searchFor(page, 'zzz');
+  await page.waitForFunction(() => document.getElementById('session-search-empty').textContent === 'No matches');
+  assert.equal(await page.locator('#session-search-results .gl-row').count(), 0);
 
   await page.click('#session-recent-search-clear');
   assert.equal(await page.inputValue('#session-recent-search'), '');
-  assert.equal(await page.locator('#session-recent-search-clear').isHidden(), true);
-  assert.deepEqual(await names(), ['Fix the football scores', 'Listen podcast import']);
-  assert.equal(await page.locator('#session-recent-empty').isHidden(), true);
+  assert.equal(await page.locator('#session-search-results .gl-row').count(), 0);
+  // The list under the popup was never filtered.
+  assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Fix the football scores', 'Listen podcast import']);
+  await page.click('#session-recent-search-clear');
+  assert.equal(await page.locator('#search-pop').isVisible(), false);
+  assert.equal(await page.locator('#session-search-empty').isHidden(), true);
   await context.close();
 });
 
@@ -6413,21 +6424,21 @@ test('Search: a transcript match shows its snippet; Related spins, then lists th
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
-  await page.fill('#session-recent-search', 'Qwen');
+  await searchFor(page, 'Qwen');
   // The keyword answer arrives first; Related is still pending and shows a spinner on its label.
-  await page.waitForSelector('#session-recent-list .gl-recent-group-label .gl-related-spin');
-  assert.deepEqual(await page.locator('#session-recent-list .gl-recent-group-label').allTextContents(), ['Completed', 'Related']);
-  assert.equal(await page.locator('#session-recent-list .gl-recent-summary').textContent(), '\u2026we should try the Qwen model next\u2026');
-  assert.equal(await page.locator('#session-recent-list .gl-row').count(), 2);
+  await page.waitForSelector('#session-search-results .gl-recent-group-label .gl-related-spin');
+  assert.deepEqual(await page.locator('#session-search-results .gl-recent-group-label').allTextContents(), ['Completed', 'Related']);
+  assert.equal(await page.locator('#session-search-results .gl-recent-summary').textContent(), '\u2026we should try the Qwen model next\u2026');
+  assert.equal(await page.locator('#session-search-results .gl-row').count(), 2);
   release();
-  await page.waitForFunction(() => document.querySelectorAll('#session-recent-list .gl-row').length === 4);
+  await page.waitForFunction(() => document.querySelectorAll('#session-search-results .gl-row').length === 4);
   assert.equal(await page.locator('.gl-related-spin').count(), 0);
   // Rows already shown above are not repeated under Related.
-  assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Run Qwen locally', 'Weekly planning', 'Local LLM benchmark', 'Ollama setup']);
+  assert.deepEqual(await page.locator('#session-search-results .gl-row-label').allTextContents(), ['Run Qwen locally', 'Weekly planning', 'Local LLM benchmark', 'Ollama setup']);
   assert.deepEqual(relatedQs, ['Qwen']);
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/launcher-search-related.png` });
-  await page.fill('#session-recent-search', '');
-  assert.equal(await page.locator('#session-recent-list .gl-recent-group-label', { hasText: 'Related' }).count(), 0);
+  await searchFor(page, '');
+  assert.equal(await page.locator('#session-search-results .gl-recent-group-label', { hasText: 'Related' }).count(), 0);
   await context.close();
 });
 
@@ -6440,10 +6451,10 @@ test('Search: a failed Related fetch shows the search error; nothing anywhere re
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
-  await page.fill('#session-recent-search', 'zzz');
+  await searchFor(page, 'zzz');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
   assert.match(await page.locator('#gl-error-text').textContent(), /search|502/i);
-  assert.equal(await page.locator('#session-recent-empty').textContent(), 'No matches');
+  assert.equal(await page.locator('#session-search-empty').textContent(), 'No matches');
   await context.close();
 });
 
@@ -6459,10 +6470,10 @@ test('Search offline: the loaded rows still filter and the failed box search sho
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
-  await page.fill('#session-recent-search', 'beta');
+  await searchFor(page, 'beta');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
   assert.match(await page.locator('#gl-error-text').textContent(), /^Offline$/);
-  assert.deepEqual(await page.locator('#session-recent-list .gl-row-label').allTextContents(), ['Beta']);
+  assert.deepEqual(await page.locator('#session-search-results .gl-row-label').allTextContents(), ['Beta']);
   await context.close();
 });
 
@@ -6647,13 +6658,13 @@ async function searchPage(serverRows) {
   await page.waitForSelector('#session-recent-list .gl-row');
   return { context, page };
 }
-const rowLabels = (page) => page.locator('#session-recent-list .gl-row-label').allTextContents();
+const rowLabels = (page) => page.locator('#session-search-results .gl-row-label').allTextContents();
 
 test('Search: a row the box returns for "cafe" (accented in the name) is shown, not hidden by the local filter', async () => {
   const { context, page } = await searchPage([SESS({ sessionId: 's9', name: 'Café résumé planning' })]);
   await page.click('#gl-tab-list');
-  await page.fill('#session-recent-search', 'cafe');
-  await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
+  await searchFor(page, 'cafe');
+  await page.waitForFunction(() => document.getElementById('session-search-results').textContent.includes('planning'));
   assert.deepEqual(await rowLabels(page), ['Café résumé planning']);
   await context.close();
 });
@@ -6661,10 +6672,10 @@ test('Search: a row the box returns for "cafe" (accented in the name) is shown, 
 test('Search: a multi-word query matches in any order, and a box row is shown even when the words need folding', async () => {
   const { context, page } = await searchPage([SESS({ sessionId: 's9', name: 'Café résumé planning' })]);
   await page.click('#gl-tab-list');
-  await page.fill('#session-recent-search', 'planning café');
-  await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
+  await searchFor(page, 'planning café');
+  await page.waitForFunction(() => document.getElementById('session-search-results').textContent.includes('planning'));
   assert.deepEqual(await rowLabels(page), ['Café résumé planning']);
-  await page.fill('#session-recent-search', 'alpha');
+  await searchFor(page, 'alpha');
   await page.waitForTimeout(400);
   assert.ok((await rowLabels(page)).includes('Alpha'), 'local rows still filter');
   await context.close();
@@ -6681,8 +6692,8 @@ test('Search: local rows use the same fold and all-words rule while the box has 
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
-  await page.fill('#session-recent-search', 'planning cafe');
-  await page.waitForFunction(() => document.getElementById('session-recent-list').textContent.includes('planning'));
+  await searchFor(page, 'planning cafe');
+  await page.waitForFunction(() => document.getElementById('session-search-results').textContent.includes('planning'));
   assert.deepEqual(await rowLabels(page), ['Café résumé planning']);
   await context.close();
 });
@@ -6701,11 +6712,13 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
   const page = await newSessionPage(context);
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
-  await page.fill('#session-recent-search', 'zzz');
+  await searchFor(page, 'zzz');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
   assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
+  // The banner stays readable while the popup is up: nothing is drawn over it.
+  assert.equal(await page.locator('#gl-error-text').evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true);
   mode = '500';
-  await page.fill('#session-recent-search', 'yyy');
+  await searchFor(page, 'yyy');
   await page.waitForFunction(() => document.getElementById('gl-error-text').textContent === "Couldn't search");
   await context.close();
 });
@@ -7168,7 +7181,7 @@ const tabState = (page) => page.evaluate(() => ({
   on: [...document.querySelectorAll('#gl-tabs button.on')].map((b) => b.textContent),
   detailMode: document.body.classList.contains('detail-mode'),
   form: !!document.getElementById('session-prompt').offsetParent,
-  list: !!document.getElementById('session-recent-search').offsetParent,
+  list: !!document.getElementById('gl-recent').offsetParent,
   chat: !!document.getElementById('detail-scroll').offsetParent,
 }));
 

@@ -93,6 +93,9 @@ const swipeHide = (page, name) => dragRow(page, name, 260);
 const until = async (fn) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail('condition never held'); };
 const refresh = async (page) => { await page.click('#gl-refresh-btn'); await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning')); };
 const detailOpen = (page) => page.evaluate(() => document.body.classList.contains('detail-mode'));
+/** Types into the search popup, opening it from the header first. */
+const search = async (page, q) => { if (!await page.locator('#search-pop').isVisible()) await page.click('#list-search-btn'); await page.fill('#session-recent-search', q); };
+const menuLabel = (page) => page.locator('#list-menu-btn b').textContent();
 const longPress = async (page, name) => {
   const b = await row(page, name).boundingBox();
   await page.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
@@ -294,9 +297,10 @@ test('Unhide all shows Unhid n; Undo restores every row with its expiry and send
 
 test('Unhide all is tappable under a search query (static header) and the folded Hidden group', async () => {
   const { context, page } = await setup(ALL, { seed: seedHidden([DONE, DONE2]) });
-  await page.fill('#session-recent-search', 'icon picker');
-  assert.equal(await page.locator('.gl-recent-group-head.static .gl-recent-group-action').count(), 1);
-  await page.locator('.gl-recent-group-head.static .gl-recent-group-action').click();
+  await search(page, 'icon picker');
+  const action = page.locator('#session-search-results .gl-recent-group-head.static .gl-recent-group-action');
+  assert.equal(await action.count(), 1);
+  await action.click();
   assert.equal(await groupOf(page, DONE.name), 'Completed');
   assert.equal(await page.locator('.gl-recent-group-label', { hasText: 'Hidden' }).count(), 0);
   await context.close();
@@ -393,17 +397,22 @@ test('a press that moves more than 10px is not a long press', async () => {
   await context.close();
 });
 
-const pickHideTime = async (page, label) => { await page.click('#recent-hide-time'); await page.locator('#hide-menu button', { hasText: label }).click(); };
+const pickHideTime = async (page, label) => {
+  await page.click('#list-menu-btn');
+  await page.locator('#list-times .list-chip', { hasText: label }).click();
+  await page.mouse.click(5, 5); // the backdrop, above the sheet
+  assert.equal(await page.locator('#list-menu').isVisible(), false);
+};
 
-test('the clock button sets the time every swipe hide uses, survives a reload, and No limit turns it off', async () => {
+test('the menu time chips set the time every swipe hide uses, survives a reload, and No limit turns it off', async () => {
   const { context, page } = await setup(ALL);
   await pickHideTime(page, '1 hour');
-  assert.equal(await page.locator('#recent-hide-time').textContent(), '1h');
+  assert.equal(await menuLabel(page), '1h');
   assert.equal(await groupOf(page, DONE.name), 'Completed', 'setting the time hides nothing');
   await page.reload();
   await page.waitForFunction(() => !!document.getElementById('session-project-pill').dataset.ready);
   await page.click('#gl-tab-list');
-  assert.equal(await page.locator('#recent-hide-time').textContent(), '1h');
+  assert.equal(await menuLabel(page), '1h');
   await dragRow(page, DONE.name, 260, { release: false });
   assert.equal(await row(page, DONE.name).evaluate((e) => e.parentElement.querySelector('.gl-swipe-back').textContent), 'Hide 1h');
   await page.mouse.up();
@@ -412,7 +421,7 @@ test('the clock button sets the time every swipe hide uses, survives a reload, a
   const end = (await store(page, UNTIL))[DONE.sessionId];
   assert.ok(end > now + 3500e3 && end <= now + 3600e3);
   await pickHideTime(page, 'No limit');
-  assert.equal(await page.locator('#recent-hide-time').textContent(), '');
+  assert.equal(await menuLabel(page), '');
   await swipeHide(page, DONE2.name);
   assert.deepEqual(Object.keys(await store(page, UNTIL)), [DONE.sessionId], 'already hidden rows keep their time, new ones get none');
   await page.clock.fastForward(3600e3 + 2000);
@@ -450,17 +459,17 @@ test('Undo of an unhide puts the time left back', async () => {
   await context.close();
 });
 
-test('a long-press time is for that row only, and the clock button afterwards sets the default without hiding a row', async () => {
+test('a long-press time is for that row only, and the menu chips afterwards sets the default without hiding a row', async () => {
   const { context, page } = await setup(ALL);
   await longPress(page, DONE.name);
   await page.mouse.up();
   await page.locator('#hide-menu button', { hasText: '1 hour' }).click();
-  assert.equal(await page.locator('#recent-hide-time').textContent(), '');
+  assert.equal(await menuLabel(page), '');
   await swipeHide(page, DONE2.name);
   assert.deepEqual(Object.keys(await store(page, UNTIL)), [DONE.sessionId]);
   const before = await store(page, UNTIL);
   await pickHideTime(page, '1 week');
   assert.deepEqual(await store(page, UNTIL), before);
-  assert.equal(await page.locator('#recent-hide-time').textContent(), '1w');
+  assert.equal(await menuLabel(page), '1w');
   await context.close();
 });

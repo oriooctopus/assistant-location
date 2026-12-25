@@ -86,10 +86,11 @@ test('strip hidden with only one project', async () => {
 test('filter combined with a typed search only shows that project', async () => {
   const { context, page } = await setup(ALL);
   await cellFor(page, 'alpha').click();
+  await page.click('#list-search-btn');
   await page.fill('#session-recent-search', 'thing');
   await page.waitForFunction(() => document.querySelector('#session-recent-search').value === 'thing');
   await page.waitForTimeout(1200); // debounce + server query round trip
-  const names = await rowNames(page);
+  const names = await page.locator('#session-search-results .gl-row-label').allTextContents();
   assert.ok(has(names, 'first thing') && has(names, 'second thing'));
   assert.ok(!has(names, 'only thing') && !has(names, 'gamma thing'), 'other projects absent: ' + names.join('|'));
   await context.close();

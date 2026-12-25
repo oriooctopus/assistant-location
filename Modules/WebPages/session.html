@@ -157,20 +157,19 @@
   .gl-sw-sheet-title { font-size: 15px; font-weight: 600; text-align: center; padding: 2px 16px 12px 16px; flex: 0 0 auto; }
   .tray-search-wrap { margin: 0 16px 12px 16px; position: relative; flex: 0 0 auto; }
   .tray-search-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--gl-text-dim); pointer-events: none; }
-  #session-recent-search-wrap { margin: 0 16px 10px 16px; }
-  #session-recent-search { min-height: 44px; padding-right: 64px; }
+  #session-recent-search-wrap { margin: 0; }
+  #session-recent-search { min-height: 46px; padding-right: 72px; }
   #session-recent-search:focus { outline: none; border-color: var(--gl-accent); }
   /* Clear x: the native cancel button is hidden (it renders inconsistently in
      WKWebView), so this one empties the box in a tap instead of backspacing. */
   #session-recent-search-clear {
-    position: absolute; right: 4px; top: 0; bottom: 0; margin: auto 0; width: 36px; height: 36px;
+    position: absolute; right: 1px; top: 0; bottom: 0; margin: auto 0; width: 44px; height: 44px; padding: 0;
     border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center;
   }
-  #session-recent-search-clear[hidden] { display: none; }
   #session-recent-search-clear svg { position: static; transform: none; width: 16px; height: 16px; }
   /* Spinner left of the clear x; margin auto centres it (global border-box makes a hand-computed offset drift). */
   #session-recent-search-wrap.searching::after {
-    content: ''; position: absolute; right: 42px; top: 0; bottom: 0; margin: auto 0; width: 14px; height: 14px;
+    content: ''; position: absolute; right: 48px; top: 0; bottom: 0; margin: auto 0; width: 14px; height: 14px;
     border: 2px solid rgba(127, 127, 127, 0.35); border-top-color: var(--gl-accent); border-radius: 50%;
     animation: glmicspin 0.8s linear infinite;
   }
@@ -443,11 +442,11 @@
   /* Search results and Related never fold: no chevron, and the header takes no taps. */
   .gl-recent-group-head.static { pointer-events: none; }
   /* A row with only a title centres on its avatar; taller rows stay top-aligned. */
-  :is(#session-recent-list, #session-starting-list) .gl-row.gl-row-single { align-items: center; }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-row.gl-row-single { align-items: center; }
   .gl-recent-group-label { font-size: 13px; font-weight: 600; color: var(--gl-text-dim); }
   .gl-recent-group-count { font-size: 13px; font-weight: 400; color: var(--gl-text-dim); opacity: 0.7; }
-  :is(#session-recent-list, #session-starting-list) .gl-row { align-items: flex-start; gap: 10px; padding-top: 11px; padding-bottom: 11px; }
-  :is(#session-recent-list, #session-starting-list) .gl-row > .gl-av { align-self: center; }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-row { align-items: flex-start; gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-row > .gl-av { align-self: center; }
   .gl-recent-glyph { flex: 0 0 auto; margin-left: auto; width: 14px; text-align: center; font-size: 13px; line-height: 20px; color: var(--gl-text-dim); }
   .gl-recent-glyph.idle { font-size: 24px; font-weight: 700; } /* the terminal rows' middle dot is a speck at 13px */
   .gl-recent-glyph.blocked { color: #E8915A; }
@@ -462,8 +461,8 @@
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   .gl-recent-age { flex: 0 0 auto; margin-left: -4px; min-width: 28px; white-space: nowrap; text-align: right; font-size: 13px; color: var(--gl-text-dim); line-height: 20px; }
-  :is(#session-recent-list, #session-starting-list) .gl-row { cursor: pointer; }
-  :is(#session-recent-list, #session-starting-list) .gl-row:active { background: rgba(127, 127, 127, 0.12); }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-row { cursor: pointer; }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-row:active { background: rgba(127, 127, 127, 0.12); }
   /* Swipe-to-close: the row slides left over a red "Close" backing. The wrapper
      (not the row) clips and owns the dividers, because the row itself moves.
      pan-y leaves vertical scrolling to the browser while horizontal moves reach
@@ -471,13 +470,13 @@
      dragging: at rest the row is see-through (translucent card), so an always-on
      backing would show through it. */
   .gl-swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  :is(#session-recent-list, #session-starting-list) .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-card > * + * { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   .gl-swipe > .gl-row { border-top: 0; }
   .gl-swipe-back { display: none; position: absolute; inset: 0; align-items: center; justify-content: flex-end; padding-right: 22px; background: var(--gl-danger); color: #fff; font-size: 15px; font-weight: 600; }
   .gl-swipe-back.hide { justify-content: flex-start; padding: 0 0 0 22px; background: var(--gl-accent); }
   .gl-swipe.dragging .gl-swipe-back { display: flex; }
   /* Id-qualified: the list's translucent :active highlight (set while the pointer is down, i.e. the whole drag) would otherwise win and let the red backing show through the row. */
-  :is(#session-recent-list, #session-starting-list) .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
+  :is(#session-recent-list, #session-starting-list, #session-search-results) .gl-swipe.dragging > .gl-row { background: var(--gl-surface); }
   /* Undo toast after a close. Bottom-centred; hidden in the detail view, where it would sit on the composer.
      Inverted (text colour as fill): with the card's own fill it read as one more list row. */
   #gl-close-toast {
@@ -708,16 +707,6 @@
   body.queue-on #sw-cells { padding-right: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   #sw-cells::-webkit-scrollbar { display: none; }
   /* Project filter on the Sessions list: the switcher's cells, one per project. 8px + the cell's own 8px puts the first avatar on the 16px gutter. */
-  /* Sort toggle above the list: Last used keeps the groups, Launched is one flat list by start time. */
-  #recent-top { display: flex; align-items: center; }
-  #recent-top > #session-recent-search-wrap { flex: 1 1 auto; min-width: 0; margin-right: 6px; }
-  #recent-sort, #recent-hide-time { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; margin: 0 0 10px 0; padding: 4px; min-height: 44px; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--gl-text-dim); }
-  #recent-hide-time { justify-content: flex-end; min-width: 44px; margin-right: 12px; }
-  #recent-hide-time.on { color: var(--gl-accent); font-weight: 600; }
-  #recent-hide-time svg { width: 18px; height: 18px; }
-  #recent-hide-time span:empty { display: none; }
-  #recent-sort:active, #recent-hide-time:active { opacity: 0.6; }
-  #recent-sort svg { width: 11px; height: 11px; }
   #recent-projects { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 0 8px 0; padding: 0 8px; }
   #recent-projects::-webkit-scrollbar { display: none; }
   #recent-projects.gl-hidden { display: none; }
@@ -789,6 +778,83 @@
   .gl-caught-check { width: 56px; height: 56px; border-radius: 28px; margin: 8px auto 0 auto; display: flex; align-items: center; justify-content: center; background: rgba(111, 191, 142, 0.15); color: #6FBF8E; }
   .gl-caught-check svg { width: 26px; height: 26px; }
   .gl-caught-title { font-size: 20px; font-weight: 600; text-align: center; margin: 20px 0; }
+  /* Sessions list header: search and menu sit before Refresh; select mode swaps the row for a count and an X. */
+  #list-actions, #select-cancel, #select-count { display: none; }
+  body[data-view="list"] .gl-header { gap: 8px; }
+  body[data-view="list"] .gl-header-title { text-align: left; min-width: 0; }
+  body[data-view="list"] .gl-tabs { width: 100%; max-width: 200px; }
+  body[data-view="list"] #list-actions { display: flex; align-items: center; flex: 0 0 auto; margin: -4px 0; }
+  body[data-view="list"] #gl-refresh-btn { width: 44px; height: 44px; margin: -4px -10px -4px -8px; }
+  .gl-hb { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
+  .gl-hb svg { width: 21px; height: 21px; flex: 0 0 auto; }
+  .gl-hb:active, .list-chip:active, #list-select:active, .select-btn:active:not(:disabled) { opacity: 0.6; }
+  #list-menu-btn span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 36px; min-width: 44px; border-radius: 18px; font-size: 13px; font-weight: 600; }
+  #list-menu-btn.on span { padding: 0 10px; color: var(--gl-accent); background: color-mix(in srgb, var(--gl-accent) 18%, transparent); }
+  body.selecting #gl-header-title, body.selecting #list-search-btn, body.selecting #list-menu-btn, body.selecting #gl-refresh-btn { display: none; }
+  body.selecting #list-actions { margin-right: -10px; }
+  body.selecting #select-cancel { display: flex; }
+  body.selecting #select-count { display: block; flex: 1 1 auto; text-align: left; font-size: 17px; line-height: 36px; }
+  .gl-hb, .gl-only-undo, #session-recent-search-clear, #select-time { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #gl-tip { position: fixed; z-index: 30; pointer-events: none; padding: 7px 12px; border-radius: 10px; white-space: nowrap; font-size: 13px; font-weight: 600; background: var(--gl-text); color: var(--gl-bg); }
+  #gl-tip[hidden] { display: none; }
+
+  #list-menu-backdrop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.5); }
+  #list-menu-backdrop[hidden], #search-backdrop[hidden] { display: none; }
+  body:has(#search-backdrop:not([hidden])) #gl-banners { position: sticky; top: var(--head-height); z-index: 11; background: var(--gl-bg); } /* seen on a scrolled list too; opaque so rows do not show through */
+  #list-menu { width: 100%; max-width: 430px; box-sizing: border-box; background: var(--gl-surface); border-radius: 22px 22px 0 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.45); }
+  .list-label { font-size: 13px; font-weight: 600; color: var(--gl-text-dim); padding: 20px 0 8px; }
+  .list-chips { display: flex; gap: 4px; }
+  .list-chip { flex: 1 1 auto; min-height: 44px; padding: 0 4px; border: 0; border-radius: 12px; background: rgba(127, 127, 127, 0.16); color: var(--gl-text); font-size: 13px; white-space: nowrap; }
+  #list-sort .list-chip { flex: 1 1 0; }
+  .list-chip.cur { background: color-mix(in srgb, var(--gl-accent) 22%, transparent); color: var(--gl-accent); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--gl-accent); }
+  #list-select { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 12px; padding: 0; border: 0; border-top: 1px solid rgba(127, 127, 127, 0.25); background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
+  #list-select svg { width: 20px; height: 20px; margin-left: -2px; /* its ink starts at the labels' edge */ color: var(--gl-text-dim); }
+
+  /* Search popup: over the list, above the keyboard (--vvh), its results scrolling inside. */
+  #search-backdrop { position: fixed; inset: 0; z-index: 10; }
+  /* Dims everything but the magnifier: the hole is this box, the dim is its shadow. */
+  #search-lit { position: absolute; border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.55); pointer-events: none; }
+  #list-search-btn.on { color: var(--gl-accent); background: rgba(127, 127, 127, 0.2); border-radius: 12px; }
+  #search-pop { position: absolute; left: 16px; right: 16px; top: var(--pop-top); max-width: 560px; margin: 0 auto; max-height: calc(var(--vvh, 100dvh) - var(--pop-top) - 12px); display: flex; flex-direction: column; padding: 10px; box-sizing: border-box; background: var(--gl-surface); border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 18px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65); }
+  #search-pop #session-recent-search-wrap { flex: 0 0 auto; }
+  #search-pop #session-recent-search { background: var(--gl-bg); }
+  #session-search-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  #session-search-results:not(:empty) { margin-top: 12px; }
+  #session-search-results .gl-card { margin: 0; background: var(--gl-bg); }
+  #session-search-results .gl-recent-group-head { padding: 0 6px; }
+
+  /* Wide screens: the menu drops from its button and search sits under its icon. */
+  @media (min-width: 700px) {
+    #list-menu-backdrop { display: block; background: none; }
+    #list-menu { position: absolute; top: var(--menu-top); right: var(--menu-right); width: 360px; padding-bottom: 8px; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 18px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65); }
+    #list-menu .tray-handle { display: none; }
+    #search-pop { left: auto; right: var(--pop-right); width: 480px; margin: 0; }
+    .select-btn { max-width: 200px; }
+  }
+
+  /* Select mode */
+  .gl-pick { flex: 0 0 22px; width: 22px; height: 22px; align-self: center; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(127, 127, 127, 0.6); display: flex; align-items: center; justify-content: center; }
+  .picked .gl-pick { background: var(--gl-accent); border-color: var(--gl-accent); }
+  .picked .gl-pick::after { content: ''; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: translateY(-1px) rotate(45deg); }
+  #session-recent-list .gl-row.picked { background: color-mix(in srgb, var(--gl-accent) 14%, transparent); }
+  #select-bar { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--gl-surface); border-top: 1px solid rgba(127, 127, 127, 0.3); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.4); }
+  body.selecting #select-bar { display: flex; justify-content: center; }
+  body.selecting #gl-recent { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  body.selecting #gl-close-toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .select-btn { flex: 1 1 0; min-height: 48px; padding: 0 8px; border: 0; border-radius: 12px; font-size: 15px; font-weight: 600; white-space: nowrap; background: rgba(127, 127, 127, 0.2); color: var(--gl-text); }
+  #select-only { background: var(--gl-accent); color: #fff; }
+  .select-btn:disabled { opacity: 0.4; cursor: default; }
+  #select-time { flex: 0 0 auto; min-width: 48px; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--gl-accent); background: color-mix(in srgb, var(--gl-accent) 18%, transparent); }
+  #select-time svg { width: 20px; height: 20px; }
+  #select-time span:empty { display: none; }
+
+  /* The running Show only, in the first group's heading. */
+  .gl-only { margin-left: auto; display: flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--gl-accent); pointer-events: auto; }
+  .gl-only > svg { width: 17px; height: 17px; }
+  .gl-only-undo { position: relative; z-index: 1; /* the card below overlaps the heading */ width: 44px; height: 44px; margin: -8px -12px -8px 0; display: flex; align-items: center; justify-content: center; }
+  .gl-only-undo svg { width: 20px; height: 20px; }
+  .gl-only + .gl-recent-group-action { margin-left: 0; }
+  .gl-recent-group-head:has(> .gl-only) { margin-top: 0; } /* pulled up, the sticky header covers the top of Show all */
   /* Opens under a finger still held down: without no-select, iOS selects the menu's text. */
   #sw-menu-backdrop, #hide-menu-backdrop { position: fixed; inset: 0; z-index: 12; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #sw-menu-backdrop[hidden], #hide-menu-backdrop[hidden] { display: none; }
@@ -978,6 +1044,12 @@
 <div class="gl-header">
   <button id="gl-back-btn" class="gl-back-btn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
   <span class="gl-header-title" id="gl-header-title"><div class="ics-tabs gl-tabs" id="gl-tabs" role="tablist"><button id="gl-tab-new" type="button" role="tab" aria-selected="true">New</button><button id="gl-tab-list" type="button" role="tab" aria-selected="false">Sessions</button></div></span>
+  <span id="select-count" class="gl-header-title" role="status"></span>
+  <span id="list-actions">
+    <button id="list-search-btn" class="gl-hb" type="button" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
+    <button id="list-menu-btn" class="gl-hb" type="button" aria-label="Menu"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><b></b></span></button>
+    <button id="select-cancel" class="gl-hb" type="button" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </span>
   <button id="gl-refresh-btn" class="gl-back-btn" type="button" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
 </div>
 
@@ -1100,20 +1172,38 @@
 </div>
 
 <div class="gl-body gl-hidden" id="gl-recent">
-  <div id="recent-top">
-  <div class="tray-search-wrap" id="session-recent-search-wrap">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-    <input id="session-recent-search" type="search" placeholder="Search sessions" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
-    <button id="session-recent-search-clear" type="button" aria-label="Clear" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
-  </div>
-  <button id="recent-sort" type="button" aria-label="Sort" data-sort="used"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10V2M1.5 4l2-2 2 2M8.5 2v8M6.5 8l2 2 2-2"/></svg><span></span></button>
-  <button id="recent-hide-time" type="button" aria-label="Hide time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span></span></button>
-  </div>
   <div id="recent-projects" class="gl-hidden"></div>
   <div id="session-recent-saved" class="gl-saved-mark gl-hidden">Saved copy</div>
   <div id="icon-bar-launcher" class="gl-ib gl-hidden"></div>
   <div id="session-recent-list"></div>
   <div id="session-recent-empty" class="gl-empty-state gl-hidden">No sessions yet.</div>
+  <div id="search-backdrop" hidden>
+    <div id="search-lit"></div>
+    <div id="search-pop">
+      <div class="tray-search-wrap" id="session-recent-search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="session-recent-search" type="search" placeholder="Search sessions" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <button id="session-recent-search-clear" type="button" aria-label="Clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+      </div>
+      <div id="session-search-results"></div>
+      <div id="session-search-empty" class="gl-empty-state gl-hidden"></div>
+    </div>
+  </div>
+  <div id="list-menu-backdrop" hidden>
+    <div id="list-menu">
+      <div class="tray-handle"></div>
+      <div class="list-label">Sort</div>
+      <div class="list-chips" id="list-sort"></div>
+      <div class="list-label">Hide time</div>
+      <div class="list-chips" id="list-times"></div>
+      <button id="list-select" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l2 2 3-3.5M3 17l2 2 3-3.5M12 6.5h9M12 17.5h9"/></svg>Select</button>
+    </div>
+  </div>
+  <div id="select-bar">
+    <button id="select-time" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span></span></button>
+    <button id="select-hide" class="select-btn" type="button"></button>
+    <button id="select-only" class="select-btn" type="button"></button>
+  </div>
 </div>
 
 <div id="gl-detail" class="gl-hidden">
@@ -1257,6 +1347,7 @@
 </div>
 
 <div id="hide-menu-backdrop" hidden><div id="hide-menu"></div></div>
+<div id="gl-tip" hidden></div>
 <div id="gl-bell-toast" class="gl-hidden" role="status"></div>
 <div id="gl-close-toast" class="gl-hidden" role="status"><span id="gl-close-toast-text"></span><button type="button" id="gl-close-toast-undo">Undo</button></div>
 <script>
@@ -1441,6 +1532,7 @@
     errorIsNetwork = false;
     errorTextEl.textContent = message;
     errorEl.classList.remove('gl-hidden');
+    placeSearch();
   }
   /** A failure for the banner in plain words: "Offline" when the request never reached the box, else the fixed phrase. The raw detail goes to the console only. */
   function showFail(message, err, source) {
@@ -1454,6 +1546,7 @@
     lastErrorSource = null;
     errorIsNetwork = false;
     errorEl.classList.add('gl-hidden');
+    placeSearch();
   }
   errorDismissBtn.addEventListener('click', function () { clearError(); });
 
@@ -4562,6 +4655,12 @@
     } else {
       delete hidden[id];
       delete untils[id];
+      var batch = readBatch(); // whatever unhides it, a session Show only unpinned gets its pin back
+      if (batch && batch.pins[id]) {
+        var restored = readPins();
+        restored[id] = batch.pins[id];
+        writePins(restored);
+      }
     }
     writeHidden(hidden);
     writeUntils(untils);
@@ -4577,15 +4676,57 @@
     }
     armHideTimer();
   }
-  function toggleHide(s) { setHidden(s, !readHidden()[rowSessionId(s)], hideTimeChoice().until()); }
+  function toggleHide(s) {
+    var on = !readHidden()[rowSessionId(s)];
+    if (on) dropFromBatch([rowSessionId(s)]);
+    setHidden(s, on, hideTimeChoice().until());
+  }
+  // The running "Show only": {ids it hid, until (0: no limit), pins it removed}. Unhiding one of those
+  // ids gives its pin back; the batch is over once none of them is hidden and listed.
+  var BATCH_KEY = 'gl-session-only-v1';
+  function readBatch() { return JSON.parse(localStorage.getItem(BATCH_KEY)); }
+  function writeBatch(b) { localStorage.setItem(BATCH_KEY, JSON.stringify(b)); }
+  function restoreRawBatch(raw) { if (raw === null) localStorage.removeItem(BATCH_KEY); else localStorage.setItem(BATCH_KEY, raw); }
+  function batchHidden(b) { var hidden = readHidden(); return b.ids.filter(function (id) { return hidden[id]; }); }
+  /** The batch's hidden sessions still on the list: one closed while hidden is gone from it. */
+  function batchListed(b) { var hidden = readHidden(); return batchHidden(b).filter(function (id) { return !isClosed(hidden[id]); }); }
+  /** A session the user hides by hand is no longer the batch's to bring back. */
+  function dropFromBatch(ids) {
+    var b = readBatch();
+    if (!b) return;
+    b.ids = b.ids.filter(function (id) { return ids.indexOf(id) === -1; });
+    ids.forEach(function (id) { delete b.pins[id]; });
+    writeBatch(b);
+  }
+  function unhideIds(ids) {
+    var hidden = readHidden();
+    ids.forEach(function (id) { setHidden(hidden[id], false); });
+  }
+  /** Snapshots these sessions' hide, time, pin and the batch; the returned function puts exactly that back. */
+  function undoPoint(ids) {
+    var hidden = readHidden(), untils = readUntils(), pins = readPins(), batch = localStorage.getItem(BATCH_KEY);
+    return function () {
+      ids.forEach(function (id) {
+        if (hidden[id]) setHidden(hidden[id], true, untils[id]);
+        else if (readHidden()[id]) setHidden(readHidden()[id], false);
+      });
+      var cur = readPins();
+      ids.forEach(function (id) { if (pins[id]) cur[id] = pins[id]; else delete cur[id]; });
+      writePins(cur);
+      restoreRawBatch(batch);
+      rerenderRecent();
+    };
+  }
   /** Ends every timed hide whose time has passed. Callers re-render. */
   function expireHides() {
     var untils = readUntils();
     var hidden = readHidden();
+    var due = [];
     Object.keys(untils).forEach(function (id) {
       if (untils[id] > Date.now()) return;
-      if (hidden[id]) setHidden(hidden[id], false); else { delete untils[id]; writeUntils(untils); }
+      if (hidden[id]) due.push(id); else { delete untils[id]; writeUntils(untils); }
     });
+    if (due.length) unhideIds(due);
   }
   var hideTimer = null;
   function armHideTimer() {
@@ -4826,10 +4967,50 @@
   var relatedTimer = null;
   var searchWrapEl = document.getElementById('session-recent-search-wrap');
   var searchClearEl = document.getElementById('session-recent-search-clear');
-  searchClearEl.addEventListener('click', function () {
-    recentSearchEl.value = '';
-    recentSearchEl.dispatchEvent(new Event('input'));
+  var searchBackdropEl = document.getElementById('search-backdrop');
+  var searchPopEl = document.getElementById('search-pop');
+  var searchResultsEl = document.getElementById('session-search-results');
+  var searchEmptyEl = document.getElementById('session-search-empty');
+  var searchScroll = 0; // the results keep their place across polls and a round trip into a chat
+  searchResultsEl.addEventListener('scroll', function () { searchScroll = searchResultsEl.scrollTop; });
+  var searchBtnEl = document.getElementById('list-search-btn');
+  var searchLitEl = document.getElementById('search-lit');
+  searchBtnEl.addEventListener('click', function () {
+    searchBackdropEl.hidden = false;
+    searchBtnEl.classList.add('on');
+    placeSearch();
+    recentSearchEl.focus(); // inside the tap, or iOS keeps the keyboard down
   });
+  // Below the header, or below an error banner while one is up: the popup must not cover it.
+  function placeSearch() {
+    if (searchBackdropEl.hidden) return;
+    var head = document.querySelector('.gl-header').getBoundingClientRect();
+    document.body.style.setProperty('--head-height', head.height + 'px');
+    var top = head.bottom - 14;
+    if (!errorEl.classList.contains('gl-hidden')) top = errorEl.getBoundingClientRect().bottom + 8;
+    searchPopEl.style.setProperty('--pop-top', top + 'px');
+    // Hidden with the header while a chat is open; this runs again when the list comes back.
+    var r = searchBtnEl.getBoundingClientRect();
+    ['left', 'top', 'width', 'height'].forEach(function (k) { searchLitEl.style[k] = r[k] + 'px'; });
+    searchPopEl.style.setProperty('--pop-right', (document.documentElement.clientWidth - r.right) + 'px');
+  }
+  window.addEventListener('resize', placeSearch);
+  function setQuery(v) {
+    recentSearchEl.value = v;
+    recentSearchEl.dispatchEvent(new Event('input'));
+  }
+  function closeSearch() {
+    setQuery('');
+    recentSearchEl.blur();
+    searchBackdropEl.hidden = true;
+    searchBtnEl.classList.remove('on');
+  }
+  searchClearEl.addEventListener('click', function () {
+    if (!recentSearchEl.value) { closeSearch(); return; }
+    setQuery('');
+    recentSearchEl.focus();
+  });
+  searchBackdropEl.addEventListener('click', function (e) { if (e.target === searchBackdropEl) closeSearch(); });
   // Same folding as the box's search: accents and case ignored, every whitespace-separated word must appear.
   function foldSearch(v) { return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   function recentQuery() { return recentSearchEl.value.trim(); }
@@ -4848,7 +5029,7 @@
     clearTimeout(relatedTimer);
     clearError('search');
     searchWrapEl.classList.toggle('searching', searchPending);
-    searchClearEl.hidden = !recentSearchEl.value;
+    searchScroll = 0;
     rerenderRecent();
     if (!q) return;
     searchTimer = setTimeout(function () {
@@ -5118,7 +5299,7 @@
     clearTimeout(closeToastTimer);
     toastUndo = null;
     closeToastEl.classList.add('gl-hidden');
-    recentListEl.style.paddingBottom = '';
+    recentListEl.style.paddingBottom = searchResultsEl.style.paddingBottom = '';
   }
   /** One toast at a time (a close or a hide): a second replaces it, while an earlier close keeps its own send timer. */
   function showToast(text, undo) {
@@ -5126,11 +5307,12 @@
     toastUndo = undo;
     closeToastTextEl.textContent = text;
     closeToastEl.classList.remove('gl-hidden');
-    recentListEl.style.paddingBottom = (closeToastEl.offsetHeight + 16) + 'px'; // the last row stays reachable above the toast
+    recentListEl.style.paddingBottom = searchResultsEl.style.paddingBottom = (closeToastEl.offsetHeight + 16) + 'px'; // the last row stays reachable above the toast
     closeToastTimer = setTimeout(hideCloseToast, CLOSE_UNDO_MS);
   }
   function commitClose(s) {
     var id = rowSessionId(s);
+    var batch = localStorage.getItem(BATCH_KEY);
     var closes = readCloses();
     closes[id] = { row: s, at: Date.now() };
     writeCloses(closes);
@@ -5141,6 +5323,7 @@
       var cur = readCloses();
       delete cur[id];
       writeCloses(cur);
+      restoreRawBatch(batch);
       rerenderRecent();
     });
     flushCloses();
@@ -5165,6 +5348,7 @@
     if (e.target === hideMenuBackdropEl && Date.now() - hideMenuOpenedAt > 350) closeHideMenu();
   });
   function hideSession(s, until) {
+    dropFromBatch([rowSessionId(s)]);
     setHidden(s, true, until);
     rerenderRecent();
     showToast('Hidden ' + (until ? shortLeft(until) + ' · ' : '') + (s.name || '(untitled)'), function () { setHidden(s, false); rerenderRecent(); });
@@ -5184,7 +5368,8 @@
   ];
   // The time every plain hide (swipe, switcher menu) uses, by its label. Kept on this phone until changed.
   var HIDE_TIME_KEY = 'gl-session-hide-time-v1';
-  var hideTimeEl = document.getElementById('recent-hide-time');
+  var menuBtnEl = document.getElementById('list-menu-btn');
+  var selectTimeEl = document.getElementById('select-time');
   function hideTimeChoice() {
     var label = localStorage.getItem(HIDE_TIME_KEY) || 'No limit';
     return HIDE_CHOICES.filter(function (c) { return c.label === label; })[0];
@@ -5192,19 +5377,59 @@
   function hideLabel() { return ('Hide ' + hideTimeChoice().short).trim(); }
   function paintHideTime() {
     var c = hideTimeChoice();
-    hideTimeEl.lastChild.textContent = c.short;
-    hideTimeEl.classList.toggle('on', !!c.short);
+    menuBtnEl.querySelector('b').textContent = c.short;
+    menuBtnEl.classList.toggle('on', !!c.short);
+    selectTimeEl.querySelector('span').textContent = c.short;
+    setName(menuBtnEl, c.short ? 'Menu, hides ' + c.label.toLowerCase() : 'Menu');
+    setName(selectTimeEl, 'Hide time, ' + c.label.toLowerCase());
   }
-  paintHideTime();
-  hideTimeEl.addEventListener('click', function () {
-    var r = hideTimeEl.getBoundingClientRect();
-    openHideMenu(null, r.right, r.bottom - 10);
+  function setHideTime(c) {
+    localStorage.setItem(HIDE_TIME_KEY, c.label);
+    paintHideTime();
+  }
+  selectTimeEl.addEventListener('click', function () {
+    var r = selectTimeEl.getBoundingClientRect();
+    openHideMenu(null, r.left + r.width / 2, r.top);
   });
+
+  // Icon buttons show their name on a long press (and on hover, through title); that release is not a tap.
+  var tipEl = document.getElementById('gl-tip');
+  function setName(el, name) { el.setAttribute('aria-label', name); el.title = name; }
+  function tipOnHold(el) {
+    var timer = null, held = false;
+    el.title = el.getAttribute('aria-label') || '';
+    el.addEventListener('pointerdown', function () {
+      held = false;
+      timer = setTimeout(function () {
+        held = true;
+        tipEl.textContent = el.getAttribute('aria-label');
+        tipEl.hidden = false;
+        var r = el.getBoundingClientRect();
+        tipEl.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tipEl.offsetWidth / 2, window.innerWidth - tipEl.offsetWidth - 8)) + 'px';
+        tipEl.style.top = (r.top - tipEl.offsetHeight - 8 > 0 ? r.top - tipEl.offsetHeight - 8 : r.bottom + 8) + 'px';
+      }, HIDE_LONG_PRESS_MS);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      el.addEventListener(ev, function () { clearTimeout(timer); tipEl.hidden = true; });
+    });
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    // Capture, so a held release never reaches the button's own handlers (the click's target is often the svg inside).
+    el.addEventListener('click', function (e) {
+      if (!held) return;
+      held = false;
+      e.stopImmediatePropagation();
+    }, true);
+    el.addEventListener('click', function (e) { e.stopPropagation(); }); // Show all sits inside a header that folds on click
+  }
+  ['list-search-btn', 'list-menu-btn', 'select-cancel', 'session-recent-search-clear', 'select-time'].forEach(function (id) { tipOnHold(document.getElementById(id)); });
+  paintHideTime();
+
   function unhideSession(s) {
     var until = readUntils()[rowSessionId(s)];
+    var batch = localStorage.getItem(BATCH_KEY);
     setHidden(s, false);
     rerenderRecent();
-    showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true, until); rerenderRecent(); });
+    showToast('Unhid ' + (s.name || '(untitled)'), function () { setHidden(s, true, until); restoreRawBatch(batch); rerenderRecent(); });
   }
   /** Shows items [{label, cur, run}] under the point (above it when there is no room below). */
   function showHideMenu(items, x, y) {
@@ -5231,8 +5456,7 @@
         cur: !s && c === hideTimeChoice(),
         run: function () {
           if (s) { hideSession(s, c.until()); return; }
-          localStorage.setItem(HIDE_TIME_KEY, c.label);
-          paintHideTime();
+          setHideTime(c);
         },
       };
     }), x, y);
@@ -5257,6 +5481,7 @@
   /** Hides a project's rows in one go; Undo shows them again and puts back their pins. */
   function hideProject(project, rows, until) {
     var pins = readPins();
+    dropFromBatch(rows.map(rowSessionId));
     rows.forEach(function (s) { setHidden(s, true, until); });
     rerenderRecent();
     showToast('Hidden ' + (until ? shortLeft(until) + ' · ' : '') + rows.length + ' in ' + project, function () {
@@ -5271,12 +5496,131 @@
     var hidden = readHidden();
     var untils = readUntils();
     var ids = Object.keys(hidden);
-    ids.forEach(function (id) { setHidden(hidden[id], false); });
+    var batch = localStorage.getItem(BATCH_KEY);
+    unhideIds(ids);
     rerenderRecent();
     showToast('Unhid ' + ids.length, function () {
       ids.forEach(function (id) { setHidden(hidden[id], true, untils[id]); });
+      restoreRawBatch(batch);
       rerenderRecent();
     });
+  }
+
+  // --- select mode: pick rows, then hide them or show only them ----
+  // The picks outlive a reload (sessionStorage); null means not selecting.
+  var SELECT_KEY = 'gl-session-select-v1';
+  var picks = JSON.parse(sessionStorage.getItem(SELECT_KEY));
+  var selectHideEl = document.getElementById('select-hide');
+  var selectOnlyEl = document.getElementById('select-only');
+  function paintSelect() {
+    document.body.classList.toggle('selecting', !!picks);
+    var n = picks ? picks.length : 0;
+    document.getElementById('select-count').textContent = picks ? n + ' picked' : '';
+    selectHideEl.textContent = 'Hide ' + n;
+    selectOnlyEl.textContent = 'Show only ' + n;
+    selectHideEl.disabled = selectOnlyEl.disabled = !n;
+  }
+  function setPicks(next) {
+    picks = next;
+    if (picks) sessionStorage.setItem(SELECT_KEY, JSON.stringify(picks)); else sessionStorage.removeItem(SELECT_KEY);
+    paintSelect();
+  }
+  function exitSelect() {
+    setPicks(null);
+    rerenderRecent();
+  }
+  paintSelect();
+  document.getElementById('select-cancel').addEventListener('click', exitSelect);
+  /** The row in select mode: a round checkbox, and a tap picks it instead of opening it. */
+  function pickWrap(s, row) {
+    var id = rowSessionId(s);
+    var wrap = document.createElement('div');
+    wrap.className = 'gl-swipe';
+    var box = document.createElement('span');
+    box.className = 'gl-pick';
+    row.insertBefore(box, row.firstChild);
+    row.setAttribute('role', 'checkbox');
+    function paint() {
+      var on = picks.indexOf(id) !== -1;
+      row.classList.toggle('picked', on);
+      row.setAttribute('aria-checked', String(on));
+    }
+    paint();
+    wrap.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    wrap.addEventListener('click', function (ev) {
+      ev.stopPropagation(); // the row's own listener opens the session
+      setPicks(picks.indexOf(id) === -1 ? picks.concat(id) : picks.filter(function (x) { return x !== id; }));
+      paint();
+    }, true);
+    wrap.appendChild(row);
+    return wrap;
+  }
+  /** The picked sessions among everything listed, hidden ones included. */
+  function pickedRows() { return recentAll.filter(function (s) { return picks.indexOf(rowSessionId(s)) !== -1; }); }
+  selectHideEl.addEventListener('click', function () {
+    var rows = pickedRows();
+    var ids = rows.map(rowSessionId);
+    var undo = undoPoint(ids);
+    var until = hideTimeChoice().until();
+    dropFromBatch(ids);
+    rows.forEach(function (s) { setHidden(s, true, until); });
+    exitSelect();
+    showToast('Hidden ' + (until ? shortLeft(until) + ' · ' : '') + rows.length + (rows.length === 1 ? ' session' : ' sessions'), undo);
+  });
+  selectOnlyEl.addEventListener('click', function () {
+    var keep = pickedRows();
+    var keepIds = keep.map(rowSessionId);
+    var batch = readBatch();
+    var old = batch ? batchListed(batch).filter(function (id) { return keepIds.indexOf(id) === -1; }) : [];
+    var hidden = readHidden();
+    // Every listed session that isn't picked, whatever the project filter shows, plus what the running batch still holds.
+    var rows = old.map(function (id) { return hidden[id]; }).concat(recentListed.filter(function (s) { return keepIds.indexOf(rowSessionId(s)) === -1; }));
+    var ids = rows.map(rowSessionId);
+    var undo = undoPoint(ids.concat(keepIds));
+    // Open, the Hidden group would leave everything just hidden on screen.
+    var foldsBefore = localStorage.getItem(COLLAPSED_KEY);
+    var folds = JSON.parse(foldsBefore || '{}');
+    folds.Hidden = 1;
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify(folds));
+    var unhide = keepIds.filter(function (id) { return hidden[id]; });
+    if (unhide.length) unhideIds(unhide);
+    var pins = readPins();
+    var lost = {};
+    ids.forEach(function (id) {
+      var pin = pins[id] || (batch && batch.pins[id]);
+      if (pin) lost[id] = pin;
+    });
+    var until = hideTimeChoice().until();
+    rows.forEach(function (s) { setHidden(s, true, until); });
+    writeBatch({ ids: ids, until: until, pins: lost });
+    exitSelect();
+    showToast('Showing only ' + keep.length, function () {
+      if (foldsBefore === null) localStorage.removeItem(COLLAPSED_KEY); else localStorage.setItem(COLLAPSED_KEY, foldsBefore);
+      undo();
+    });
+  });
+  function showAll() {
+    unhideIds(batchHidden(readBatch()));
+    localStorage.removeItem(BATCH_KEY);
+    rerenderRecent();
+  }
+  /** "4:42 PM" today, "Thu 9 AM" another day. */
+  function untilClock(until) {
+    var d = new Date(until);
+    var today = d.toDateString() === new Date().toDateString();
+    var time = d.toLocaleTimeString('en-US', today || d.getMinutes() ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
+    return (today ? '' : d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ') + time;
+  }
+  /** The crossed eye, how many are still hidden and until when, and Show all. */
+  function onlyEl(batch) {
+    var el = document.createElement('span');
+    el.className = 'gl-only';
+    el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3 3.8M6.6 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.7 9.7 0 0 0 4.2-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span></span><span class="gl-only-undo" role="button" tabindex="0" aria-label="Show all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg></span>';
+    el.children[1].textContent = batchListed(batch).length + (batch.until ? ' until ' + untilClock(batch.until) : '');
+    var undo = el.querySelector('.gl-only-undo');
+    tipOnHold(undo);
+    undo.addEventListener('click', showAll);
+    return el;
   }
 
   /** Sends every close whose undo window has ended and gives the younger ones a timer for the rest of it. Runs at boot, after each commit, on online/foreground, and on the offline retry. */
@@ -5312,7 +5656,7 @@
 
   // Collapsed groups live on this phone only: label -> 1.
   /** One list section: a header that folds its card (when `foldable`; search results always show). */
-  function recentGroupEl(labelText, members, foldable, action) {
+  function recentGroupEl(labelText, members, foldable, action, wrap) {
     var group = document.createElement('div');
     group.className = 'gl-recent-group';
     var head = document.createElement('button');
@@ -5340,7 +5684,7 @@
       head.insertBefore(count, head.querySelector('.gl-recent-group-action'));
       var card = document.createElement('div');
       card.className = 'gl-card';
-      members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(s.kind !== 'pending' && s.kind !== 'submission' ? swipeWrap(s, r) : r); });
+      members.forEach(function (s) { var r = renderRecentRow(s); card.appendChild(s.kind !== 'pending' && s.kind !== 'submission' ? wrap(s, r) : r); });
       group.appendChild(card);
     }
     if (foldable) {
@@ -5365,6 +5709,7 @@
   var recentProjectsEl = document.getElementById('recent-projects');
   var recentProject = '';
   var recentProjectsSig = '';
+  var recentAll = []; // every listed session, hidden ones included, whatever the project filter
   var recentListed = []; // the sessions the strip counts: hidden ones don't, so a fully hidden project has no cell
   function inRecentProject(s) { return !recentProject || projectOf(s) === recentProject; }
   function renderRecentProjects(sessions) {
@@ -5402,6 +5747,7 @@
       b.addEventListener('pointerdown', function (e) {
         held = false; sx = e.clientX; sy = e.clientY;
         clearTimeout(timer);
+        if (picks) return;
         timer = setTimeout(function () {
           if (!b.isConnected) return; // the strip was redrawn mid-press
           held = true;
@@ -5426,19 +5772,49 @@
   // Sort switch: 'used' (grouped, newest activity first) or 'launched' (flat, newest start first). Kept on this phone.
   var SORT_KEY = 'gl-session-sort-v1';
   var recentSort = localStorage.getItem(SORT_KEY) === 'launched' ? 'launched' : 'used';
-  var recentSortEl = document.getElementById('recent-sort');
   function sortAt(s) { return (recentSort === 'launched' ? s.startedAt || s.activityAt : s.activityAt || s.startedAt) || 0; }
-  function paintRecentSort() {
-    recentSortEl.dataset.sort = recentSort;
-    recentSortEl.lastChild.textContent = recentSort === 'launched' ? 'Launched' : 'Last used';
+
+  var listMenuEl = document.getElementById('list-menu-backdrop');
+  function chips(el, items) {
+    el.innerHTML = '';
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'list-chip' + (it.cur ? ' cur' : '');
+      b.setAttribute('aria-pressed', String(it.cur));
+      b.textContent = it.label;
+      b.addEventListener('click', it.run);
+      el.appendChild(b);
+    });
   }
-  paintRecentSort();
-  recentSortEl.addEventListener('click', function () {
-    recentSort = recentSort === 'launched' ? 'used' : 'launched';
-    localStorage.setItem(SORT_KEY, recentSort);
-    paintRecentSort();
+  function paintListMenu() {
+    chips(document.getElementById('list-sort'), [['used', 'Last used'], ['launched', 'Launched']].map(function (o) {
+      return { label: o[1], cur: recentSort === o[0], run: function () {
+        recentSort = o[0];
+        localStorage.setItem(SORT_KEY, recentSort);
+        paintListMenu();
+        rerenderRecent();
+      } };
+    }));
+    chips(document.getElementById('list-times'), HIDE_CHOICES.map(function (c) {
+      return { label: c.label, cur: c === hideTimeChoice(), run: function () { setHideTime(c); paintListMenu(); } };
+    }));
+  }
+  function closeListMenu() { listMenuEl.hidden = true; }
+  menuBtnEl.addEventListener('click', function () {
+    paintListMenu();
+    var r = menuBtnEl.getBoundingClientRect();
+    listMenuEl.style.setProperty('--menu-top', (r.bottom + 6) + 'px');
+    listMenuEl.style.setProperty('--menu-right', (document.documentElement.clientWidth - r.right) + 'px');
+    listMenuEl.hidden = false;
+  });
+  listMenuEl.addEventListener('click', function (e) { if (e.target === listMenuEl) closeListMenu(); });
+  document.getElementById('list-select').addEventListener('click', function () {
+    closeListMenu();
+    setPicks([]);
     rerenderRecent();
   });
+
   /**
    * The New tab's list of Starts that are not sessions yet: queued sends and
    * voice launches on this phone ('pending') plus the box's rows for Starts it
@@ -5454,7 +5830,7 @@
       var members = left.filter(g.match);
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
-      var built = recentGroupEl(g.label, members, false);
+      var built = recentGroupEl(g.label, members, false, null, swipeWrap);
       if (g.failed) built.label.classList.add('failed');
       startingListEl.appendChild(built.group);
     });
@@ -5473,21 +5849,10 @@
     if (swipeActive) { rerenderAfterSwipe = true; return []; } // the dragged row must outlive the poll
     expireHides();
     armHideTimer();
-    recentListEl.innerHTML = '';
-    var shown = [];
+    var batch = readBatch();
+    if (batch && !batchListed(batch).length) localStorage.removeItem(BATCH_KEY);
     // Not-yet-started rows live on New (renderStarting), so the Sessions list holds real sessions only.
     sessions = sessions.filter(notClosed).filter(function (s) { return s.kind !== 'submission'; });
-    var q = recentQuery();
-    var relatedShown = [];
-    if (!q && !sessions.length && !Object.keys(readPins()).map(function (id) { return readPins()[id]; }).concat(Object.keys(readHidden()).map(function (id) { return readHidden()[id]; })).filter(notClosed).length) {
-      recentEmptyEl.textContent = 'No sessions yet.';
-      recentProjectsEl.classList.add('gl-hidden');
-      recentListEl.classList.add('gl-hidden');
-      recentEmptyEl.classList.remove('gl-hidden');
-      return shown;
-    }
-    recentEmptyEl.classList.add('gl-hidden');
-    recentListEl.classList.remove('gl-hidden');
     // Pinned and Hidden rows the live list no longer carries show from their saved copy;
     // ones it does carry refresh that copy.
     sessions.forEach(function (s) { if (s.notify === true && s.kind !== 'pending' && s.kind !== 'submission') bellPin(s, false); });
@@ -5501,23 +5866,53 @@
         if (!sessions.some(function (s) { return m[2](s) && rowSessionId(s) === id; })) sessions.push(saved[id]);
       });
     });
-    renderRecentProjects(sessions);
-    sessions = sessions.filter(inRecentProject);
-    if (q) {
-      sessions = sessions.filter(function (s) { return matchesQuery(s, q); });
-      // Rows the box returned for this query are matches by definition; only the local rows are filtered here.
-      searchExtra.filter(notClosed).filter(inRecentProject).forEach(function (x) {
-        if (!sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) sessions.push(x);
-      });
-      relatedShown = relatedRows.filter(notClosed).filter(inRecentProject).filter(function (x) {
-        return !sessions.some(function (s) { return rowSessionId(s) === rowSessionId(x); });
-      });
-      if (!sessions.length && !relatedShown.length) {
-        recentEmptyEl.textContent = searchPending || relatedPending ? 'Searching…' : 'No matches';
-        recentEmptyEl.classList.remove('gl-hidden');
-        return shown;
-      }
+    recentAll = sessions;
+    // A pick whose session is gone is dropped. Before the first real list there is nothing to judge by.
+    if (picks && recentShown) {
+      var there = sessions.map(rowSessionId);
+      setPicks(picks.filter(function (id) { return there.indexOf(id) !== -1; }));
     }
+    renderSearch();
+    recentListEl.innerHTML = '';
+    recentEmptyEl.classList.toggle('gl-hidden', !!sessions.length);
+    recentListEl.classList.toggle('gl-hidden', !sessions.length);
+    renderRecentProjects(sessions);
+    if (!sessions.length) return [];
+    var shown = buildGroups(recentListEl, sessions.filter(inRecentProject), false, []);
+    batch = readBatch();
+    var head = batch && recentListEl.querySelector('.gl-recent-group-head');
+    if (head) head.insertBefore(onlyEl(batch), head.querySelector('.gl-recent-group-action'));
+    return shown;
+  }
+
+  /** The popup's results: the loaded rows that match, the box's matches, then Related. */
+  function renderSearch() {
+    var q = recentQuery();
+    searchResultsEl.innerHTML = '';
+    searchEmptyEl.classList.add('gl-hidden');
+    if (!q) return;
+    var found = recentAll.filter(inRecentProject).filter(function (s) { return matchesQuery(s, q); });
+    // Rows the box returned for this query are matches by definition; only the local rows are filtered here.
+    searchExtra.filter(notClosed).filter(inRecentProject).forEach(function (x) {
+      if (!found.some(function (s) { return rowSessionId(s) === rowSessionId(x); })) found.push(x);
+    });
+    var related = relatedRows.filter(notClosed).filter(inRecentProject).filter(function (x) {
+      return !found.some(function (s) { return rowSessionId(s) === rowSessionId(x); });
+    });
+    if (!found.length && !related.length) {
+      searchEmptyEl.textContent = searchPending || relatedPending ? 'Searching' : 'No matches';
+      searchEmptyEl.classList.remove('gl-hidden');
+      return;
+    }
+    buildGroups(searchResultsEl, found, true, related);
+    searchResultsEl.scrollTop = searchScroll;
+  }
+
+  /** Appends the grouped rows to `el`; returns the sessions in on-screen order. */
+  function buildGroups(el, sessions, searching, related) {
+    var shown = [];
+    var wrap = picks && !searching ? pickWrap : swipeWrap;
+    var batchOn = !searching && !!readBatch();
     var left = sessions.slice().sort(function (a, b) { return sortAt(b) - sortAt(a); });
     // Hidden matches before Terminal (which takes everything) but is appended after every other group.
     var lastGroupEl = null;
@@ -5530,24 +5925,25 @@
       left = left.filter(function (s) { return members.indexOf(s) === -1; });
       if (!members.length) return;
       shown = shown.concat(members.filter(function (s) { return s.kind !== 'pending' && s.kind !== 'submission'; }));
-      var built = recentGroupEl(g.label, members, !q, g.label === 'Hidden' ? { label: 'Unhide all', run: unhideAll } : null);
-      if (g.flat) built.group.removeChild(built.group.firstChild); // the switch already names this list
+      var built = recentGroupEl(g.label, members, !searching && !g.flat, g.label === 'Hidden' ? { label: 'Unhide all', run: unhideAll } : null, wrap);
+      // The sort chip already names the flat list; it keeps a header only to carry a running Show only.
+      if (g.flat && !batchOn) built.group.removeChild(built.group.firstChild);
       if (g.failed) built.label.classList.add('failed');
       if (g.label === 'Hidden') hiddenGroupEl = built.group;
       else if (g.last) lastGroupEl = built.group;
-      else recentListEl.appendChild(built.group);
+      else el.appendChild(built.group);
     });
-    if (lastGroupEl) recentListEl.appendChild(lastGroupEl);
-    if (hiddenGroupEl) recentListEl.appendChild(hiddenGroupEl);
-    if (q && (relatedShown.length || relatedPending)) {
-      shown = shown.concat(relatedShown);
-      var rbuilt = recentGroupEl('Related', relatedShown, false);
+    if (lastGroupEl) el.appendChild(lastGroupEl);
+    if (hiddenGroupEl) el.appendChild(hiddenGroupEl);
+    if (searching && (related.length || relatedPending)) {
+      shown = shown.concat(related);
+      var rbuilt = recentGroupEl('Related', related, false, null, wrap);
       if (relatedPending) {
         var spin = document.createElement('span');
         spin.className = 'gl-related-spin';
         rbuilt.label.appendChild(spin);
       }
-      recentListEl.appendChild(rbuilt.group);
+      el.appendChild(rbuilt.group);
     }
     return shown;
   }
@@ -7265,7 +7661,7 @@
   // Two in-page tabs: New (the launcher form) and Sessions (the list, plus the open chat or the caught-up view).
   // applyView derives which of new | list | detail is showing and owns the class toggles, top buttons and scroll
   // save/restore; a tab switch is local state only (nothing is closed, stopped or reloaded).
-  var tab = 'new';
+  var tab = picks ? 'list' : 'new'; // a reload mid-selection comes back to the list it was made on
   var shownView = null;
   var viewScroll = { 'new': 0, list: 0 };
   var savedDetail = null; // {d, top, stick}: the open chat's transcript scroll while another view shows
@@ -7283,11 +7679,15 @@
       placeTopButtons();
       // Native can switch the view (lock-screen shortcut, push tap) with a menu still open over the old one.
       closeHideMenu();
+      closeListMenu();
       closeSwitchMenu();
+      if (shownView === 'list' && picks) exitSelect();
+      document.body.dataset.view = v;
       launcherEl.classList.toggle('gl-hidden', v !== 'new');
       recentWrapEl.classList.toggle('gl-hidden', v !== 'list');
       detailEl.classList.toggle('gl-hidden', v !== 'detail');
       shownView = v;
+      if (v === 'list') { searchResultsEl.scrollTop = searchScroll; placeSearch(); }
       if (v !== 'detail') window.scrollTo(0, viewScroll[v]);
       else if (savedDetail && savedDetail.d === detail) {
         if (savedDetail.stick) scrollToBottom(); else detailScrollEl.scrollTop = savedDetail.top;

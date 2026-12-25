@@ -282,8 +282,9 @@ test('pinned and searched rows close too, and the pinned saved copy stays hidden
   assert.equal(await row(page, DONE.name).evaluate((e) => !!e.closest('.gl-recent-group')?.textContent.startsWith('Pinned')), true);
   await swipeClose(page, DONE.name);
   assert.equal(await visible(page, DONE.name), false);
+  await page.click('#list-search-btn');
   await page.fill('#session-recent-search', 'scenario');
   await page.waitForTimeout(200);
-  assert.equal(await row(page, DONE2.name).evaluate((e) => !!e.closest('.gl-swipe')), true);
+  assert.equal(await page.locator('#session-search-results .gl-row', { hasText: DONE2.name }).evaluate((e) => !!e.closest('.gl-swipe')), true);
   await context.close();
 });

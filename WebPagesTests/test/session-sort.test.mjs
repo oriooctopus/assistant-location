@@ -51,25 +51,36 @@ async function setup() {
 const names = (page) => page.$$eval('#session-recent-list .gl-row .gl-row-label', (els) => els.map((e) => e.textContent));
 const ages = (page) => page.$$eval('#session-recent-list .gl-row .gl-recent-age', (els) => els.map((e) => e.textContent));
 const heads = (page) => page.$$eval('#session-recent-list .gl-recent-group-label', (els) => els.map((e) => e.textContent));
-const pressed = (page) => page.$eval('#recent-sort', (e) => e.dataset.sort + ':' + e.textContent);
+/** The marked sort chip, read with the menu open. */
+const pressed = async (page) => {
+  await page.click('#list-menu-btn');
+  const label = await page.locator('#list-sort .list-chip.cur').textContent();
+  await page.mouse.click(5, 5);
+  return label;
+};
+const sortBy = async (page, label) => {
+  await page.click('#list-menu-btn');
+  await page.locator('#list-sort .list-chip', { hasText: label }).click();
+  await page.mouse.click(5, 5);
+};
 
 test('Launched: flat list by start time, ages show launch time; survives reload; Last used restores groups', async () => {
   const { context, page, open } = await setup();
-  assert.equal(await pressed(page), 'used:Last used');
+  assert.equal(await pressed(page), 'Last used');
   assert.deepEqual(await names(page), ['old launch', 'mid launch', 'fresh launch']); // Completed by activity, Working last
   assert.deepEqual(await heads(page), ['Completed', 'Working']);
 
-  await page.click('#recent-sort');
-  assert.equal(await pressed(page), 'launched:Launched');
+  await sortBy(page, 'Launched');
+  assert.equal(await pressed(page), 'Launched');
   assert.deepEqual(await names(page), ['fresh launch', 'mid launch', 'old launch']);
   assert.deepEqual(await ages(page), ['4m', '1h', '10h']);
   assert.deepEqual(await heads(page), []);
 
   await open();
-  assert.equal(await pressed(page), 'launched:Launched');
+  assert.equal(await pressed(page), 'Launched');
   assert.deepEqual(await names(page), ['fresh launch', 'mid launch', 'old launch']);
 
-  await page.click('#recent-sort');
+  await sortBy(page, 'Last used');
   assert.deepEqual(await names(page), ['old launch', 'mid launch', 'fresh launch']);
   assert.deepEqual(await ages(page), ['1m', '30m', '3m']);
   await context.close();
