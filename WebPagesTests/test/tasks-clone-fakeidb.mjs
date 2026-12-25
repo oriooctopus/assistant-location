@@ -15,13 +15,14 @@ export function makeIDB() {
         transaction(names) {
           const tx = {};
           let failed = null;
+          const writes = []; // applied together on commit, dropped on failure, as a real transaction
           tx.objectStore = (n) => ({
             get: (k) => mkReq(() => data.stores[n].get(k)),
             getAll: () => mkReq(() => [...data.stores[n].values()]),
-            put: (v, k) => { if (idb.failPut?.(n)) { failed = new Error('QuotaExceededError: ' + n); return; } const key = data.keyPaths[n] ? v[data.keyPaths[n]] : k; data.stores[n].set(key, structuredClone(v)); },
-            delete: (k) => { data.stores[n].delete(k); },
+            put: (v, k) => { if (idb.failPut?.(n)) { failed = new Error('QuotaExceededError: ' + n); return; } const key = data.keyPaths[n] ? v[data.keyPaths[n]] : k; const val = structuredClone(v); writes.push(() => data.stores[n].set(key, val)); },
+            delete: (k) => { writes.push(() => data.stores[n].delete(k)); },
           });
-          later(() => later(() => { if (failed) { tx.error = failed; tx.onerror && tx.onerror(); } else tx.oncomplete && tx.oncomplete(); }));
+          later(() => later(() => { if (failed) { tx.error = failed; tx.onerror && tx.onerror(); } else { writes.forEach((w) => w()); tx.oncomplete && tx.oncomplete(); } }));
           return tx;
         } };
       r.result = db;

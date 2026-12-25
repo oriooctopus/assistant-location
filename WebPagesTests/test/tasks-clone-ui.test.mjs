@@ -676,6 +676,54 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     assert.equal(await page.locator('.menu .mi.disabled[data-label="Clean up old tasks"]').count(), 1);
   });
 
+  it('attach fully offline: op and bytes both survive a reload and reach the server', async () => {
+    await add('Unplugged');
+    await idle();
+    await until(async () => (await mine()).length === 1, 'task on server');
+    await page.route('**/api/sync', (r) => r.abort());
+    await page.route('**/api/files/**', (r) => r.abort());
+    await attachViaMenu('Unplugged', { name: 'n.txt', mimeType: 'text/plain', buffer: Buffer.from('offline bytes') });
+    await rowOf('Unplugged').locator('.clip-pill.failed').waitFor();
+    await page.reload();
+    await rowOf('Unplugged').locator('.clip-pill').waitFor();
+    await page.unroute('**/api/sync'); await page.unroute('**/api/files/**');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const t = await until(async () => (await mine()).find((x) => x.attachments.length), 'op on server');
+    await until(async () => {
+      const r = await fetch(BASE + '/api/files/' + t.attachments[0].id, { headers: { Authorization: 'Bearer ' + SECRET } });
+      return r.status === 200 && (await r.text()) === 'offline bytes';
+    }, 'bytes on server');
+  });
+
+  it('rows cached by the v1 app load and render after the real upgrade, keeping the queued op', async () => {
+    await ctx.close();
+    ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(BASE + '/favicon.svg'); // our origin, without the app
+    const id = 'v1' + listId;
+    await page.evaluate((id) => new Promise((done) => {
+      const r = indexedDB.open('tasks-clone', 1);
+      r.onupgradeneeded = () => { for (const [n, k] of [['kv'], ['lists', 'id'], ['tasks', 'id'], ['outbox', 'q']]) r.result.createObjectStore(n, k && { keyPath: k }); };
+      r.onsuccess = () => {
+        const tx = r.result.transaction(['outbox', 'tasks'], 'readwrite');
+        tx.objectStore('outbox').put({ q: 0, opId: 'op' + id, ts: Date.now(), type: 'list.create', id, title: 'kept from v1' });
+        tx.objectStore('tasks').put({ id: 't' + id, listId: id, parentId: null, title: 'cached v1 row', details: '', dueDate: null, dueTime: null, repeat: null, starred: false, starredAt: null, position: 1, completed: false, completedAt: null, deleted: false, createdAt: 1, spawnedId: null, updatedAt: {}, seq: 1 });
+        tx.oncomplete = () => { r.result.close(); done(); };
+      };
+      localStorage.setItem('tasks.prefs.v1', JSON.stringify({ view: 'lists', shown: [id], done: {} }));
+    }), id);
+    await page.route('**/api/sync', (r) => r.abort());
+    await page.goto(BASE + '/');
+    await until(async () => errors.length || await rowOf('cached v1 row').count(), 'cached row');
+    assert.deepEqual(errors, []);
+    assert.equal(await page.evaluate(() => window.TasksStore.status().pending), 1);
+    await page.unroute('**/api/sync');
+    await page.evaluate(() => window.TasksStore.sync());
+    await until(async () => (await serverState()).lists.some((l) => l.id === id), 'queued v1 op on server');
+  });
+
   it('attach offline keeps the file across a reload and uploads it once back online', async () => {
     await add('Filed');
     await idle();

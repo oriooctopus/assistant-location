@@ -21,6 +21,16 @@ const order = (parent = null) => C.siblings(S, 'L', parent).map((t) => t.title);
 beforeEach(() => { S = C.newState(); n = 0; C.env.now = () => 1_700_000_000_000; op('list.create', { id: 'L', title: 'A' }); op('list.create', { id: 'M', title: 'B' }); });
 
 describe('tasks core', () => {
+  it('staleTasks: this list only, over 30 days, never a parent with an open repeating subtask', () => {
+    const ago = (d) => C.addDays(C.today(), -d);
+    mk('edge', { dueDate: ago(30) }); mk('over', { dueDate: ago(31) });
+    const p = mk('parent', { dueDate: ago(40) });
+    mk('repeats', { parentId: p, dueDate: ago(1), repeat: { freq: 'daily', interval: 1, end: { type: 'never' } } });
+    op('task.create', { id: 'other', listId: 'M', title: 'other list', dueDate: ago(40) });
+    const got = C.staleTasks(S, 'L');
+    assert.deepEqual(got.roots.map((t) => t.title), ['over']);
+    assert.equal(got.count, 1);
+  });
   it('create places at the end by default, first with afterId null, after a sibling with its id', () => {
     mk('a'); mk('b'); mk('c', { afterId: null }); mk('d', { afterId: 't0' });
     assert.deepEqual(order(), ['c', 'a', 'd', 'b']);

@@ -67,6 +67,11 @@ function fileServer() {
   };
   return { fetch, got: srv.got, files, state, puts };
 }
+const rows = (dbName, store) => new Promise((done) => {
+  const r = indexedDB.open(dbName, 2);
+  r.onsuccess = () => { const q = r.result.transaction(store, 'readonly').objectStore(store).getAll(); q.onsuccess = () => done(q.result); };
+});
+const tick = () => new Promise((r) => setTimeout(r, 30));
 const textFile = { name: 'a.txt', type: 'text/plain', size: 5, arrayBuffer: async () => new TextEncoder().encode('bytes').buffer };
 
 describe('attachment uploads', () => {
@@ -86,6 +91,7 @@ describe('attachment uploads', () => {
     await second.sync(); await second.retryUploads(); await second.idle();
     assert.equal(srv.files.get(meta.id), 'bytes');
     assert.equal(second.uploadState(meta.id), null);
+    assert.deepEqual(await rows(dbName, 'uploads'), [], 'the upload marker is gone');
     second.stop();
   });
   it('a server error backs off per file, doubling up to an hour; Retry resets it', async () => {
@@ -171,5 +177,65 @@ describe('a failing IndexedDB', () => {
     await s.sync(); await s.idle();
     assert.deepEqual(s.state().tasks.T.attachments, []);
     assert.equal(s.state().tasks.T.deadline, null);
+  });
+});
+
+describe('attach is sent only once it is on disk', () => {
+  // A dispatch just before leaves a sync waiting on the older write: the case that sent the attach early.
+  const setup = async (dbName) => {
+    const srv = fileServer(); srv.state.down = false;
+    // The task comes down from the server, so it stays in the view once the outbox is empty.
+    const row = { id: 'T', listId: 'L', parentId: null, title: 'x', attachments: [], deadline: null, updatedAt: {} };
+    const s = D.create({ token: 't', dbName, fetch: async (url, o) => {
+      const r = await srv.fetch(url, o);
+      if (url.includes('api/files/') || !o.body.includes('"seed"')) return r;
+      return { ok: true, json: async () => ({ ...(await r.json()), tasks: [row] }) };
+    } });
+    await s.ready();
+    s.dispatch('list.create', { id: 'L', title: 'seed' });
+    await s.sync(); await s.idle(); await tick();
+    s.dispatch('list.create', { id: 'M', title: 'M' });
+    return { srv, s, attachSent: () => srv.got.filter((o) => o.type === 'task.attach').length };
+  };
+  it('shows the file at once but holds the op and bytes until the write commits', async () => {
+    const { srv, s, attachSent } = await setup('data-test-held');
+    let read;
+    const meta = s.attach('T', { ...textFile, arrayBuffer: () => new Promise((r) => { read = r; }) });
+    s.dispatch('task.update', { id: 'T', fields: { title: 'after' } });
+    assert.equal(s.state().tasks.T.attachments.length, 1);
+    await tick();
+    assert.equal(attachSent(), 0);
+    assert.equal(srv.puts.length, 0);
+    assert.equal(s.uploadState(meta.id), 'uploading');
+    read(await textFile.arrayBuffer());
+    await s.idle(); await tick(); await s.sync(); await s.idle(); await tick();
+    assert.equal(attachSent(), 1);
+    assert.equal(srv.files.get(meta.id), 'bytes');
+    assert.deepEqual(srv.got.slice(-3).map((o) => o.type), ['list.create', 'task.attach', 'task.update'], 'order kept');
+    assert.deepEqual(await rows('data-test-held', 'outbox'), []);
+  });
+  it('a failed local write takes the file back and sends nothing', async () => {
+    const { srv, s, attachSent } = await setup('data-test-attfail');
+    indexedDB.failPut = (n) => n === 'files';
+    try {
+      const meta = s.attach('T', textFile);
+      assert.equal(s.state().tasks.T.attachments.length, 1);
+      await s.sync(); await s.idle(); await tick(); await s.sync(); await s.idle();
+      assert.equal(attachSent(), 0);
+      assert.equal(srv.puts.length, 0);
+      assert.deepEqual(s.state().tasks.T.attachments, []);
+      assert.equal(s.uploadState(meta.id), null);
+      assert.equal(s.status().pending, 0);
+      assert.match(s.status().rejects[0].error, /a\.txt: QuotaExceededError/);
+      assert.deepEqual(await rows('data-test-attfail', 'outbox'), []);
+    } finally { indexedDB.failPut = null; }
+  });
+  it('an attach that cannot even be queued leaves no pending upload', async () => {
+    const { s } = await setup('data-test-attthrow');
+    const { applyOp, uuid } = C;
+    C.applyOp = () => { throw new Error('bad op'); };
+    C.uuid = () => 'never-queued';
+    try { assert.throws(() => s.attach('T', textFile), /bad op/); } finally { C.applyOp = applyOp; C.uuid = uuid; }
+    assert.equal(s.uploadState('never-queued'), null);
   });
 });

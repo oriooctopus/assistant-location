@@ -42,7 +42,7 @@
 .m-details { font-size: 14px; line-height: 20px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-chip { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; line-height: 16px; color: var(--text-2); }
 .m-chip .ic, .m-chip svg { width: 14px; height: 14px; }
-.m-chip.overdue { color: var(--danger); border-color: currentColor; }
+.m-chip.overdue { color: var(--danger); border-color: var(--border); }
 .m-chip.set { color: var(--primary); border-color: var(--primary); }
 .m-star { width: 44px; height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); margin-top: -2px; }
 .m-star.on { color: #f9ab00; }
@@ -94,7 +94,7 @@
 .m-d-details { flex: 1; min-width: 0; border: 0; background: none; outline: none; resize: none; color: var(--text); padding: 4px 0; line-height: 24px; font-family: inherit; overflow: hidden; }
 .m-d-date { align-items: center; color: var(--text); } .m-d-date > .ic { margin-top: 0; }
 .m-d-date .m-chip { margin-top: 0; height: 32px; border-radius: 16px; padding: 0 12px; font-size: 14px; color: var(--primary); border-color: var(--primary); }
-.m-d-date .m-chip.overdue { color: var(--danger); border-color: currentColor; }
+.m-d-date .m-chip.overdue { color: var(--danger); border-color: var(--border); }
 .m-d-date .icon-btn { margin-left: auto; }
 .m-d-ph { color: var(--text-2); }
 .m-d-rep { min-height: 32px; color: var(--text-2); align-items: center; padding-top: 0; }
@@ -143,7 +143,7 @@
 .is-mobile .m-chips .clip-pill .ic, .is-mobile .m-chips .clip-pill svg { width: 14px; height: 14px; }
 .m-d-date .chip { display: inline-flex; align-items: center; margin: 0; height: 32px; padding: 0 8px 0 12px; border: 1px solid var(--border); border-radius: 16px; font-size: 14px; color: var(--text); }
 .m-d-date .dl-chip { color: var(--primary); border-color: var(--primary); }
-.m-d-date .dl-chip.overdue { color: var(--danger); border-color: currentColor; }
+.m-d-date .dl-chip.overdue { color: var(--danger); border-color: var(--border); }
 .m-d-date .chip-x { padding: 0 4px; }
 .m-d-files { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .m-d-files .icon-btn { margin-left: 0; }

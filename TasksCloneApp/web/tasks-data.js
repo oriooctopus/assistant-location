@@ -38,7 +38,7 @@
 
   function create(cfg) {
     var db, base = C.newState(), view = C.newState(), outbox = [], cursor = 0, qn = 0;
-    var back = {}, tried = {}; // per file id: upload back-off after server errors, and what this pass has sent
+    var back = {}, tried = {}, writing = {}; // per file id: upload back-off, sent this pass, bytes not yet on disk
     var pending = {}, uploader = null, listeners = [], synced = false, syncing = null, lastError = null, rejects = [], wq = Promise.resolve(), timer = null;
     var url = function (p) { return (cfg.baseUrl || '.') + '/' + p; };
     var headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token };
@@ -92,10 +92,12 @@
 
     // ---------------- attachment bytes ----------------
     // `files` caches bytes by file id (ArrayBuffer: WebKit cannot always store a Blob); `uploads` lists the ids
-    // the server has not acknowledged. Both are written in the same transaction as the attach op.
+    // the server has not acknowledged. Both are written in the same transaction as the attach op, and until that
+    // commits the op shows in the view but is `held`: neither it (nor anything after it) nor the file is sent.
     function attach(taskId, file) {
       var meta = { id: C.uuid(), name: file.name.slice(-C.LIMITS.fileName), mime: file.type, size: file.size };
       var rec = enqueue('task.attach', { id: taskId, file: meta });
+      rec.held = writing[meta.id] = true;
       pending[meta.id] = 'uploading';
       persist(async function () {
         try {
@@ -103,13 +105,17 @@
           var tx = db.transaction(['files', 'uploads', 'outbox'], 'readwrite');
           tx.objectStore('files').put({ buf: buf, mime: meta.mime }, meta.id);
           tx.objectStore('uploads').put(meta.id, meta.id);
-          tx.objectStore('outbox').put(rec);
+          var stored = Object.assign({}, rec); delete stored.held;
+          tx.objectStore('outbox').put(stored);
           await txDone(tx);
+          delete rec.held; delete writing[meta.id];
+          sync(); // not awaited: it waits for this write itself
         } catch (e) { // unreadable file or full disk: take the chip back and say why
-          delete pending[meta.id];
+          delete pending[meta.id]; delete writing[meta.id];
           outbox = outbox.filter(function (o) { return o !== rec; });
           rejects.push({ type: rec.type, error: meta.name + ': ' + ((e && e.message) || e), op: rec });
           rebuild(); emit();
+          sync(); // whatever was waiting behind it can go
         }
       });
       emit();
@@ -134,7 +140,7 @@
       tried = {};
       uploader = (async function () {
         var id;
-        var due = function (k) { return !tried[k] && !(back[k] && back[k].until > Date.now()); };
+        var due = function (k) { return !tried[k] && !writing[k] && !(back[k] && back[k].until > Date.now()); };
         try {
           await wq;
           while ((id = Object.keys(pending).find(due))) {
@@ -184,7 +190,7 @@
     // The longest prefix of the outbox that fits one request.
     function nextBatch() {
       var sent = [], chars = 0;
-      for (var i = 0; i < outbox.length && sent.length < BATCH; i++) {
+      for (var i = 0; i < outbox.length && sent.length < BATCH && !outbox[i].held; i++) {
         chars += JSON.stringify(outbox[i]).length;
         if (chars > BATCH_CHARS) break;
         sent.push(outbox[i]);
@@ -208,7 +214,7 @@
           for (;;) {
             await wq;
             var sent = nextBatch();
-            if (!sent.length && outbox.length) { await dropOversized(); continue; }
+            if (!sent.length && outbox.length) { if (!outbox[0].held) await dropOversized(); continue; } // held: the wait above covers its write
             var j;
             try { j = await post(sent.map(function (o) { var c = Object.assign({}, o); delete c.q; return c; })); }
             catch (e) { lastError = e.message || String(e); emit(); return; }
