@@ -9,7 +9,7 @@
   'use strict';
 
   // Mirrors the server's validation (tasks-clone/store.mjs, repeat.mjs): longer text or a bigger interval is rejected there.
-  var LIMITS = { title: 1000, details: 100000, interval: 999 };
+  var LIMITS = { title: 1000, details: 100000, interval: 999, file: 25 * 1024 * 1024, fileName: 255 };
   function clampInterval(v) { v = parseInt(v, 10); return Math.min(LIMITS.interval, Math.max(1, v || 1)); }
 
   var env = { now: function () { return Date.now(); }, uid: uuid };
@@ -103,12 +103,25 @@
     var due = op.dueDate || null;
     return { id: op.id, listId: op.listId, parentId: op.parentId || null, title: op.title || '', details: op.details || '',
       dueDate: due, dueTime: due ? op.dueTime || null : null, repeat: due ? op.repeat || null : null,
+      deadline: op.deadline || null, attachments: [],
       starred: !!op.starred, starredAt: op.starred ? op.ts : null, position: position, completed: false, completedAt: null,
       deleted: false, createdAt: op.ts, spawnedId: null, updatedAt: {}, seq: 0 };
   }
   function tombstone(S, id, ts) {
     patchTask(S, id, { deleted: true, deletedAt: ts });
     children(S, id).forEach(function (c) { patchTask(S, c.id, { deleted: true, deletedAt: ts }); });
+  }
+
+  // Merged per file id, so two devices adding offline both keep theirs, and a detach outlives an older attach.
+  function setAttachment(S, taskId, fileId, file, ts) {
+    var t = S.tasks[taskId]; if (!t) return;
+    var key = 'att:' + fileId;
+    if ((t.updatedAt[key] || 0) > ts) return;
+    var at = -1; t.attachments.forEach(function (a, i) { if (a.id === fileId) at = i; });
+    var next = t.attachments.filter(function (a) { return a.id !== fileId; });
+    if (file) next.splice(at < 0 ? next.length : at, 0, file);
+    var stamps = Object.assign({}, t.updatedAt); stamps[key] = ts;
+    patchTask(S, taskId, { attachments: next, updatedAt: stamps });
   }
 
   // Optimistic twin of the server handlers. A no-op (unknown id, rule violation) is silent
@@ -163,6 +176,8 @@
       var s = t.spawnedId && S.tasks[t.spawnedId];
       if (s && !s.deleted && !s.completed) tombstone(S, s.id, op.ts);
     },
+    'task.attach': function (S, op) { setAttachment(S, op.id, op.file.id, op.file, op.ts); },
+    'task.detach': function (S, op) { setAttachment(S, op.id, op.fileId, null, op.ts); },
     'task.delete': function (S, op) { if (S.tasks[op.id]) tombstone(S, op.id, op.ts); },
     'task.restore': function (S, op) {
       var t = S.tasks[op.id]; if (!t) return;
@@ -219,7 +234,19 @@
     if (a.starred !== b.starred) return a.starred ? -1 : 1;
     return ((b.starredAt || 0) - (a.starredAt || 0)) || byPos(a, b);
   }
-  var SORTS = { my: byPos, date: cmpDate, starred: cmpStar, title: cmpTitle };
+  function cmpDeadline(a, b) {
+    if (a.deadline === b.deadline) return byPos(a, b);
+    if (!a.deadline) return 1; if (!b.deadline) return -1;
+    return a.deadline < b.deadline ? -1 : 1;
+  }
+  var SORTS = { my: byPos, date: cmpDate, deadline: cmpDeadline, starred: cmpStar, title: cmpTitle };
+  // The heading a task sits under when sorted by deadline.
+  function deadlineGroup(d) {
+    if (!d) return { label: 'No deadline', overdue: false };
+    var t = today();
+    if (d < t) return { label: 'Overdue', overdue: true };
+    return { label: d === t || d === addDays(t, 1) ? 'Due ' + dateLabel(d).toLowerCase() : dateLabel(d), overdue: false };
+  }
 
   // One list column: open top-level tasks (sorted per mode) with their open subtasks,
   // and the completed tasks, newest first.
@@ -228,7 +255,7 @@
     var subs = {};
     tasks.forEach(function (t) { if (t.parentId && !t.completed) (subs[t.parentId] = subs[t.parentId] || []).push(t); });
     var open = tasks.filter(function (t) { return !t.completed && !t.parentId; }).sort(SORTS[list.sort] || byPos)
-      .map(function (t) { return { task: t, subs: (subs[t.id] || []).sort(byPos) }; });
+      .map(function (t) { return { task: t, subs: (subs[t.id] || []).sort(byPos), group: list.sort === 'deadline' ? deadlineGroup(t.deadline) : null }; });
     var done = tasks.filter(function (t) { return t.completed; }).sort(function (a, b) { return (b.completedAt - a.completedAt) || byPos(a, b); });
     return { open: open, done: done };
   }
@@ -256,6 +283,32 @@
     var n = new Date(env.now());
     return t.dueDate < today() || (t.dueDate === today() && !!t.dueTime && t.dueTime < pad(n.getHours()) + ':' + pad(n.getMinutes()));
   }
+  // The chip under a task's title: "Due tomorrow", "Due 3 days ago", "Due Sun, Jan 3".
+  function deadlineLabel(d) {
+    var days = Math.round((parseDate(d) - parseDate(today())) / 86400000);
+    if (days < -1) return 'Due ' + -days + ' days ago';
+    var s = dateLabel(d);
+    return 'Due ' + (days >= -1 && days <= 1 ? s.toLowerCase() : s);
+  }
+  // Uncompleted tasks due over 30 days ago. A repeating task (or a parent whose completion would cascade onto one)
+  // is left alone, since completing it would spawn the next instance. Subtasks of a picked parent go with it.
+  function staleTasks(S, listId) {
+    var limit = addDays(today(), -30);
+    var open = allTasks(S).filter(function (t) { return t.listId === listId && taskLive(S, t) && !t.completed; });
+    var old = open.filter(function (t) {
+      return t.dueDate && t.dueDate < limit && !t.repeat && !children(S, t.id).some(function (c) { return !c.completed && c.repeat; });
+    });
+    var ids = {}; old.forEach(function (t) { ids[t.id] = true; });
+    var roots = old.filter(function (t) { return !ids[t.parentId]; });
+    var rootIds = {}; roots.forEach(function (t) { rootIds[t.id] = true; });
+    return { roots: roots, count: open.filter(function (t) { return rootIds[t.id] || rootIds[t.parentId]; }).length };
+  }
+  // "Later today": the first full hour at least two hours from now, or null when that is already tomorrow.
+  function laterToday() {
+    var n = new Date(env.now()), d = new Date(n.getTime() + 2 * 3600000);
+    if (d.getMinutes() || d.getSeconds() || d.getMilliseconds()) d = new Date(d.getTime() + 3600000);
+    return ymd(d) === ymd(n) ? pad(d.getHours()) + ':00' : null;
+  }
   function repeatLabel(r) {
     if (!r) return '';
     var unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[r.freq];
@@ -268,6 +321,6 @@
 
   return { LIMITS: LIMITS, clampInterval: clampInterval, env: env, uuid: uuid, ymd: ymd, today: today, addDays: addDays, parseDate: parseDate, nextOccurrence: nextOccurrence,
     newState: newState, copyState: copyState, applyOp: applyOp, makeOp: makeOp, liveLists: liveLists, listView: listView,
-    starredView: starredView, children: children, siblings: siblings, taskLive: taskLive, listLive: listLive, allTasks: allTasks,
+    starredView: starredView, deadlineGroup: deadlineGroup, deadlineLabel: deadlineLabel, staleTasks: staleTasks, laterToday: laterToday, children: children, siblings: siblings, taskLive: taskLive, listLive: listLive, allTasks: allTasks,
     dateLabel: dateLabel, timeLabel: timeLabel, overdue: overdue, repeatLabel: repeatLabel, DAY: DAY, MON: MON, SORTS: Object.keys(SORTS) };
 });

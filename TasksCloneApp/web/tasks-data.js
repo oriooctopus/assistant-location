@@ -15,22 +15,30 @@
   function txDone(tx) {
     return new Promise(function (res, rej) { tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; tx.onabort = function () { rej(tx.error); }; });
   }
-  function openDb(name) {
+  function openDb(name, onBlocked) {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open(name, 1);
-      r.onupgradeneeded = function () {
+      var r = indexedDB.open(name, 2);
+      // Each version only adds its own stores: an existing outbox must survive every upgrade.
+      r.onupgradeneeded = function (e) {
         var d = r.result;
-        d.createObjectStore('kv'); d.createObjectStore('lists', { keyPath: 'id' });
-        d.createObjectStore('tasks', { keyPath: 'id' }); d.createObjectStore('outbox', { keyPath: 'q' });
+        if (e.oldVersion < 1) {
+          d.createObjectStore('kv'); d.createObjectStore('lists', { keyPath: 'id' });
+          d.createObjectStore('tasks', { keyPath: 'id' }); d.createObjectStore('outbox', { keyPath: 'q' });
+        }
+        d.createObjectStore('files'); d.createObjectStore('uploads');
       };
+      r.onblocked = onBlocked; // resolves once the other windows close
       r.onsuccess = function () { res(r.result); };
       r.onerror = function () { rej(r.error); };
     });
   }
 
+  // Rows cached by an older version of the app lack the newer fields.
+  function withFields(t) { return t.attachments ? t : Object.assign({ deadline: null, attachments: [] }, t); }
+
   function create(cfg) {
     var db, base = C.newState(), view = C.newState(), outbox = [], cursor = 0, qn = 0;
-    var listeners = [], synced = false, syncing = null, lastError = null, rejects = [], wq = Promise.resolve(), timer = null;
+    var pending = {}, uploader = null, listeners = [], synced = false, syncing = null, lastError = null, rejects = [], wq = Promise.resolve(), timer = null;
     var url = function (p) { return (cfg.baseUrl || '.') + '/' + p; };
     var headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.token };
     var fetcher = cfg.fetch || function (u, o) { return root.fetch(u, o); };
@@ -47,28 +55,100 @@
     function status() { return { synced: synced, pending: outbox.length, syncing: !!syncing, error: lastError, rejects: rejects }; }
 
     async function load() {
-      db = await openDb(cfg.dbName || 'tasks-clone');
-      var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox'], 'readonly');
+      db = await openDb(cfg.dbName || 'tasks-clone', cfg.onBlocked);
+      var tx = db.transaction(['kv', 'lists', 'tasks', 'outbox', 'uploads'], 'readonly');
       var got = await Promise.all([idb(tx.objectStore('kv').get('cursor')), idb(tx.objectStore('lists').getAll()),
-        idb(tx.objectStore('tasks').getAll()), idb(tx.objectStore('outbox').getAll())]);
+        idb(tx.objectStore('tasks').getAll()), idb(tx.objectStore('outbox').getAll()), idb(tx.objectStore('uploads').getAll())]);
+      got[4].forEach(function (id) { pending[id] = 'uploading'; });
       cursor = got[0] || 0;
       got[1].forEach(function (l) { base.lists[l.id] = l; });
-      got[2].forEach(function (t) { base.tasks[t.id] = t; });
+      got[2].forEach(function (t) { base.tasks[t.id] = withFields(t); });
       outbox = got[3].sort(function (a, b) { return a.q - b.q; });
       qn = outbox.length ? outbox[outbox.length - 1].q + 1 : 0;
       rebuild();
     }
 
     // The tap path: applies to the view and notifies subscribers synchronously.
-    function dispatch(type, fields) {
+    function enqueue(type, fields) {
       var op = C.makeOp(type, fields);
       C.applyOp(view, op);
       var rec = Object.assign({ q: qn++ }, op);
       outbox.push(rec);
+      return rec;
+    }
+    function dispatch(type, fields) {
+      var rec = enqueue(type, fields);
       persist(function () { var tx = db.transaction('outbox', 'readwrite'); tx.objectStore('outbox').put(rec); return txDone(tx); });
       emit();
       sync();
-      return op;
+      return rec;
+    }
+
+    // ---------------- attachment bytes ----------------
+    // `files` caches bytes by file id (ArrayBuffer: WebKit cannot always store a Blob); `uploads` lists the ids
+    // the server has not acknowledged. Both are written in the same transaction as the attach op.
+    function attach(taskId, file) {
+      var meta = { id: C.uuid(), name: file.name.slice(-C.LIMITS.fileName), mime: file.type, size: file.size };
+      pending[meta.id] = 'uploading';
+      var rec = enqueue('task.attach', { id: taskId, file: meta });
+      persist(async function () {
+        try {
+          var buf = await file.arrayBuffer();
+          var tx = db.transaction(['files', 'uploads', 'outbox'], 'readwrite');
+          tx.objectStore('files').put({ buf: buf, mime: meta.mime }, meta.id);
+          tx.objectStore('uploads').put(meta.id, meta.id);
+          tx.objectStore('outbox').put(rec);
+          await txDone(tx);
+        } catch (e) { // unreadable file or full disk: take the chip back and say why
+          delete pending[meta.id];
+          outbox = outbox.filter(function (o) { return o !== rec; });
+          rejects.push({ type: rec.type, error: meta.name + ': ' + ((e && e.message) || e), op: rec });
+          rebuild(); emit();
+        }
+      });
+      emit();
+      sync();
+      return meta;
+    }
+    async function cached(id) {
+      await wq;
+      return idb(db.transaction('files', 'readonly').objectStore('files').get(id));
+    }
+    async function upload(id) {
+      var got = await cached(id);
+      if (!got) throw new Error('no local bytes for pending upload ' + id);
+      var r = await fetcher(url('api/files/' + id), { method: 'PUT', headers: { Authorization: headers.Authorization }, body: got.buf });
+      if (!r.ok) throw new Error('upload ' + r.status);
+      await persist(function () { var tx = db.transaction('uploads', 'readwrite'); tx.objectStore('uploads').delete(id); return txDone(tx); });
+    }
+    // Sends every pending file once; a failure stays listed, shows on its chip and is retried by the next sync.
+    function pushUploads() {
+      if (uploader || !Object.keys(pending).length) return uploader;
+      uploader = (async function () {
+        var tried = {}, id;
+        try {
+          await wq;
+          while ((id = Object.keys(pending).find(function (k) { return !tried[k]; }))) {
+            tried[id] = true;
+            if (pending[id] !== 'uploading') { pending[id] = 'uploading'; emit(); }
+            try { await upload(id); delete pending[id]; }
+            catch (e) { console.error(e); pending[id] = 'failed'; }
+            emit();
+          }
+        } finally { uploader = null; }
+      })();
+      return uploader;
+    }
+    // The bytes as a Blob, fetched and cached if this device doesn't hold them. null: not uploaded by the other device yet.
+    async function fileBlob(meta) {
+      var got = await cached(meta.id);
+      if (got) return new Blob([got.buf], { type: got.mime });
+      var r = await fetcher(url('api/files/' + meta.id), { headers: { Authorization: headers.Authorization } });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('download ' + r.status);
+      var buf = await r.arrayBuffer();
+      await persist(function () { var tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put({ buf: buf, mime: meta.mime }, meta.id); return txDone(tx); });
+      return new Blob([buf], { type: meta.mime });
     }
 
     async function post(ops) {
@@ -97,6 +177,7 @@
     }
 
     function sync() {
+      pushUploads();
       if (syncing) return syncing;
       syncing = (async function () {
         try {
@@ -150,6 +231,7 @@
 
     return {
       ready: load, start: start, dispatch: dispatch, sync: sync, history: history,
+      attach: attach, fileBlob: fileBlob, uploadState: function (id) { return pending[id] || null; }, retryUploads: pushUploads,
       state: function () { return view; },
       status: status,
       dismissRejects: function () { rejects = []; emit(); },

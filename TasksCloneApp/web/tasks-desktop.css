@@ -403,3 +403,21 @@ body.dt .desktop .col[data-col=starred] .ttitle { font-weight: 500; }
   body.dt .rr-num:disabled { color: rgba(227,227,227,.38); -webkit-text-fill-color: rgba(227,227,227,.38); }
   body.dt .sm-opt.sel { background: rgba(227,227,227,.12); }
 }
+
+/* ---- deadline, attachments, starred actions, sort headings ---- */
+body.dt .desktop .group-head.overdue { color: #b3261e; }
+body.dt .desktop .tmain .chip { margin-left: -2px; }
+body.dt .desktop .editor .dl-chip, body.dt .desktop .editor .att-chip { display: inline-flex; align-items: center; margin: 0; height: 24px; padding: 0 8px 0 10px; border: 1px solid var(--dt-sep); border-radius: 12px; font: 500 12px/16px var(--font); color: var(--dt-text); background: var(--dt-col); }
+body.dt .desktop .editor .dl-chip.overdue { color: #b3261e; border-color: #b3261e; }
+body.dt .desktop .editor .chip-main .ic, body.dt .desktop .editor .chip-main svg, body.dt .desktop .editor .chip-x .ic, body.dt .desktop .editor .chip-x svg { width: 16px; height: 16px; }
+body.dt .desktop .editor.edit .ed-row.ed-extra { height: auto; flex-wrap: wrap; row-gap: 6px; margin-top: 4px; }
+body.dt .desktop .chip.clip-pill { width: 38px; justify-content: center; padding: 0; }
+body.dt .desktop .chip.clip-pill .ic, body.dt .desktop .chip.clip-pill svg { width: 16px; height: 16px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act.more { right: 40px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act.resched { right: 70px; }
+body.dt .desktop .col[data-col=starred] .trow .row-act { top: 7px; }
+body.dt .desktop .col[data-col=starred] .tmain { padding-right: 102px; }
+body.dt .desktop .col[data-col=starred] .trow:has(.tchips) { height: auto; min-height: 42px; padding: 4px 0; }
+body.dt .mi-hint { color: var(--dt-icon); }
+/* Google centres the Starred column in the main area, with its row actions 12px from the right edge. */
+body.dt .desktop .col[data-col=starred] { margin-left: auto; margin-right: auto; padding-right: 2px; }

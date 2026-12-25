@@ -52,7 +52,10 @@
 .m-fab .ic, .m-fab svg { width: 28px; height: 28px; }
 
 /* snackbar: above the FAB, full width minus margins */
-.is-mobile .snack { left: 8px; right: 8px; bottom: calc(88px + var(--sab)); min-width: 0; max-width: none; z-index: 150; }
+.is-mobile .snack { left: 8px; right: 8px; bottom: calc(88px + var(--sab)); min-width: 0; max-width: none; z-index: 1100; }
+/* Screens and sheets sit at 200+, so anything that opens over them goes above. */
+.is-mobile .scrim { z-index: 1000; }
+.is-mobile .viewer, .is-mobile .open-wait { z-index: 1200; }
 
 /* sheets */
 .m-scrim { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; animation: m-fade .15s ease-out; }
@@ -130,3 +133,18 @@
 @keyframes m-fade { from { opacity: 0; } }
 @keyframes m-up { from { transform: translateY(24px); } }
 @keyframes m-in { from { transform: translateX(30%); } }
+
+/* ---- deadline, attachments, sort headings ---- */
+.m-group-head { padding: 14px 16px 4px; font: 500 13px/16px var(--font); color: var(--text-2); }
+.m-group-head.overdue { color: var(--danger); }
+.m-chips { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.is-mobile .m-chips .clip-pill { width: 40px; justify-content: center; padding: 0; position: relative; }
+.is-mobile .m-chips .clip-pill::before { content: ""; position: absolute; inset: -8px -4px; } /* finger-sized target without a taller row */
+.is-mobile .m-chips .clip-pill .ic, .is-mobile .m-chips .clip-pill svg { width: 14px; height: 14px; }
+.m-d-date .chip { display: inline-flex; align-items: center; margin: 0; height: 32px; padding: 0 8px 0 12px; border: 1px solid var(--border); border-radius: 16px; font-size: 14px; color: var(--text); }
+.m-d-date .dl-chip { color: var(--primary); border-color: var(--primary); }
+.m-d-date .dl-chip.overdue { color: var(--danger); border-color: currentColor; }
+.m-d-date .chip-x { padding: 0 4px; }
+.m-d-files { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.m-d-files .icon-btn { margin-left: 0; }
+.m-d-addfile { font-size: 16px; min-height: 32px; }

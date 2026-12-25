@@ -11,7 +11,12 @@
     return wantMobile && root.TasksLayouts.mobile ? root.TasksLayouts.mobile : root.TasksLayouts.desktop;
   }
 
-  var store = root.TasksData.create({ baseUrl: cfg.baseUrl, token: cfg.token, dbName: root.TASKS_DB_NAME });
+  // Another open tab still holds the previous database version, so the upgrade waits for it: say so instead of staying blank.
+  var blocked = null;
+  var store = root.TasksData.create({ baseUrl: cfg.baseUrl, token: cfg.token, dbName: root.TASKS_DB_NAME, onBlocked: function () {
+    blocked = document.createElement('div'); blocked.className = 'boot-offline'; blocked.textContent = 'Close other Tasks tabs';
+    document.getElementById('app').appendChild(blocked);
+  } });
   root.TasksStore = store;
   // The native shell (widget taps) calls this possibly before the store is ready: the last target waits and is applied once mounted.
   var pendingOpen = null;
@@ -24,6 +29,7 @@
     document.documentElement.dataset.ready = '1';
   }
   store.ready().then(function () {
+    if (blocked) blocked.remove();
     // A fresh browser has nothing cached: show a spinner (not an empty shell that looks like zero lists) until the first sync answers,
     // and only "Offline" + Retry (not the shell) while that first sync is failing.
     var has = function () { return Object.keys(store.state().lists).length > 0 || store.status().synced; };

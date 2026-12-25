@@ -2,6 +2,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -172,5 +173,45 @@ describe('data-integrity invariants (optimistic twin of the server rules)', () =
   });
   it('E: field limits match the server', () => {
     assert.deepEqual([C.LIMITS.title, C.LIMITS.details], [1000, 100000]);
+  });
+});
+
+describe('deadline and attachments: the optimistic twin agrees with the server', () => {
+  const A = '0f8fad5b-d9cb-469f-a165-70867728950e', B = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const file = (id) => ({ id, name: id.slice(0, 4) + '.txt', mime: 'text/plain', size: 3 });
+  it('gives the same deadline and files after the same ops, detach beating a replayed attach', async () => {
+    const { createStore } = await import(path.join(path.dirname(SERVER), 'store.mjs'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-parity-'));
+    const server = createStore(path.join(dir, 'db.sqlite'));
+    try {
+      const ops = [
+        ['list.create', { id: 'L', title: 'A' }],
+        ['task.create', { id: 'r', listId: 'L', title: 'r', deadline: '2026-12-30', dueDate: '2026-12-06', repeat: { freq: 'daily', interval: 1, end: { type: 'never' } } }],
+        ['task.attach', { id: 'r', file: file(A) }], ['task.attach', { id: 'r', file: file(B) }],
+        ['task.detach', { id: 'r', fileId: A }], 'replay the first attach',
+        ['task.create', { id: 'p', listId: 'L', title: 'p' }],
+        ['task.update', { id: 'p', fields: { deadline: '2027-01-02' } }],
+        ['task.update', { id: 'p', fields: { deadline: null } }],
+        ['task.complete', { id: 'r', nextId: 'r2' }],
+      ];
+      let ts = 1_700_000_000_000;
+      S = C.newState();
+      let first;
+      for (const step of ops) {
+        C.env.now = () => ++ts;
+        const o = typeof step === 'string' ? first : C.makeOp(step[0], structuredClone(step[1]));
+        if (!first && o.type === 'task.attach') first = o;
+        const type = o.type;
+        C.applyOp(S, o);
+        const res = server.applyOps([o])[0];
+        assert.equal(res.status, 'applied', type + ' ' + res.error);
+      }
+      for (const id of ['r', 'p', 'r2']) {
+        const pick = (t) => ({ deadline: t.deadline, files: t.attachments.map((a) => a.id), completed: t.completed });
+        assert.deepEqual(pick(S.tasks[id]), pick(server.getTask(id)), id);
+      }
+      assert.deepEqual(S.tasks.r.attachments.map((a) => a.id), [B]);
+      assert.equal(S.tasks.r2.deadline, null, 'a spawned repeat carries no deadline');
+    } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

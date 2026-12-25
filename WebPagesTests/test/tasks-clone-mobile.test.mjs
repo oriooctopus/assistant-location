@@ -361,4 +361,94 @@ for (const [engine, launch] of Object.entries(engines)) describe('tasks clone ph
     const st = await serverState();
     assert.equal(st.tasks.filter((t) => t.listId === listId).length, 0, 'no live task in the deleted list');
   });
+
+  // ---- deadline, sort, clean-up, attachments, open target ----
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpiJAAAAABJRU5ErkJggg==', 'base64');
+  const row = (title) => page.locator('.m-row', { hasText: title });
+  const give = async (ops) => {
+    await serverOps(ops.map((o, i) => ({ opId: 'sd-' + listId + i + o.type + (o.id || ''), ts: Date.now() + i, ...o })));
+    await page.evaluate(() => window.TasksStore.sync());
+  };
+  const openDetail = async (title) => { await row(title).locator('.m-title').click(); await page.waitForSelector('.m-detail'); };
+  const menu = async (...path) => { await page.click('[data-act="List options"]'); for (const l of path) await page.getByText(l, { exact: true }).click(); };
+  const pickFile = async (file) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('.m-detail [data-act="Add attachment"]')]);
+    await chooser.setFiles(file);
+  };
+
+  it('deadline: set from the detail row, chip on the list row on the same frame, cleared with x', async () => {
+    await addViaSheet('Ship it');
+    await slowNetwork(1500);
+    await openDetail('Ship it');
+    await page.click('.m-d-deadline');
+    await page.click('.dl-dialog [data-act=Done]');
+    assert.equal((await page.locator('.m-detail .dl-chip').innerText()).trim(), 'Due tomorrow');
+    await page.click('.m-detail [data-act="Back"]');
+    assert.equal((await row('Ship it').locator('[data-act=Deadline]').innerText()).trim(), 'Due tomorrow');
+    await until(async () => (await mine()).some((t) => t.deadline), 'server deadline');
+    await openDetail('Ship it');
+    await page.click('.m-detail [aria-label="Clear deadline"]');
+    assert.equal(await page.locator('.m-detail .dl-chip').count(), 0);
+    await until(async () => (await mine()).every((t) => !t.deadline), 'server cleared');
+  });
+
+  it('sort by deadline from the list menu shows headings', async () => {
+    const day = (n) => page.evaluate((k) => window.TasksCore.addDays(window.TasksCore.today(), k), n);
+    await give([{ type: 'task.create', id: 'n' + listId, listId, title: 'Nodate' },
+      { type: 'task.create', id: 'o' + listId, listId, title: 'Late', deadline: await day(-3) }]);
+    await menu('Sort by', 'Deadline');
+    assert.deepEqual(await open(), ['Late', 'Nodate']);
+    assert.deepEqual(await page.locator('.m-group-head').allInnerTexts(), ['Overdue', 'No deadline']);
+  });
+
+  it('clean up old tasks completes them and Undo restores; no Print on the phone', async () => {
+    const old = await page.evaluate(() => window.TasksCore.addDays(window.TasksCore.today(), -40));
+    await give([{ type: 'task.create', id: 'a' + listId, listId, title: 'Stale', dueDate: old },
+      { type: 'task.create', id: 'f' + listId, listId, title: 'Fresh' }]);
+    await page.click('[data-act="List options"]');
+    assert.equal(await page.getByText('Print list', { exact: true }).count(), 0);
+    await page.getByText('Clean up old tasks', { exact: true }).click();
+    assert.equal(await page.textContent('.snack-text'), '1 task completed');
+    assert.deepEqual(await open(), ['Fresh']);
+    await until(async () => (await mine()).some((t) => t.completed), 'completed');
+    await page.click('.snack-act');
+    assert.deepEqual((await open()).sort(), ['Fresh', 'Stale']);
+    await until(async () => (await mine()).every((t) => !t.completed), 'undone');
+  });
+
+  it('attachments: add (offline in chromium), upload, open as an image, remove', async () => {
+    await addViaSheet('Filed');
+    await page.evaluate(() => window.TasksStore.idle());
+    await openDetail('Filed');
+    // Real offline, not a routed abort. Chromium only: Playwright's WebKit cannot read a chosen file while
+    // its emulated offline is on ("The I/O read operation failed"), which a real phone does not do.
+    const offline = engine === 'chromium';
+    if (offline) await ctx.setOffline(true);
+    await pickFile({ name: 'dot.png', mimeType: 'image/png', buffer: png });
+    if (offline) {
+      await page.waitForSelector('.m-detail .att-chip.failed [aria-label="Retry upload"]');
+      await ctx.setOffline(false);
+    }
+    const t = await until(async () => (await mine()).find((x) => x.attachments.length), 'op on server');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const { SECRET } = await import('./tasks-clone-env.mjs');
+    await until(async () => (await fetch(BASE + '/api/files/' + t.attachments[0].id, { headers: { Authorization: 'Bearer ' + SECRET } })).status === 200, 'bytes uploaded');
+    await page.click('.m-detail .att-chip .chip-main');
+    await page.waitForSelector('.viewer img');
+    await page.click('.viewer-close');
+    assert.equal(await page.locator('.viewer').count(), 0);
+    await page.click('.m-detail [aria-label="Remove dot.png"]');
+    assert.equal(await page.locator('.m-detail .att-chip').count(), 0);
+    await until(async () => (await mine()).every((x) => !x.attachments.length), 'detached');
+  });
+
+  it('opening an unsynced task waits, then opens its detail; an unknown one says so', async () => {
+    await page.evaluate(() => window.TasksStore.idle());
+    await serverOps([{ opId: 'w-' + listId, ts: Date.now(), type: 'task.create', id: 'w' + listId, listId, title: 'Widget task' }]);
+    const spun = await page.evaluate((id) => { window.__tasksOpen({ kind: 'task', id }); return !!document.querySelector('.open-wait'); }, 'w' + listId);
+    assert.equal(spun, true);
+    await page.waitForSelector('.m-detail');
+    await page.evaluate(() => window.__tasksOpen({ kind: 'task', id: 'nope' }));
+    await page.waitForSelector('.snack-text:has-text("Task not found")');
+  });
 });

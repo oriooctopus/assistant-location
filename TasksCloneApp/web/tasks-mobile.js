@@ -8,14 +8,14 @@
   var C = root.TasksCore, U = root.TasksUI, h = U.h, icon = U.icon;
   root.TasksLayouts = root.TasksLayouts || {};
 
-  var SORT_LABELS = { my: 'My order', date: 'Date', starred: 'Starred recently', title: 'Title' };
+  var SORT_LABELS = { my: 'My order', date: 'Date', deadline: 'Deadline', starred: 'Starred recently', title: 'Title' };
   var HOLD_MS = 320, LONG_MS = 450, SWIPE_MIN = 90;
 
   function mount(app, store) {
     document.documentElement.classList.add('is-mobile');
     var prefs = loadPrefs();
     var ui = { holdUntil: 0, holdTimer: null, scrollTab: null, dragging: false, draft: null };
-    var layers = [], zTop = 200, detailSubs = [];
+    var layers = [], detailSubs = [];
     var main = null;
 
     function loadPrefs() {
@@ -30,7 +30,8 @@
 
     // ---------------- layers (sheets and screens) ----------------
     function pushLayer(el, close) {
-      el.style.zIndex = ++zTop;
+      // Counted from the open layers, so it stays below the dialogs and notices (tasks-mobile.css) however long the app runs.
+      el.style.zIndex = 200 + layers.length;
       U.overlay().appendChild(el);
       var l = { el: el, close: function () { var i = layers.indexOf(l); if (i < 0) return; layers.splice(i, 1); el.remove(); if (close) close(); } };
       layers.push(l);
@@ -123,8 +124,15 @@
       if (!list) return [];
       var v = C.listView(S(), list), out = [];
       if (!v.open.length && !v.done.length) out.push(empty());
-      var movable = list.sort === 'my';
-      v.open.forEach(function (g) { out.push(group(g.task, g.subs, { movable: movable })); });
+      var movable = list.sort === 'my', heading = null;
+      v.open.forEach(function (g) {
+        if (g.group && g.group.label !== heading) {
+          heading = g.group.label;
+          out.push(h('div', { class: 'm-group-head' + (g.group.overdue ? ' overdue' : '') }, heading));
+        }
+        // A heading other than "Overdue" already names the date, so the chip would repeat it.
+        out.push(group(g.task, g.subs, { movable: movable, said: g.group && !g.group.overdue ? g.task.deadline : null }));
+      });
       if (v.done.length) {
         var open = !!prefs.done[list.id];
         out.push(h('button', { class: 'm-done-head', 'data-act': 'Completed', onclick: function () { prefs.done[list.id] = !open; savePrefs(); render(); } },
@@ -136,8 +144,8 @@
     function empty() { return h('div', { class: 'm-empty' }, 'No tasks yet'); }
 
     function group(t, subs, o) {
-      var g = h('div', { class: 'm-group', 'data-id': t.id }, row(t, { movable: o.movable, flat: o.flat }));
-      subs.forEach(function (s) { g.appendChild(row(s, { sub: true })); });
+      var g = h('div', { class: 'm-group', 'data-id': t.id }, row(t, { movable: o.movable, flat: o.flat, said: o.said }));
+      subs.forEach(function (s) { g.appendChild(row(s, { sub: true, said: o.said })); });
       return g;
     }
 
@@ -150,22 +158,30 @@
           h('div', { class: 'ttitle m-title' }, t.title),
           t.details ? h('div', { class: 'm-details' }, t.details) : null,
           o.flat && listOf(t.listId) ? h('div', { class: 'm-details' }, listOf(t.listId).title) : null,
-          t.dueDate ? h('span', { class: 'm-chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date' }, icon('event'), C.dateLabel(t.dueDate, t.dueTime), t.repeat ? icon('repeat') : null) : null),
+          rowChips(t, o)),
         o.done ? null : h('button', { class: 'm-star' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function (e) {
           e.stopPropagation(); store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } });
         } }, icon(t.starred ? 'star' : 'starO')));
       var el = h('div', { class: 'm-row trow' + (o.done ? ' done' : ' open') + (o.sub ? ' sub' : ''), 'data-id': t.id,
-        onclick: function () { if (!el._noclick) openDetail(t.id); } },
+        onclick: function (e) { if (!el._noclick && !e.target.closest('.clip-pill')) openDetail(t.id); } },
         h('div', { class: 'm-swipe m-swipe-l' }, icon('check')), h('div', { class: 'm-swipe m-swipe-r' }, icon('del')), inner);
       gesture(el, inner, t, o);
       return el;
+    }
+
+    function rowChips(t, o) {
+      var chips = [
+        t.dueDate ? h('span', { class: 'm-chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date' }, icon('event'), C.dateLabel(t.dueDate, t.dueTime), t.repeat ? icon('repeat') : null) : null,
+        t.deadline && t.deadline !== o.said ? h('span', { class: 'm-chip' + (C.deadlineGroup(t.deadline).overdue ? ' overdue' : ''), 'data-act': 'Deadline' }, icon('target'), C.deadlineLabel(t.deadline)) : null,
+        t.attachments.length ? U.clipPill(store, t) : null].filter(Boolean);
+      return chips.length ? h('div', { class: 'm-chips' }, chips) : null;
     }
 
     // ---------------- gestures: swipe, long-press drag ----------------
     function gesture(el, inner, t, o) {
       var st = null;
       el.addEventListener('pointerdown', function (e) {
-        if (e.button !== 0 || e.target.closest('.m-check,.m-star')) return;
+        if (e.button !== 0 || e.target.closest('.m-check,.m-star,.clip-pill')) return;
         st = { x: e.clientX, y: e.clientY, mode: null, dx: 0 };
         if (o.movable) st.timer = setTimeout(function () { if (st && !st.mode) { st.mode = 'drag'; startDrag(el, e.pointerId, st); } }, LONG_MS);
       });
@@ -250,7 +266,8 @@
         { label: 'Sort by', onClick: function () { sortSheet(l); } },
         { label: 'Rename list', onClick: function () { nameSheet('Rename list', l.title, function (v) { if (v !== l.title) store.dispatch('list.update', { id: l.id, fields: { title: v } }); }); } },
         { label: 'Delete list', danger: true, disabled: lists.length < 2, onClick: function () { deleteListDialog(l); } },
-        { label: 'Delete all completed tasks', danger: true, onClick: function () { clearCompletedDialog(l); } }]);
+        { label: 'Delete all completed tasks', danger: true, onClick: function () { clearCompletedDialog(l); } },
+        { label: 'Clean up old tasks', disabled: !C.staleTasks(S(), l.id).roots.length, onClick: function () { U.cleanUp(store, l.id); } }]);
     }
     function sortSheet(l) {
       actionSheet(Object.keys(SORT_LABELS).map(function (k) {
@@ -455,7 +472,7 @@
         // Rebuilding the rows under a finger loses the tap: a title blur commits, the store notifies, and the
         // Date/time row the user is pressing would be replaced before its click fires. Redraw only when something
         // those rows show has changed.
-        var sig = JSON.stringify([t.starred, t.dueDate, t.dueTime, t.repeat, t.listId, t.parentId, C.children(S(), id).map(function (s) { return [s.id, s.title, s.completed]; }),
+        var sig = JSON.stringify([t.starred, t.dueDate, t.dueTime, t.repeat, t.deadline, t.attachments.map(function (a) { return [a.id, store.uploadState(a.id)]; }), t.listId, t.parentId, C.children(S(), id).map(function (s) { return [s.id, s.title, s.completed]; }),
           S().lists[t.listId].title, C.overdue(t), histOpen]);
         if (sig === lastSig) return;
         lastSig = sig;
@@ -474,7 +491,14 @@
           } }, icon('event'),
             t.dueDate ? h('span', { class: 'm-chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date' }, C.dateLabel(t.dueDate, t.dueTime), t.repeat ? icon('repeat') : null) : h('span', { class: 'm-d-ph' }, 'Add date/time'),
             t.dueDate ? h('button', { class: 'icon-btn sm', 'aria-label': 'Clear date', 'data-act': 'Clear date', onclick: function (e) { e.stopPropagation(); store.dispatch('task.update', { id: id, fields: { dueDate: null } }); } }, icon('close')) : null),
-          t.repeat ? h('div', { class: 'm-d-row m-d-rep' }, icon('repeat'), h('span', null, C.repeatLabel(t.repeat))) : null
+          t.repeat ? h('div', { class: 'm-d-row m-d-rep' }, icon('repeat'), h('span', null, C.repeatLabel(t.repeat))) : null,
+          h('div', { class: 'm-d-row m-d-date m-d-deadline', 'data-act': t.deadline ? null : 'Deadline', onclick: t.deadline ? null : function () { pickDeadline(id); } }, icon('target'),
+            t.deadline ? U.deadlineChip(t.deadline, function () { pickDeadline(id); }, function () { setDeadline(id, null); }) : h('span', { class: 'm-d-ph' }, 'Add deadline')),
+          h('div', { class: 'm-d-row m-d-date m-d-att' }, icon('clip'),
+            h('div', { class: 'm-d-files' },
+              t.attachments.map(function (a) { return U.attachmentChip(store, id, a); }),
+              t.attachments.length ? h('button', { class: 'icon-btn sm', 'data-act': 'Add attachment', 'aria-label': 'Add attachment', title: 'Add attachment', onclick: function () { U.pickFiles(store, id); } }, icon('add'))
+                : h('button', { class: 'm-d-ph m-d-addfile', 'data-act': 'Add attachment', onclick: function () { U.pickFiles(store, id); } }, 'Add attachment')))
         ].filter(Boolean).concat(
           subs.map(function (s) {
             return h('div', { class: 'm-d-sub' + (s.completed ? ' done' : ''), 'data-id': s.id },
@@ -500,8 +524,14 @@
       drawDyn();
       grow();
     }
+    function setDeadline(id, d) { store.dispatch('task.update', { id: id, fields: { deadline: d } }); }
+    function pickDeadline(id) { U.deadlinePicker(task(id).deadline, function (d) { setDeadline(id, d); }); }
     function histText(c) {
-      var v = function (x) { return x === null || x === undefined || x === '' ? 'none' : typeof x === 'object' ? JSON.stringify(x) : String(x); };
+      var v = function (x) {
+        if (x === null || x === undefined || x === '' || (c.field === 'attachments' && !x.length)) return 'none';
+        if (c.field === 'attachments') return x.map(function (a) { return a.name; }).join(', ');
+        return typeof x === 'object' ? JSON.stringify(x) : String(x);
+      };
       if (c.field === '*created') return 'Created: ' + v(c.new);
       return c.field + ': ' + v(c.old) + ' → ' + v(c.new);
     }
@@ -522,11 +552,13 @@
     });
     render();
     // Native shell / widget navigation: a list switches to its tab, a task switches to its list and opens its detail screen.
+    // A target this device hasn't synced yet is waited for (U.openTarget).
     function openTarget(target) {
-      if (target.kind === 'list') { if (!C.listLive(S(), target.id)) throw new Error('unknown list ' + target.id); selectTab(target.id); return; }
-      var t = target.kind === 'task' && task(target.id);
-      if (!t) throw new Error('unknown target ' + JSON.stringify(target));
-      selectTab(t.listId); openDetail(t.id);
+      U.openTarget(store, target, function () {
+        if (target.kind === 'list') { selectTab(target.id); return; }
+        var t = task(target.id);
+        selectTab(t.listId); openDetail(t.id);
+      });
     }
     return { render: render, prefs: prefs, open: openTarget };
   }

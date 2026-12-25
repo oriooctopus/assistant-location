@@ -44,6 +44,9 @@
     left: 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z',
     subArrow: 'M19 15l-6 6-1.42-1.42L15.17 16H4V4h2v10h9.17l-3.59-3.58L13 9l6 6z',
     attach: 'M12 3L2.5 19h19L12 3zm0 4.3L17.9 17H6.1L12 7.3zM12 10l-2.6 4.5h5.2L12 10z',
+    clip: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
+    file: 'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+    warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
     del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5zM10 11v6h1.5v-6zm2.5 0v6H14v-6z',
     repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
     event: 'M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z',
@@ -94,7 +97,7 @@
           if (it.sub) { menu(row.getBoundingClientRect(), it.sub, { sub: true, side: true }); return; }
           closeMenus(); it.onClick();
         } },
-        it.icon ? h('span', { class: 'mi-ic' }, icon(it.icon)) : it.pad ? h('span', { class: 'mi-ic' }) : null, it.checked !== undefined ? h('span', { class: 'mi-check' }, it.checked ? icon('check') : null) : null, h('span', { class: 'mi-label' }, it.label), it.sub ? icon('right') : null);
+        it.icon ? h('span', { class: 'mi-ic' }, icon(it.icon)) : it.pad ? h('span', { class: 'mi-ic' }) : null, it.checked !== undefined ? h('span', { class: 'mi-check' }, it.checked ? icon('check') : null) : null, h('span', { class: 'mi-label' }, it.label), it.hint ? h('span', { class: 'mi-hint' }, it.hint) : null, it.sub ? icon('right') : null);
       m.appendChild(row);
     });
     overlay().appendChild(m);
@@ -286,6 +289,167 @@
     return d;
   }
 
+  // ---------------- deadline ----------------
+  function deadlinePicker(current, onDone, onClose) {
+    var picked = current || C.addDays(C.today(), 1);
+    dialog({ cls: 'dl-dialog', title: 'Deadline', body: calendar({ sel: picked, onPick: function (s) { picked = s; } }),
+      onBox: function (box) { box.removeChild(box.querySelector('.dialog-title')); }, onClose: onClose,
+      actions: [{ label: 'Cancel', onClick: function () {} }, { label: 'Done', primary: true, onClick: function () { onDone(picked); } }] });
+  }
+  // The pill under a title; onClear adds the x that removes the deadline.
+  function deadlineChip(d, onOpen, onClear) {
+    var cls = 'chip dl-chip' + (d < C.today() ? ' overdue' : '');
+    var main = h('button', { class: onClear ? 'chip-main' : cls, 'data-act': 'Deadline', onclick: onOpen }, icon('target'), h('span', null, C.deadlineLabel(d)));
+    if (!onClear) return main;
+    return h('span', { class: cls }, main, h('button', { class: 'chip-x', 'aria-label': 'Clear deadline', onclick: onClear }, icon('close')));
+  }
+
+  // ---------------- attachments ----------------
+  // Must run inside the click that asked for it, or the browser refuses to open the file dialog.
+  function pickFiles(store, taskId) {
+    var input = h('input', { type: 'file', multiple: true, class: 'file-input', onchange: function () {
+      var big = [];
+      Array.prototype.forEach.call(input.files, function (f) { if (f.size > C.LIMITS.file) big.push(f.name); else store.attach(taskId, f); });
+      if (big.length) snack('Over 25 MB, not attached: ' + big.join(', '));
+      input.remove();
+    }, oncancel: function () { input.remove(); } });
+    Array.prototype.forEach.call(document.querySelectorAll('.file-input'), function (e) { e.remove(); });
+    document.body.appendChild(input);
+    input.click();
+  }
+  // Only raster images are ever rendered here: the page holds the token, so uploaded markup (SVG, HTML) stays inert bytes.
+  var RASTER = /^image\/(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i;
+  function viewer(name) {
+    var box = h('div', { class: 'viewer', role: 'dialog', 'aria-label': name }, h('div', { class: 'spin viewer-spin', role: 'progressbar' }),
+      h('button', { class: 'viewer-close', 'aria-label': 'Close', onclick: function () { close(); } }, icon('close')));
+    var url = null;
+    function key(e) { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } }
+    function close() { box.remove(); if (url) URL.revokeObjectURL(url); document.removeEventListener('keydown', key, true); }
+    document.addEventListener('keydown', key, true);
+    overlay().appendChild(box);
+    box.lastChild.focus();
+    return { close: close, show: function (blob) {
+      if (!box.isConnected) return;
+      url = URL.createObjectURL(blob);
+      box.querySelector('.viewer-spin').remove();
+      box.appendChild(h('img', { src: url, alt: name }));
+    } };
+  }
+  function handOff(att, blob) {
+    var file = new File([blob], att.name, { type: att.mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      var share = function () {
+        navigator.share({ files: [file] }).catch(function (e) {
+          if (e.name === 'AbortError') return; // the share sheet was dismissed
+          if (e.name !== 'NotAllowedError') throw e;
+          snack(att.name, 'Share', share); // the download outlasted the tap; this one is a fresh tap
+        });
+      };
+      return share();
+    }
+    var url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+    h('a', { href: url, download: att.name }).click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+  function openAttachment(store, att, el) {
+    var view = RASTER.test(att.mime) ? viewer(att.name) : null;
+    if (el) el.classList.add('busy');
+    var done = function () { if (el) el.classList.remove('busy'); };
+    var fail = function (text) { done(); if (view) view.close(); snack(text); };
+    store.fileBlob(att).then(function (blob) {
+      if (!blob) return fail('File not uploaded yet');
+      done();
+      if (view) view.show(blob); else handOff(att, blob);
+    }, function (e) { console.error(e); fail('Can\u2019t reach the server'); });
+  }
+  function uploadMark(state) {
+    return state === 'uploading' ? h('span', { class: 'spin att-spin', role: 'progressbar', 'aria-label': 'Uploading' })
+      : state === 'failed' ? icon('warn', 'att-warn') : null;
+  }
+  // Named chip: opens the file; x detaches; a failed upload adds Retry.
+  function attachmentChip(store, taskId, att) {
+    var state = store.uploadState(att.id);
+    var chip = h('span', { class: 'chip att-chip' + (state ? ' ' + state : ''), 'data-file': att.id },
+      h('button', { class: 'chip-main', 'data-act': 'Open attachment', onclick: function () { openAttachment(store, att, chip); } },
+        uploadMark(state) || icon('file', 'att-file'), h('span', { class: 'att-name' }, att.name)),
+      state === 'failed' ? h('button', { class: 'chip-x chip-retry', 'aria-label': 'Retry upload', title: 'Retry upload', 'data-act': 'Retry upload', onclick: function () { store.retryUploads(); } }, icon('sync')) : null,
+      h('button', { class: 'chip-x', 'aria-label': 'Remove ' + att.name, onclick: function () { store.dispatch('task.detach', { id: taskId, fileId: att.id }); } }, icon('close')));
+    return chip;
+  }
+  // The icon-only paperclip pill on a list row.
+  function clipPill(store, task) {
+    var states = task.attachments.map(function (a) { return store.uploadState(a.id); });
+    var state = states.indexOf('failed') >= 0 ? 'failed' : states.indexOf('uploading') >= 0 ? 'uploading' : null;
+    var pill = h('button', { class: 'chip clip-pill' + (state ? ' ' + state : ''), 'data-act': 'Attachments', 'aria-label': 'Attachments', onclick: function () {
+      if (task.attachments.length === 1 && state !== 'failed') return openAttachment(store, task.attachments[0], pill);
+      var items = task.attachments.map(function (a) { return { label: a.name, onClick: function () { openAttachment(store, a, pill); } }; });
+      if (state === 'failed') items.push({ sep: true }, { label: 'Retry upload', onClick: function () { store.retryUploads(); } });
+      menu(pill.getBoundingClientRect(), items);
+    } }, uploadMark(state) || icon('clip'));
+    return pill;
+  }
+
+  // ---------------- print ----------------
+  // view: C.listView. The sheet exists only while printing; print() runs inside the click.
+  function printList(title, view) {
+    // Finished subtasks still belong under their open parent (struck through), in their own order.
+    var subtasks = function (g) {
+      return g.subs.concat(view.done.filter(function (t) { return t.parentId === g.task.id; })).sort(function (a, b) { return a.position - b.position; });
+    };
+    function row(t, sub) {
+      return h('div', { class: 'pr-row' + (sub ? ' sub' : '') + (t.completed ? ' done' : '') },
+        h('span', { class: 'pr-circle' }, h('span')), h('span', { class: 'pr-title' }, t.title),
+        t.starred ? icon('star', 'pr-star') : null);
+    }
+    var sheet = h('div', { class: 'print-root' }, h('div', { class: 'pr-head' }, h('div', { class: 'pr-brand' }, 'TASKS'), h('div', { class: 'pr-list' }, title)),
+      view.open.map(function (g) { return [row(g.task), subtasks(g).map(function (s) { return row(s, true); })]; }));
+    Array.prototype.forEach.call(document.querySelectorAll('.print-root'), function (e) { e.remove(); });
+    document.body.appendChild(sheet);
+    document.body.classList.add('printing');
+    var done = function () { sheet.remove(); document.body.classList.remove('printing'); root.removeEventListener('afterprint', done); };
+    root.addEventListener('afterprint', done);
+    root.print();
+  }
+
+  // ---------------- clean up old tasks ----------------
+  function cleanUp(store, listId) {
+    var stale = C.staleTasks(store.state(), listId);
+    stale.roots.forEach(function (t) { store.dispatch('task.complete', { id: t.id }); });
+    snack(stale.count + (stale.count === 1 ? ' task completed' : ' tasks completed'), 'Undo', function () {
+      stale.roots.forEach(function (t) { store.dispatch('task.uncomplete', { id: t.id }); });
+    });
+  }
+
+  // ---------------- opening a task or list from outside (widget taps) ----------------
+  var cancelOpen = null;
+  // target: { kind: 'task'|'list', id }. One that isn't on this device yet is synced first; any tap drops it.
+  function openTarget(store, target, show) {
+    if (target.kind !== 'task' && target.kind !== 'list') throw new Error('unknown target ' + JSON.stringify(target));
+    if (cancelOpen) cancelOpen();
+    var known = function () {
+      var S = store.state();
+      if (target.kind === 'list') return C.listLive(S, target.id);
+      var t = S.tasks[target.id];
+      return !!t && C.taskLive(S, t);
+    };
+    if (known()) return show();
+    var wait = h('div', { class: 'spin open-wait', role: 'progressbar', 'aria-label': 'Opening' });
+    var cancelled = false, cancel = cancelOpen = function () {
+      cancelled = true; wait.remove(); cancelOpen = null;
+      document.removeEventListener('pointerdown', cancel, true); document.removeEventListener('keydown', cancel, true);
+    };
+    document.addEventListener('pointerdown', cancel, true); document.addEventListener('keydown', cancel, true);
+    overlay().appendChild(wait);
+    // A sync already in flight may predate the task, so a miss gets one more round.
+    store.sync().then(function () { return known() ? null : store.sync(); }).then(function () {
+      if (cancelled) return;
+      cancel();
+      if (known()) show();
+      else if (store.status().error) snack('Can\u2019t reach the server');
+      else snack(target.kind === 'task' ? 'Task not found' : 'List not found');
+    });
+  }
+
   // ---------------- repeat dialog ----------------
   // rule: current rule or null; start: the first-occurrence date. onDone(rule, start). o.center puts it mid-window
   // (create dialog); otherwise it takes the top-right corner like the date dialog.
@@ -346,6 +510,7 @@
       } }] });
   }
 
-  root.TasksUI = { h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, rejectNotice: rejectNotice, hideSnack: hideSnack,
+  root.TasksUI = { deadlinePicker: deadlinePicker, deadlineChip: deadlineChip, pickFiles: pickFiles, attachmentChip: attachmentChip, clipPill: clipPill,
+    printList: printList, cleanUp: cleanUp, openTarget: openTarget, h: h, icon: icon, menu: menu, closeMenus: closeMenus, dialog: dialog, closeTopDialog: closeTopDialog, snack: snack, rejectNotice: rejectNotice, hideSnack: hideSnack,
     datePicker: datePicker, repeatDialog: repeatDialog, calendarPopover: calendarPopover, timeList: timeList, selectMenu: selectMenu, closePops: closePops, longDate: longDate, overlay: overlay, parseTimeText: parseTimeText, dialogCount: function () { return dialogs.length; } };
 })(window);

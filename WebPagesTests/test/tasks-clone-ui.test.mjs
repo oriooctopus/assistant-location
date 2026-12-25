@@ -3,7 +3,10 @@
 // Skipped unless the server and playwright are found (see tasks-clone-env.mjs).
 import { describe, it as nodeIt, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAN_RUN, BASE, startServer, launch, serverState, serverOps, until } from './tasks-clone-env.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { CAN_RUN, BASE, SECRET, startServer, launch, serverState, serverOps, until } from './tasks-clone-env.mjs';
 
 // A hung wait fails one test instead of eating the whole file's budget. 40s, not 20s: the four test files run in
 // parallel on one box, each launching chromium, and multi-step tests (picker flows) measured 20s+ under that load, which
@@ -396,7 +399,7 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await until(async () => (await mine()).some((t) => t.title === 'Ends task' && t.repeat && t.repeat.end.type === 'date' && t.repeat.end.date), 'end date on server');
   });
 
-  it('row kebab opens the task menu without opening the editor; inert items do nothing; a list entry moves the task', async () => {
+  it('row kebab opens the task menu without opening the editor; a list entry moves the task', async () => {
     await add('Kebab');
     const other = 'list-' + Math.random().toString(36).slice(2);
     await serverOps([{ opId: 'mk-' + other, ts: Date.now(), type: 'list.create', id: other, title: 'Other dest' }]);
@@ -405,9 +408,7 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     await rowOf('Kebab').locator('.row-act.more').click();
     await page.waitForSelector('.menu .mi[data-label="Add attachment"]');
     assert.equal(await page.locator('.dialog').count(), 0, 'kebab must not open the details dialog');
-    await page.click('.menu .mi[data-label="Add deadline"]');
-    assert.equal(await page.locator('.menu').count(), 0);
-    assert.equal(await rowOf('Kebab').count(), 1, 'inert item leaves the task alone');
+    await page.keyboard.press('Escape');
     await rowOf('Kebab').hover(); await rowOf('Kebab').locator('.row-act.more').click();
     await page.click('.menu .mi[data-label="Other dest"]');
     await until(async () => (await serverState()).tasks.some((t) => t.title === 'Kebab' && t.listId === other), 'task moved on server');
@@ -540,5 +541,213 @@ describe('tasks clone desktop UI', { skip: !CAN_RUN && 'needs the tasks server a
     const png = Buffer.from(await r.arrayBuffer());
     assert.equal(png.readUInt32BE(16), 180); assert.equal(png.readUInt32BE(20), 180);
     assert.ok((await (await fetch(BASE + '/sw.js')).text()).includes("'" + href + "'"), 'sw precaches it');
+  });
+
+  // ---- deadline, sort, starred actions, print, clean-up, attachments, open target ----
+  const day = (n) => page.evaluate((k) => window.TasksCore.addDays(window.TasksCore.today(), k), n);
+  const reloadReady = async () => { await page.reload(); await page.waitForSelector('html[data-ready]'); };
+  // Puts server-side rows on screen: ops go straight to the server, then the page pulls them.
+  const give = async (ops) => { await seed(ops); await page.evaluate(() => window.TasksStore.sync()); };
+  const kebab = async (title, item) => { await rowOf(title).hover(); await rowOf(title).locator('.row-act.more').click(); if (item) await page.click(`.menu .mi[data-label="${item}"]`); };
+  const listMenu = async (item) => { await page.click('.col [data-act="List options"]'); if (item) await page.click(`.menu .mi[data-label="${item}"]`); };
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpiJAAAAABJRU5ErkJggg==', 'base64');
+  const attachViaMenu = async (title, files) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), kebab(title, 'Add attachment')]);
+    await chooser.setFiles(files);
+  };
+  const storedBytes = async (id) => fetch(BASE + '/api/files/' + id, { headers: { Authorization: 'Bearer ' + SECRET } });
+  const attachments = async (title) => (await mine()).find((t) => t.title === title)?.attachments || [];
+
+  it('Add deadline preselects tomorrow, shows the chip at once, and the editor chip edits and clears it', async () => {
+    await add('Ship it');
+    await slowNetwork(1500);
+    await kebab('Ship it', 'Add deadline');
+    const tomorrow = await day(1);
+    assert.equal(await page.locator('.dl-dialog .cal-day.sel').getAttribute('data-date'), tomorrow);
+    await page.click('.dl-dialog [data-act=Done]');
+    assert.equal(await rowOf('Ship it').locator('.dl-chip').innerText(), 'Due tomorrow');
+    await until(async () => (await mine()).some((t) => t.deadline === tomorrow), 'server deadline');
+    await rowOf('Ship it').locator('.ttitle').click();
+    await page.click('.editor.edit .dl-chip .chip-main');
+    assert.equal(await page.locator('.dl-dialog .cal-day.sel').getAttribute('data-date'), tomorrow, 'editing preselects the current value');
+    await page.click('.dl-dialog [data-act=Cancel]');
+    await page.click('.editor.edit [aria-label="Clear deadline"]');
+    assert.equal(await page.locator('.dl-chip').count(), 0);
+    await until(async () => (await mine()).every((t) => !t.deadline), 'server cleared');
+  });
+
+  it('Sort by Deadline groups under headings and drops the chip only where the heading says it', async () => {
+    await give([{ type: 'task.create', id: 'n' + listId, listId, title: 'Nodate' },
+      { type: 'task.create', id: 't' + listId, listId, title: 'Soon', deadline: await day(1) },
+      { type: 'task.create', id: 'o' + listId, listId, title: 'Late', deadline: await day(-3) }]);
+    await listMenu('Deadline');
+    assert.deepEqual(await open(), ['Late', 'Soon', 'Nodate']);
+    assert.deepEqual(await page.locator('.col .group-head').allInnerTexts(), ['Overdue', 'Due tomorrow', 'No deadline']);
+    assert.equal(await rowOf('Late').locator('.dl-chip.overdue').innerText(), 'Due 3 days ago');
+    assert.equal(await rowOf('Soon').locator('.dl-chip').count(), 0);
+    await listMenu('My order');
+    assert.equal(await page.locator('.col .group-head').count(), 0);
+    assert.equal(await rowOf('Soon').locator('.dl-chip').count(), 1);
+  });
+
+  it('Starred rows offer Reschedule, More options and the star; the menus act on the task', async () => {
+    const other = 'list-' + Math.random().toString(36).slice(2);
+    await serverOps([{ opId: 'mk-' + other, ts: Date.now(), type: 'list.create', id: other, title: 'Elsewhere' }]);
+    const title = 'Starred ' + listId.slice(5);
+    await give([{ type: 'task.create', id: 's' + listId, listId, title, starred: true }]);
+    await page.click('[data-nav=starred]');
+    const row = rowOf(title);
+    await row.hover();
+    const x = async (sel) => (await row.locator(sel).boundingBox()).x;
+    const xs = [await x('.row-act.resched'), await x('.row-act.more'), await x('.star')];
+    assert.ok(xs[0] < xs[1] && xs[1] < xs[2], 'clock, kebab, star: ' + xs);
+    await row.locator('.row-act.resched').click();
+    assert.deepEqual((await page.locator('.menu .mi-label').allInnerTexts()).filter((l) => l !== 'Later today'), ['Tomorrow', 'Next week', 'Custom']);
+    await page.click('.menu .mi[data-label="Tomorrow"]');
+    const tomorrow = await day(1);
+    await until(async () => (await mine()).some((t) => t.dueDate === tomorrow), 'rescheduled');
+    await row.hover(); await row.locator('.row-act.more').click();
+    assert.deepEqual((await page.locator('.menu .mi-label').allInnerTexts()).slice(0, 4), ['Remove from Starred', 'Add deadline', 'Add attachment', 'Delete']);
+    await page.click('.menu .mi[data-label="Elsewhere"]');
+    await until(async () => (await serverState()).tasks.some((t) => t.title === title && t.listId === other), 'moved');
+    await row.hover(); await row.locator('.row-act.more').click();
+    await page.click('.menu .mi[data-label="Remove from Starred"]');
+    assert.equal(await row.count(), 0);
+  });
+
+  it('Print list builds a sheet of open tasks in order during the click, removes it afterwards, and paginates', async () => {
+    await give([{ type: 'task.create', id: 'P' + listId, listId, title: 'Parent row', starred: true, dueDate: await day(1) },
+      { type: 'task.create', id: 'S' + listId, listId, parentId: 'P' + listId, title: 'Open child' },
+      { type: 'task.create', id: 'D' + listId, listId, parentId: 'P' + listId, title: 'Done child' },
+      { type: 'task.complete', id: 'D' + listId },
+      { type: 'task.create', id: 'X' + listId, listId, title: 'Finished top' }, { type: 'task.complete', id: 'X' + listId },
+      ...Array.from({ length: 30 }, (_, i) => ({ type: 'task.create', id: 'm' + i + listId, listId, title: 'Filler ' + i }))]);
+    await page.evaluate(() => { window.print = () => { window.__calls = (window.__calls || 0) + 1; }; });
+    await listMenu('Print list');
+    assert.equal(await page.evaluate(() => window.__calls), 1);
+    const titles = await page.locator('.print-root .pr-title').allTextContents();
+    assert.deepEqual(titles.slice(0, 1), ['Parent row']);
+    assert.deepEqual(titles.filter((t) => / child/.test(t)).sort(), ['Done child', 'Open child']);
+    assert.ok(!titles.includes('Finished top'));
+    assert.equal(await page.locator('.print-root .pr-row.sub').count(), 2);
+    assert.equal(await page.locator('.print-root .pr-row.done .pr-title').textContent(), 'Done child');
+    assert.equal(await page.locator('.print-root .pr-star').count(), 1);
+    assert.equal(await page.locator('.print-root').isVisible(), false, 'not on screen');
+    const pdf = (await page.pdf({ format: 'Letter' })).toString('latin1');
+    assert.ok((pdf.match(/\/Type\s*\/Page\b/g) || []).length >= 2, 'long lists run over several pages');
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('.print-root').count(), 0);
+  });
+
+  it('Clean up old tasks completes only stale non-repeating tasks and Undo restores exactly those', async () => {
+    const old = await day(-40);
+    await give([{ type: 'task.create', id: 'a' + listId, listId, title: 'Stale', dueDate: old },
+      { type: 'task.create', id: 'b' + listId, listId, title: 'Stale parent', dueDate: old },
+      { type: 'task.create', id: 'c' + listId, listId, parentId: 'b' + listId, title: 'Earlier done' },
+      { type: 'task.complete', id: 'c' + listId },
+      { type: 'task.create', id: 'd' + listId, listId, parentId: 'b' + listId, title: 'Still open' },
+      { type: 'task.create', id: 'e' + listId, listId, title: 'Repeating', dueDate: old, repeat: { freq: 'daily', interval: 1, end: { type: 'never' } } },
+      { type: 'task.create', id: 'f' + listId, listId, title: 'Recent', dueDate: await day(-5) }]);
+    const snapshot = async () => (await full()).filter((t) => !t.deleted).map((t) => [t.title, t.completed]).sort();
+    const before = await snapshot();
+    await listMenu('Clean up old tasks');
+    assert.equal(await page.textContent('.snack-text'), '3 tasks completed');
+    await until(async () => (await snapshot()).filter(([, done]) => done).length === 4, 'completed with cascade');
+    assert.deepEqual((await snapshot()).filter(([, done]) => !done).map(([t]) => t), ['Recent', 'Repeating']);
+    await page.click('.snack-act');
+    await until(async () => JSON.stringify(await snapshot()) === JSON.stringify(before), 'undone exactly');
+    await give([{ type: 'task.delete', id: 'a' + listId }, { type: 'task.delete', id: 'b' + listId }]);
+    await until(async () => !(await open()).some((t) => /^Stale/.test(t)), 'deletes pulled: ' + (await open()));
+    await listMenu();
+    assert.equal(await page.locator('.menu .mi.disabled[data-label="Clean up old tasks"]').count(), 1);
+  });
+
+  it('attach offline keeps the file across a reload and uploads it once back online', async () => {
+    await add('Filed');
+    await idle();
+    await page.route('**/api/files/**', (r) => r.abort());
+    await attachViaMenu('Filed', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello bytes') });
+    await rowOf('Filed').locator('.clip-pill').waitFor();
+    await rowOf('Filed').locator('.clip-pill.failed').waitFor();
+    await rowOf('Filed').locator('.ttitle').click();
+    await page.waitForSelector('.editor.edit .att-chip.failed [aria-label="Retry upload"]');
+    await reloadReady();
+    await rowOf('Filed').locator('.clip-pill.failed').waitFor();
+    const [att] = await until(async () => { const a = await attachments('Filed'); return a.length && a; }, 'op reached the server');
+    assert.equal((await storedBytes(att.id)).status, 404);
+    await page.unroute('**/api/files/**');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(async () => (await storedBytes(att.id)).status === 200, 'bytes uploaded');
+    assert.equal(await (await storedBytes(att.id)).text(), 'hello bytes');
+    await page.waitForFunction(() => !document.querySelector('.clip-pill.failed, .clip-pill.uploading'));
+  });
+
+  it('a reload in the middle of an upload finishes it; the chip spins meanwhile', async () => {
+    await add('Mid');
+    await idle();
+    let hold = true;
+    await page.route('**/api/files/**', async (r) => { if (!hold) return r.continue(); });
+    await attachViaMenu('Mid', { name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(200000, 7) });
+    await rowOf('Mid').locator('.clip-pill.uploading .att-spin').waitFor();
+    hold = false;
+    await reloadReady();
+    const [att] = await until(async () => { const a = await attachments('Mid'); return a.length && a; }, 'attached');
+    await until(async () => (await storedBytes(att.id)).status === 200, 'bytes uploaded after reload');
+    assert.equal((await (await storedBytes(att.id)).arrayBuffer()).byteLength, 200000);
+  });
+
+  it('images open in an overlay closed by button or Escape; other files download; removing detaches', async () => {
+    await add('Pics');
+    await attachViaMenu('Pics', { name: 'dot.png', mimeType: 'image/png', buffer: png });
+    await rowOf('Pics').locator('.clip-pill').click();
+    await page.waitForSelector('.viewer img');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.viewer').count(), 0);
+    await attachViaMenu('Pics', { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<script>1</script>') });
+    await rowOf('Pics').locator('.ttitle').click();
+    await page.click('.editor.edit .att-chip:has-text("dot.png") .chip-main');
+    await page.click('.viewer-close');
+    const url = page.url();
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.editor.edit .att-chip:has-text("page.html") .chip-main')]);
+    assert.equal(dl.suggestedFilename(), 'page.html');
+    assert.equal(page.url(), url, 'uploaded markup is never navigated to');
+    assert.equal(await page.locator('.viewer').count(), 0);
+    await page.click('.editor.edit [aria-label="Remove dot.png"]');
+    assert.equal(await page.locator('.att-chip').count(), 1);
+    await until(async () => (await attachments('Pics')).map((a) => a.name).join() === 'page.html', 'detached on the server');
+  });
+
+  it('a file over 25 MB is refused with a notice', async () => {
+    await add('Huge');
+    const big = path.join(os.tmpdir(), 'tasks-clone-big-' + process.pid + '.bin');
+    fs.writeFileSync(big, Buffer.alloc(25 * 1024 * 1024 + 1));
+    try {
+      await attachViaMenu('Huge', big);
+      assert.match(await page.textContent('.snack-text'), /^Over 25 MB, not attached: tasks-clone-big/);
+      assert.equal(await page.locator('.clip-pill').count(), 0);
+    } finally { fs.rmSync(big); }
+  });
+
+  it('a file whose bytes have not arrived says so on another device', async () => {
+    await give([{ type: 'task.create', id: 'r' + listId, listId, title: 'Remote' },
+      { type: 'task.attach', id: 'r' + listId, file: { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'away.png', mime: 'image/png', size: 5 } }]);
+    await rowOf('Remote').locator('.clip-pill').click();
+    await page.waitForSelector('.snack-text:has-text("File not uploaded yet")');
+    assert.equal(await page.locator('.viewer').count(), 0);
+  });
+
+  it('opening an unsynced target waits, then opens it, or says why it cannot', async () => {
+    await idle();
+    await seed([{ type: 'task.create', id: 'w' + listId, listId, title: 'Widget task' }]);
+    const spun = await page.evaluate((id) => { window.__tasksOpen({ kind: 'task', id }); return !!document.querySelector('.open-wait'); }, 'w' + listId);
+    assert.equal(spun, true, 'spinner on the same frame');
+    await page.waitForSelector('.editor.edit .ed-title');
+    assert.equal(await page.inputValue('.editor.edit .ed-title'), 'Widget task');
+    await page.evaluate(() => window.__tasksOpen({ kind: 'task', id: 'nope' }));
+    await page.waitForSelector('.snack-text:has-text("Task not found")');
+    await ctx.setOffline(true);
+    await page.evaluate(() => window.__tasksOpen({ kind: 'list', id: 'nope' }));
+    await page.waitForSelector('.snack-text:has-text("reach the server")');
+    assert.equal(await page.locator('.open-wait').count(), 0);
   });
 });

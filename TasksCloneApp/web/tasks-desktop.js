@@ -6,7 +6,7 @@
   var C = root.TasksCore, U = root.TasksUI, h = U.h, icon = U.icon;
   root.TasksLayouts = root.TasksLayouts || {};
 
-  var SORT_LABELS = { my: 'My order', date: 'Date', starred: 'Starred recently', title: 'Title' };
+  var SORT_LABELS = { my: 'My order', date: 'Date', deadline: 'Deadline', starred: 'Starred recently', title: 'Title' };
   var HOLD_MS = 1000;
 
   function mount(app, store) {
@@ -134,11 +134,17 @@
       var v = C.listView(S(), list), body = [];
       body.push(addRow(list.id));
       if (ui.adding && ui.adding.listId === list.id && !ui.adding.parentId) body.push(editor());
-      var movable = list.sort === 'my';
+      var movable = list.sort === 'my', heading = null;
       if (!v.open.length && !(ui.adding && ui.adding.listId === list.id)) body.push(emptyState(v.done.length > 0));
       v.open.forEach(function (g) {
-        body.push(row(g.task, { movable: movable, listId: list.id }));
-        g.subs.forEach(function (s) { body.push(row(s, { sub: true, movable: movable, listId: list.id })); });
+        if (g.group && g.group.label !== heading) {
+          heading = g.group.label;
+          body.push(h('div', { class: 'group-head' + (g.group.overdue ? ' overdue' : '') }, heading));
+        }
+        // A heading other than "Overdue" already names the date, so the chip would repeat it.
+        var said = function (t) { return !!g.group && !g.group.overdue && t.deadline === g.task.deadline; };
+        body.push(row(g.task, { movable: movable, listId: list.id, noDeadline: said(g.task) }));
+        g.subs.forEach(function (s) { body.push(row(s, { sub: true, movable: movable, listId: list.id, noDeadline: said(s) })); });
         if (ui.adding && ui.adding.parentId === g.task.id) body.push(editor());
       });
       if (v.done.length) body.push(doneSection(list.id, v.done));
@@ -186,12 +192,20 @@
           h('div', { class: 'ttitle' }, t.title),
           t.details ? h('div', { class: 'tdetails' }, t.details) : null,
           o.done && t.completedAt ? h('div', { class: 'tdone' }, 'Completed: ' + new Date(t.completedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })) : null,
-          t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function (e) { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
-            icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null),
+          rowChips(t, o)),
         o.done ? h('button', { class: 'row-act del-act', 'aria-label': 'Delete task', 'data-act': 'Delete task', onclick: function () { del(t); } }, icon('del')) : null,
-        o.done ? null : h('button', { class: 'row-act more', 'aria-label': 'More actions', 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
+        o.flat ? h('button', { class: 'row-act resched', 'aria-label': 'Reschedule this task', title: 'Reschedule this task', 'data-act': 'Reschedule', onclick: function (e) { rescheduleMenu(e.currentTarget.getBoundingClientRect(), t); } }, icon('clock')) : null,
+        o.done ? null : h('button', { class: 'row-act more', 'aria-label': o.flat ? 'More options' : 'More actions', title: o.flat ? 'More options' : null, 'data-act': 'Task options', onclick: function (e) { taskMenu(e.currentTarget.getBoundingClientRect(), t, o); } }, icon('more')),
         o.done ? null : h('button', { class: 'star row-act' + (t.starred ? ' on' : ''), 'aria-label': t.starred ? 'Remove star' : 'Add star', 'data-act': 'star', onclick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: !t.starred } }); } }, icon(t.starred ? 'star' : 'starO')));
       return el;
+    }
+    function rowChips(t, o) {
+      var chips = [
+        t.dueDate ? h('button', { class: 'chip' + (C.overdue(t) ? ' overdue' : ''), 'data-act': 'Date', onclick: function () { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(t, r); }); } },
+          icon('clock'), h('span', null, C.dateLabel(t.dueDate, t.dueTime)), t.repeat ? icon('repeat') : null) : null,
+        t.deadline && !o.noDeadline ? U.deadlineChip(t.deadline, function () { pickDeadline(t.id); }) : null,
+        t.attachments.length ? U.clipPill(store, t) : null].filter(Boolean);
+      return chips.length ? h('div', { class: 'tchips' }, chips) : null;
     }
     function rowKey(e, t, o) {
       if (e.target !== e.currentTarget) return;
@@ -227,6 +241,14 @@
     }
     function setDue(t, r) {
       store.dispatch('task.update', { id: t.id, fields: { dueDate: r.date, dueTime: r.time, repeat: r.repeat } });
+    }
+    function setDeadline(id, d) { store.dispatch('task.update', { id: id, fields: { deadline: d } }); }
+    function pickDeadline(id) {
+      // The dialog takes focus out of an open editor; hand it back however the dialog closes, or the
+      // editor's focus-out handler closes it.
+      U.deadlinePicker(task(id).deadline, function (d) { setDeadline(id, d); }, function () {
+        if (ui.editing && ui.editing.id === id) { ui.focus = { f: 'ed-title' }; render(); }
+      });
     }
     function commitRename(list, v) {
       v = v.trim(); ui.renaming = null;
@@ -267,39 +289,55 @@
     }
 
     // ---------------- menus ----------------
-    // Menu items rendered exactly as in the reference but with no behaviour yet: noop is a deliberate follow-up (Deadline sort,
-    // Print list, Clean up old tasks, Move to top, Add deadline, Add attachment).
-    function noop() {}
     function listMenu(at, l, onClose) {
       var lists = C.liveLists(S());
-      var sortItem = function (k, label) { return { label: label || SORT_LABELS[k], checked: l.sort === k, onClick: k ? function () { store.dispatch('list.update', { id: l.id, fields: { sort: k } }); } : noop }; };
+      var sortItem = function (k) { return { label: SORT_LABELS[k], checked: l.sort === k, onClick: function () { store.dispatch('list.update', { id: l.id, fields: { sort: k } }); } }; };
       U.menu(at, [
-        { head: 'Sort by' }, sortItem('my'), sortItem('date'), sortItem(null, 'Deadline'), sortItem('starred'), sortItem('title'),
+        { head: 'Sort by' }, sortItem('my'), sortItem('date'), sortItem('deadline'), sortItem('starred'), sortItem('title'),
         { sep: true },
         { label: 'Rename list', onClick: function () { renameListDialog(l); } },
         { label: 'Delete list', disabled: lists.length < 2, onClick: function () { deleteListDialog(l); } },
         { label: 'Move list to first position', disabled: lists[0] && lists[0].id === l.id, onClick: function () { store.dispatch('list.reorder', { id: l.id, afterId: null }); } },
         { sep: true },
-        { label: 'Print list', onClick: noop },
+        { label: 'Print list', onClick: function () { U.printList(l.title, C.listView(S(), S().lists[l.id])); } },
         { label: 'Delete all completed tasks', onClick: function () { clearCompletedDialog(l); } },
-        { label: 'Clean up old tasks', disabled: true, onClick: noop }
+        { label: 'Clean up old tasks', disabled: !C.staleTasks(S(), l.id).roots.length, onClick: function () { U.cleanUp(store, l.id); } }
       ], { alignRight: true, onClose: onClose });
     }
     function taskMenu(at, t, o) {
       var items = [];
-      if (!t.parentId && o && o.movable) items.push({ label: 'Move to top', pad: true, onClick: function () { store.dispatch('task.reorder', { id: t.id, afterId: null }); } });
-      items.push({ label: 'Add deadline', icon: 'target', onClick: noop });
+      var deadline = { label: t.deadline ? 'Edit deadline' : 'Add deadline', icon: 'target', onClick: function () { pickDeadline(t.id); } };
+      var attach = { label: 'Add attachment', icon: o.flat ? 'clip' : 'attach', onClick: function () { U.pickFiles(store, t.id); } };
+      var remove = { label: 'Delete', icon: 'del', onClick: function () { del(t); } };
+      // The Starred view has its own, shorter set of actions.
+      if (o.flat) {
+        items.push({ label: 'Remove from Starred', icon: 'star', onClick: function () { store.dispatch('task.update', { id: t.id, fields: { starred: false } }); } }, deadline, attach, remove);
+      } else {
+      if (!t.parentId && o.movable) items.push({ label: 'Move to top', pad: true, onClick: function () { store.dispatch('task.reorder', { id: t.id, afterId: null }); } });
+      items.push(deadline);
       if (!t.parentId) items.push({ label: 'Add a subtask', icon: 'subArrow', onClick: function () { openEditor(t.listId, t.id); } });
       if (!t.parentId) items.push({ label: 'Indent', pad: true, onClick: function () { store.dispatch('task.indent', { id: t.id }); } });
       else items.push({ label: 'Unindent', onClick: function () { store.dispatch('task.outdent', { id: t.id }); } });
-      items.push({ label: 'Add attachment', icon: 'attach', onClick: noop });
-      items.push({ label: 'Delete', icon: 'del', onClick: function () { del(t); } });
+      items.push(attach, remove);
+      }
       // The reference lists every list under the actions, the current one highlighted: picking one moves the task.
       if (!t.parentId) { items.push({ sep: true }); C.liveLists(S()).forEach(function (l) {
         items.push({ label: l.title, selected: l.id === t.listId, onClick: function () { if (l.id !== t.listId) store.dispatch('task.move', { id: t.id, listId: l.id }); } });
       }); }
       items.push({ sep: true }, { label: 'History', icon: 'history', onClick: function () { openHistory(t.id); } });
       U.menu(at, items, { alignRight: true });
+    }
+
+    function rescheduleMenu(at, t) {
+      var today = C.today(), tomorrow = C.addDays(today, 1), later = C.laterToday();
+      var monday = C.addDays(today, (8 - C.parseDate(today).getDay()) % 7 || 7);
+      function to(date, time) { setDue(task(t.id), { date: date, time: time, repeat: t.repeat }); }
+      U.menu(at, [
+        later ? { label: 'Later today', hint: C.timeLabel(later), onClick: function () { to(today, later); } } : null,
+        { label: 'Tomorrow', hint: C.DAY[C.parseDate(tomorrow).getDay()], onClick: function () { to(tomorrow, t.dueTime); } },
+        { label: 'Next week', hint: 'Mon', onClick: function () { to(monday, t.dueTime); } },
+        { label: 'Custom', onClick: function () { U.datePicker({ date: t.dueDate, time: t.dueTime, repeat: t.repeat }, function (r) { setDue(task(t.id), r); }); } }
+      ].filter(Boolean));
     }
 
     // Rename is a modal in the reference (Cancel / Done), not an inline title edit.
@@ -572,7 +610,7 @@
       var el = h('div', { class: 'editor edit' + (o.sub ? ' sub' : '') + (t.starred ? ' starred' : ''), 'data-id': t.id, onfocusout: function (ev) {
         if (ev.relatedTarget && el.contains(ev.relatedTarget)) return;
         setTimeout(function () {
-          if (!ui.editing || ui.editing.id !== t.id || !el.isConnected || el.contains(document.activeElement) || document.querySelector('.datepicker,.dialog,.menu')) return;
+          if (!ui.editing || ui.editing.id !== t.id || !el.isConnected || el.contains(document.activeElement) || document.querySelector('.datepicker,.dialog,.menu,.viewer')) return;
           endEdit();
         }, 0);
       } },
@@ -590,7 +628,11 @@
             : [quick('Today', today), quick('Tomorrow', tomorrow),
                h('button', { class: 'ed-chip ic-only ed-date', 'data-act': 'Date/time', 'aria-label': 'Date/time', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('clock'))],
           h('span', { class: 'grow' }),
-          o.sub ? null : h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))));
+          o.sub ? null : h('button', { class: 'ed-icon' + (t.repeat ? ' on' : ''), 'aria-label': 'Repeat', 'data-act': 'Repeat', onclick: function (ev) { flushEdit(); pick(ev.currentTarget); } }, icon('repeat'))),
+        // Second row, as in the reference: deadline and files under the date chips.
+        t.deadline || t.attachments.length ? h('div', { class: 'ed-row ed-extra' },
+          t.deadline ? U.deadlineChip(t.deadline, function () { flushEdit(); pickDeadline(t.id); }, function () { flushEdit(); ui.focus = { f: 'ed-title' }; setDeadline(t.id, null); }) : null,
+          t.attachments.map(function (a) { return U.attachmentChip(store, t.id, a); })) : null);
       function refit() { var ta = el.querySelector('.ed-title'); if (ta) fit(ta); }
       el.addEventListener('mouseenter', refit); el.addEventListener('mouseleave', refit); // hover narrows the title (star slot), so the wrap changes
       requestAnimationFrame(refit);
@@ -598,7 +640,11 @@
     }
     function fit(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
     function histText(c) {
-      var v = function (x) { return x === null || x === undefined || x === '' ? 'none' : typeof x === 'object' ? JSON.stringify(x) : String(x); };
+      var v = function (x) {
+        if (x === null || x === undefined || x === '' || (c.field === 'attachments' && !x.length)) return 'none';
+        if (c.field === 'attachments') return x.map(function (a) { return a.name; }).join(', ');
+        return typeof x === 'object' ? JSON.stringify(x) : String(x);
+      };
       if (c.field === '*created') return 'Created: ' + v(c.new);
       return c.field + ': ' + v(c.old) + ' → ' + v(c.new);
     }
@@ -625,14 +671,16 @@
     });
     render();
     // Native shell / widget navigation: show the list's column, and for a task open its detail dialog.
+    // A target this device hasn't synced yet is waited for (U.openTarget).
     function openTarget(target) {
-      var t = target.kind === 'task' ? S().tasks[target.id] : null;
-      var lid = target.kind === 'list' ? target.id : t && t.listId;
-      if (!lid || !C.listLive(S(), lid) || (target.kind === 'task' && (!t || t.deleted))) throw new Error('unknown target ' + JSON.stringify(target));
-      if (prefs.view !== 'lists') prefs.view = 'lists';
-      if (prefs.shown.indexOf(lid) < 0) prefs.shown.push(lid);
-      savePrefs(); render();
-      if (t) startEdit(t);
+      U.openTarget(store, target, function () {
+        var t = target.kind === 'task' ? S().tasks[target.id] : null;
+        var lid = t ? t.listId : target.id;
+        if (prefs.view !== 'lists') prefs.view = 'lists';
+        if (prefs.shown.indexOf(lid) < 0) prefs.shown.push(lid);
+        savePrefs(); render();
+        if (t) startEdit(t);
+      });
     }
     return { render: render, prefs: prefs, open: openTarget };
   }
