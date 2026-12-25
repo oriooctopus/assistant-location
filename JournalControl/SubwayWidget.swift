@@ -154,8 +154,10 @@ struct WorkOnCard: View {
                 Text(state.text)
                     .font(.headline.weight(.semibold))
                     .strikethrough(state.queued == true)
-                    .foregroundStyle(.white.opacity(state.queued == true ? 0.7 : 1))
+                    .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                    .compositingGroup() // dims text and strike as one layer, or the line shows brighter over the letters
+                    .opacity(state.queued == true ? 0.7 : 1)
                     .multilineTextAlignment(.leading)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
@@ -163,7 +165,6 @@ struct WorkOnCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
                 Button(intent: WorkOnDoneIntent(text: state.text)) { icon(.done, state.queued == true ? "checkmark.circle.fill" : "checkmark", failed: "exclamationmark.circle") }
-                    .disabled(state.queued == true)
                     .accessibilityLabel(state.queued == true ? "Completed" : "Complete")
                 Button(intent: WorkOnNextIntent(text: state.text)) { icon(.next, "arrow.clockwise", failed: "exclamationmark.arrow.circlepath") }
                     .accessibilityLabel("Next")
