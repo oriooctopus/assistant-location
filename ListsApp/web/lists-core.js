@@ -191,7 +191,7 @@
 
   // ---------------- categorization ----------------
   // learned (the user's own past choice) beats the bundled dictionary; null means
-  // unknown, which sends the item to Other and on to the AI.
+  // unknown, which sends the item to the list's default category, or without one to Other and on to the AI.
   // Only the list's own categories count: a learned mapping into another list is ignored,
   // and a dictionary name the list has no category for is unknown.
   function resolveCategory(state, name, listId) {
@@ -222,7 +222,9 @@
     var open = dup.filter(function (i) { return !i.checked; })[0];
     if (open) return open;
     if (dup.length) { toggle(state, dup[0].id); return dup[0]; }
-    var r = resolveCategory(state, name, listId);
+    // A default category takes every unrecognised name straight away, so the AI is only asked on lists without one
+    // (it nearly always picks something, which would leave the default unused).
+    var r = resolveCategory(state, name, listId) || defaultCategory(state, listId);
     var item = {
       id: env.uid(), listId: listId, name: name, note: '', categoryId: r ? r.id : OTHER_ID, checked: false,
       createdAt: t, updatedAt: t, deleted: false, history: [{ at: t, what: 'Added' }]
@@ -319,6 +321,21 @@
     name = cleanName(name);
     if (!l || !name || l.name === name) return l;
     l.name = name;
+    touch(state, 'lists', l);
+    return l;
+  }
+  // The category new items of this list go to when nothing recognises their name, or null.
+  // A default that was deleted (here or on another device) or belongs to another list counts as unset.
+  function defaultCategory(state, listId) {
+    var l = find(state.lists, listId), id = l && l.defaultCategoryId;
+    return id ? find(listCategories(state, listId), id) : null;
+  }
+  // categoryId null clears it. "No default" is an absent key, never null: the server stores it the same
+  // way, so both sides stay byte-identical for the canonical-JSON tie-break in remoteWins.
+  function setDefaultCategory(state, listId, categoryId) {
+    var l = find(state.lists, listId);
+    if (!l || l.deleted || (categoryId && !find(listCategories(state, listId), categoryId))) return null;
+    if (categoryId) l.defaultCategoryId = categoryId; else delete l.defaultCategoryId;
     touch(state, 'lists', l);
     return l;
   }
@@ -592,7 +609,7 @@
     grouped: grouped, suggest: suggest, resolveCategory: resolveCategory,
     addItem: addItem, toggle: toggle, renameItem: renameItem, setNote: setNote, deleteItem: deleteItem,
     deleteChecked: deleteChecked, setCategory: setCategory, applyAI: applyAI, pendingItems: pendingItems,
-    addList: addList, renameList: renameList, deleteList: deleteList, setListPinned: setListPinned, moveList: moveList,
+    addList: addList, renameList: renameList, deleteList: deleteList, setListPinned: setListPinned, defaultCategory: defaultCategory, setDefaultCategory: setDefaultCategory, moveList: moveList,
     addCategory: addCategory, editCategory: editCategory, deleteCategory: deleteCategory, moveCategory: moveCategory,
     setWidgetList: setWidgetList,
     buildPush: buildPush, applySync: applySync, syncOnce: syncOnce, categorizePending: categorizePending,
