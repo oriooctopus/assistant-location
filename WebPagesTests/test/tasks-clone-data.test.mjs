@@ -220,6 +220,9 @@ describe('attach is sent only once it is on disk', () => {
     try {
       const meta = s.attach('T', textFile);
       assert.equal(s.state().tasks.T.attachments.length, 1);
+      s.dispatch('list.create', { id: 'behind', title: 'behind' });
+      await tick();
+      assert.equal(srv.got.at(-1).id, 'behind', 'what was held behind it is sent on its own');
       await s.sync(); await s.idle(); await tick(); await s.sync(); await s.idle();
       assert.equal(attachSent(), 0);
       assert.equal(srv.puts.length, 0);
@@ -237,5 +240,34 @@ describe('attach is sent only once it is on disk', () => {
     C.uuid = () => 'never-queued';
     try { assert.throws(() => s.attach('T', textFile), /bad op/); } finally { C.applyOp = applyOp; C.uuid = uuid; }
     assert.equal(s.uploadState('never-queued'), null);
+  });
+  // The uploader is mid-way through file A when file B is attached and still being read; A then fails.
+  const busyUploader = async (dbName) => {
+    let failA, puts = 0;
+    const srv = fileServer(); srv.state.down = false;
+    const s = D.create({ token: 't', dbName, fetch: (url, o) => (url.includes('api/files/') && !puts++
+      ? new Promise((r) => { failA = () => r({ ok: false, status: 503 }); }) : srv.fetch(url, o)) });
+    await s.ready();
+    s.attach('T', textFile);
+    await tick();
+    let read, unreadable;
+    const b = s.attach('T', { ...textFile, arrayBuffer: () => new Promise((r, j) => { read = r; unreadable = j; }) });
+    await tick();
+    failA();
+    await tick();
+    return { srv, s, b, read, unreadable };
+  };
+  it('a file read while the uploader was busy is sent as soon as it is on disk', async () => {
+    const { srv, b, read } = await busyUploader('data-test-busy');
+    read(await textFile.arrayBuffer());
+    await tick(); await tick();
+    assert.equal(srv.files.get(b.id), 'bytes');
+  });
+  it('an unreadable file leaves no upload behind, even with the uploader busy', async () => {
+    const { s, b, unreadable } = await busyUploader('data-test-busybad');
+    unreadable(new Error('cannot read'));
+    await tick(); await tick();
+    assert.equal(s.uploadState(b.id), null);
+    assert.equal(s.status().rejects.length, 1);
   });
 });

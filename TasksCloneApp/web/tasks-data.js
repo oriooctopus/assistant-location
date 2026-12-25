@@ -115,7 +115,6 @@
           outbox = outbox.filter(function (o) { return o !== rec; });
           rejects.push({ type: rec.type, error: meta.name + ': ' + ((e && e.message) || e), op: rec });
           rebuild(); emit();
-          sync(); // whatever was waiting behind it can go
         }
       });
       emit();
