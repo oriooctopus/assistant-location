@@ -288,3 +288,21 @@ test('pinned and searched rows close too, and the pinned saved copy stays hidden
   assert.equal(await page.locator('#session-search-results .gl-row', { hasText: DONE2.name }).evaluate((e) => !!e.closest('.gl-swipe')), true);
   await context.close();
 });
+
+test('NET: a close answered 502 stays queued with no HTTP text and is retried', async () => {
+  const { context, page, h } = await setup(ALL);
+  h.closeReply = () => ({ status: 502, body: {} });
+  await swipeClose(page, DONE.name);
+  await page.clock.fastForward(8000);
+  await settle(page);
+  await page.waitForTimeout(300);
+  assert.equal(h.closes.length, 1);
+  assert.deepEqual(Object.keys(await closeMap(page)), [DONE.sessionId]);
+  assert.equal(await visible(page, DONE.name), false);
+  assert.doesNotMatch(await page.locator('body').innerText(), /HTTP 502/);
+  h.closeReply = () => ({ status: 200, body: { ok: true } });
+  await page.clock.fastForward(16000);
+  await page.waitForFunction((k) => !localStorage.getItem(k) || localStorage.getItem(k) === '{}', CLOSES_KEY);
+  assert.equal(h.closes.length, 2);
+  await context.close();
+});

@@ -1549,10 +1549,13 @@
   /** A failure for the banner in plain words: "Offline" when the request never reached the box, else the fixed phrase. The raw detail goes to the console only. */
   function showFail(message, err, source) {
     console.error(message, err);
-    var network = err instanceof TypeError || (err && /^no answer after/.test(err.message));
+    var network = isNetworkError(err);
+    if (network && offlineBannerUp()) { if (errorIsNetwork) clearError(); return; } // one "Offline", not two
     showError(network ? 'Offline' : message, source);
     errorIsNetwork = network;
   }
+  function isNetworkError(err) { return err instanceof TypeError || (!!err && /^no answer after/.test(err.message)); }
+  function offlineBannerUp() { return !tailnetBannerEl.classList.contains('gl-hidden') && tailnetBannerEl.textContent === 'Offline'; }
   function clearError(source) {
     if (source && lastErrorSource !== source) return; // a DIFFERENT error is showing -- not ours to clear
     lastErrorSource = null;
@@ -1594,6 +1597,7 @@
     if (unreachableSince === null) unreachableSince = Date.now();
     tailnetBannerEl.textContent = offline ? 'Offline' : 'Not on Tailscale';
     tailnetBannerEl.classList.toggle('gl-hidden', !offline && Date.now() - unreachableSince < TAILNET_GRACE_MS);
+    if (offlineBannerUp() && errorIsNetwork) clearError();
     tailnetProbeTimer = setTimeout(function () { authedFetch('/sessions/recent').catch(function () {}); }, TAILNET_PROBE_MS);
   }
   window.addEventListener('online', function () { authedFetch('/sessions/recent').catch(function () {}); });
@@ -3825,9 +3829,10 @@
   }
 
   // --- offline queues: Start and Reply are saved first, replayed until the
-  // box answers. Policy: a network failure keeps the entry and retries
-  // automatically (load, 'online', coming back to the page, a timer); an HTTP
-  // 4xx/5xx is a real answer, the entry is dropped and the user is told.
+  // box answers. Policy: a network failure or a retryable answer (isRetryable)
+  // keeps the entry, under the same key and in order, and retries (load,
+  // 'online', coming back to the page, a timer). Any other 4xx is a refusal:
+  // the entry stays saved, marked failed, until the user acts on it.
 
   var PENDING_STARTS_KEY = 'gl-session-pending-starts-v1';
   var PENDING_REPLIES_KEY = 'gl-session-pending-replies-v1';
@@ -3854,13 +3859,24 @@
   }
   /** Returns false when the write failed, so the caller can refuse to clear its UI. */
   function enqueue(storageKey, item) {
-    var queue = readQueue(storageKey);
+    var queue = readQueue(storageKey).filter(function (e) { return e.key !== item.key; }); // a retried entry replaces itself
     queue.push(item);
     return writeQueue(storageKey, queue);
   }
   function dequeue(storageKey, key) {
     writeQueue(storageKey, readQueue(storageKey).filter(function (e) { return e.key !== key; }));
   }
+
+  /** Marks a queued entry refused: kept on disk, never sent again by itself. */
+  function markFailed(storageKey, key, msg) {
+    var queue = readQueue(storageKey);
+    queue.forEach(function (q) { if (q.key === key) { q.failed = msg; q.failedAt = Date.now(); } });
+    writeQueue(storageKey, queue);
+  }
+  // Sessions / Start keys whose head send got a retryable answer this cycle: nothing behind it in the same
+  // thread may overtake it, while other threads keep sending.
+  var deferredReplies = {};
+  var deferredClarify = {};
 
   var queueTimer = null;
   function scheduleQueueRetry() {
@@ -3869,6 +3885,8 @@
   }
   function flushQueues() {
     retryPendingAttachments();
+    deferredReplies = {};
+    deferredClarify = {};
     flushStarts();
     flushReplies();
     flushClarifications();
@@ -3955,13 +3973,13 @@
       nativeSend(e.key, '/sessions/start', startPostBody(e));
     });
     readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
-      if (!allUploaded(item)) return;
+      if (item.failed || !allUploaded(item)) return;
       nativeSend(item.key, replyPath(item), replyPostBody(item, pendingIds(item)));
     });
     var queuedStarts = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.key; });
     var voiceStarts = Object.keys(readVoiceLaunches());
     readQueue(PENDING_CLARIFY_KEY).forEach(function (c) {
-      if (!allUploaded(c)) return;
+      if (c.failed || !allUploaded(c)) return;
       if (voiceStarts.indexOf(c.startKey) !== -1) return;
       if (queuedStarts.indexOf(c.startKey) !== -1 && !handedStarts[c.startKey]) return;
       nativeSend(c.key, '/sessions/clarify', clarifyPostBody(c, pendingIds(c)));
@@ -4023,11 +4041,12 @@
       return postQueued(entry.key, '/sessions/start', entry.body, SPAWN_TIMEOUT_MS);
     }).then(function (result) {
       delete sendingStarts[sentKey];
-      if (!result.ok && isTransientStatus(result.status)) {
-        // The box is struggling, not refusing: keep the request and try again. It answered, so the retry gets a new key (see rekeyStart).
+      if (!result.ok && isRetryable(result.status)) {
+        // The box is struggling, not refusing: keep the request and retry it under the SAME key, which the box
+        // answers with the session if the spawn did happen. A new key here spawned a second one.
         startsOffline = false;
         console.error('start got HTTP ' + result.status, result.json && result.json.error);
-        deferredStarts[rekeyStart(entry)] = 'Server error · retrying';
+        deferredStarts[entry.key] = 'Server error · retrying';
         showError('Server error · retrying', 'start-queue');
         rerenderRecent();
         scheduleQueueRetry();
@@ -4060,12 +4079,13 @@
   }
 
   function isTransientStatus(status) { return status >= 500 || status === 429 || status === 408; }
+  /** For queued sends, 409 is "session is busy" or "still starting": wait and resend. */
+  function isRetryable(status) { return isTransientStatus(status) || status === 409; }
 
   /**
-   * A retry after the box ANSWERED (not a network failure) needs a new
-   * idempotency key: the box records every Start answer under its key and
-   * replays it, so the old key would only ever return the same failure. The
-   * old key's "Not started" row is retired on the box. Returns the new key.
+   * The user's Retry of a Failed (refused) Start gets a new idempotency key:
+   * the box replays a refusal under the old one. The old key's "Not started"
+   * row is retired on the box. Returns the new key. Never for automatic retries.
    */
   function rekeyStart(entry) {
     var oldKey = entry.key;
@@ -4197,10 +4217,8 @@
   // with Retry, Edit (back into the composer) and Discard, until the user acts.
   function onStartRejected(entry, result) {
     var msg = (result.json && result.json.error) || ('HTTP ' + result.status);
-    var queue = readQueue(PENDING_STARTS_KEY);
     console.error('start rejected', msg);
-    queue.forEach(function (q) { if (q.key === entry.key) q.failed = msg; });
-    writeQueue(PENDING_STARTS_KEY, queue);
+    markFailed(PENDING_STARTS_KEY, entry.key, msg);
     confirmationEl.classList.add('gl-hidden');
     if (clarifyStartKey === entry.key) { clarifyStartKey = null; clarifyEl.classList.add('gl-hidden'); }
     rerenderRecent();
@@ -4260,7 +4278,7 @@
   var flushingReplies = false;
   function flushReplies() {
     if (flushingReplies) return;
-    var item = readQueue(PENDING_REPLIES_KEY)[0];
+    var item = readQueue(PENDING_REPLIES_KEY).filter(function (e) { return !e.failed && !deferredReplies[e.sessionId]; })[0];
     if (!item) return;
     flushingReplies = true;
     uploadQueuedAttachments(item, PENDING_REPLIES_KEY).then(function (up) {
@@ -4268,9 +4286,20 @@
       var ids = (item.pending || []).map(function (p) { return p.id; });
       return postQueued(item.key, replyPath(item), replyPostBody(item, ids), SPAWN_TIMEOUT_MS);
     }).then(function (result) {
-      dequeue(PENDING_REPLIES_KEY, item.key);
       flushingReplies = false;
-      (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+      if (!result.ok && isRetryable(result.status)) {
+        console.error('reply got HTTP ' + result.status, result.json && result.json.error);
+        deferredReplies[item.sessionId] = true;
+        showError('Server error · retrying', 'reply');
+        scheduleQueueRetry();
+        flushReplies();
+        return;
+      }
+      if (result.ok) {
+        dequeue(PENDING_REPLIES_KEY, item.key);
+        clearError('reply');
+        (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+      } else markFailed(PENDING_REPLIES_KEY, item.key, (result.json && result.json.error) || ('HTTP ' + result.status));
       var d = detail && detail.sessionId === item.sessionId ? detail : null;
       var entry = d && d.local.find(function (l) { return l.key === item.key; });
       // Keep the ids that did upload, so tapping the failed bubble retries with them.
@@ -4279,6 +4308,7 @@
         if (entry) entry.status = 'failed';
         console.error('reply got HTTP ' + result.status, result.json && result.json.error);
         showError("Couldn't send", 'reply');
+        rerenderRecent();
         if (d) renderDetail(true);
       } else {
         // Drop the saved draft only while it is still the sent text: anything typed since is a new draft.
@@ -4398,7 +4428,9 @@
   function flushClarifications() {
     if (flushingClarifications) return;
     var startsQueued = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.key; }).concat(Object.keys(readVoiceLaunches()));
-    var item = readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return startsQueued.indexOf(c.startKey) === -1; })[0];
+    var item = readQueue(PENDING_CLARIFY_KEY).filter(function (c) {
+      return !c.failed && !deferredClarify[c.startKey] && startsQueued.indexOf(c.startKey) === -1;
+    })[0];
     if (!item) return;
     flushingClarifications = true;
     uploadQueuedAttachments(item, PENDING_CLARIFY_KEY).then(function (up) {
@@ -4406,9 +4438,18 @@
       var ids = (item.pending || []).map(function (p) { return p.id; });
       return postQueued(item.key, '/sessions/clarify', clarifyPostBody(item, ids), SPAWN_TIMEOUT_MS);
     }).then(function (result) {
-      dequeue(PENDING_CLARIFY_KEY, item.key);
       flushingClarifications = false;
       var mine = item.startKey === clarifyStartKey;
+      if (!result.ok && isRetryable(result.status)) {
+        console.error('clarification got HTTP ' + result.status, result.json && result.json.error);
+        deferredClarify[item.startKey] = true;
+        if (mine) showClarifyStatus('Saved. Sends when the box is reachable.');
+        showError('Server error · retrying', 'clarify');
+        scheduleQueueRetry();
+        flushClarifications();
+        return;
+      }
+      if (result.ok || mine) dequeue(PENDING_CLARIFY_KEY, item.key);
       if (result.ok) {
         clearError('clarify');
         (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
@@ -4421,7 +4462,8 @@
           restoreClarifyShots(item.pending); // blobs stay for the next send
           showClarifyStatus('');
         } else {
-          (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+          markFailed(PENDING_CLARIFY_KEY, item.key, msg);
+          rerenderRecent();
         }
         console.error('clarification got HTTP ' + result.status, msg);
         showError("Couldn't send", 'clarify');
@@ -4506,6 +4548,12 @@
     if (!item) return;
     flushingStartNotify = true;
     postJson('/sessions/start-notify', { startKey: item.startKey, on: item.on }, SPAWN_TIMEOUT_MS).then(function (result) {
+      if (!result.ok && isRetryable(result.status)) {
+        console.error('start-notify got HTTP ' + result.status, result.json && result.json.error);
+        flushingStartNotify = false;
+        scheduleQueueRetry();
+        return;
+      }
       dequeue(PENDING_START_NOTIFY_KEY, item.key);
       flushingStartNotify = false;
       if (!result.ok) {
@@ -4893,7 +4941,7 @@
         actions: actions,
       };
     });
-    return rows.concat(readQueue(PENDING_STARTS_KEY).map(function (e) {
+    return rows.concat(failedSendRows(PENDING_REPLIES_KEY), failedSendRows(PENDING_CLARIFY_KEY), readQueue(PENDING_STARTS_KEY).map(function (e) {
       var prompt = (e.body.prompt || '').replace(/\s+/g, ' ').trim();
       var actions = [];
       if (e.voiceId && nativeKnowsLaunches) actions.push({ label: '▶ Play', run: function () { playVoice(e.voiceId); } });
@@ -4918,6 +4966,41 @@
         actions: actions,
       };
     }));
+  }
+
+  /** Replies and clarifications the box refused: the text and screenshots stay here until the user acts. */
+  function failedSendRows(storageKey) {
+    return readQueue(storageKey).filter(function (q) { return q.failed; }).map(function (q) {
+      var typed = q.text === SHOT_ONLY_TEXT ? '' : q.text;
+      var localIds = (q.pending || []).map(function (p) { return p.localId; });
+      function drop() { dequeue(storageKey, q.key); rerenderRecent(); }
+      return {
+        kind: 'pending', state: 'failed', failed: true, key: q.key,
+        name: typed.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Screenshot only',
+        summary: "Couldn't send",
+        activityAt: q.failedAt,
+        actions: [
+          { label: 'Retry', run: function () {
+            var queue = readQueue(storageKey);
+            queue.forEach(function (e) { if (e.key === q.key) delete e.failed; });
+            writeQueue(storageKey, queue);
+            rerenderRecent();
+            flushQueues();
+          } },
+          { label: 'Edit', run: function () {
+            promptEl.value = [typed, promptEl.value.trim()].filter(Boolean).join('\n\n');
+            restorePendingAttachments(localIds);
+            saveDraft();
+            updateStartEnabled();
+            drop();
+          } },
+          { label: 'Discard', run: function () {
+            localIds.forEach(function (id) { idbLoud(idbDelete(id)); });
+            drop();
+          } },
+        ],
+      };
+    });
   }
 
   /** A Sending row's Clarify chip: points the card's clarification box at that row's Start. */
@@ -5650,12 +5733,17 @@
     postJson('/sessions/' + encodeURIComponent(id) + '/close', {}).then(function (result) {
       if (result.ok) { loadRecent(); return; }
       delete closesSent[id];
+      if (isTransientStatus(result.status)) { // not an answer about this session: same as no answer
+        console.error('close got HTTP ' + result.status, result.json && result.json.error);
+        scheduleQueueRetry();
+        return;
+      }
       // The box refused (e.g. unpushed work in the session's worktree): the row comes back with the reason.
       var closes = readCloses();
       delete closes[id];
       writeCloses(closes);
       rerenderRecent();
-      showFail(result.json.error || 'HTTP ' + result.status, new Error('close HTTP ' + result.status), 'close');
+      showFail(result.json.error || "Couldn't close", new Error('close HTTP ' + result.status), 'close');
     }, function () {
       // No answer: we don't know whether the box saw it. Keep the entry; a repeat is harmless (unknown id answers gone).
       delete closesSent[id];
@@ -6789,6 +6877,16 @@
     if (first) scrollToOpenPos();
   }
 
+  /** Never fetched and the fetch failed: words in place of the spinner. The poll (or 'online') fills it in. */
+  function showUnloaded(d, text) {
+    if (d.local.length) renderDetail(true); else detailScrollEl.innerHTML = '';
+    var note = document.createElement('div');
+    note.className = 'gl-empty-state';
+    note.textContent = text;
+    detailScrollEl.prepend(note);
+  }
+  window.addEventListener('online', function () { if (detail && !detail.loaded) fetchTranscript(); });
+
   function fetchTranscript() {
     var d = detail;
     if (!d) return Promise.resolve();
@@ -6802,6 +6900,7 @@
       if (d.hydrating) setSync(''); // nothing is arriving; the error below (or the next poll) takes over
       if (Date.now() < (resumeGapUntil[d.sessionId] || 0)) return; // respawn gap, see RESUME_GAP_MS
       showFail("Couldn't load", err, 'transcript');
+      if (!d.loaded) showUnloaded(d, isNetworkError(err) ? 'Not saved on this phone' : "Couldn't load");
     }).then(function () { if (detail === d) { schedulePoll(); refreshSwitcher(); } });
   }
 
@@ -6828,8 +6927,8 @@
     readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
       if (item.sessionId !== detail.sessionId) return;
       var itemDraft = item.text === SHOT_ONLY_TEXT ? '' : item.text;
-      detail.local.push({ text: item.text, draft: itemDraft, status: 'pending', key: item.key, at: Date.now(), baseline: 0, model: item.model || '', pending: item.pending || [] });
-      if (draft && draft === itemDraft) draft = '';
+      detail.local.push({ text: item.text, draft: itemDraft, status: item.failed ? 'failed' : 'pending', key: item.key, at: Date.now(), baseline: 0, model: item.model || '', pending: item.pending || [] });
+      if (!item.failed && draft && draft === itemDraft) draft = '';
     });
     replyEl.value = draft; sizeReply();
     renderReplyThumbs();
@@ -7863,6 +7962,12 @@
     if ((!typed && !shots.length) || replyEl.disabled || d.sending) return;
     var text = typed || SHOT_ONLY_TEXT;
     function commit() {
+      // The refused text being sent again from the box replaces its Failed copy (one with screenshots stays).
+      readQueue(PENDING_REPLIES_KEY).forEach(function (q) {
+        if (!q.failed || q.sessionId !== d.sessionId || q.text !== text || (q.pending || []).length) return;
+        dequeue(PENDING_REPLIES_KEY, q.key);
+        d.local = d.local.filter(function (l) { return l.key !== q.key; });
+      });
       entry = {
         text: text, draft: typed, status: 'pending', key: randomIdempotencyKey(), at: Date.now(),
         baseline: d.messages.filter(function (m) { return m.role === 'user' && m.text === text; }).length,

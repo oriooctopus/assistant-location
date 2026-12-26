@@ -2490,8 +2490,8 @@ test('reply to an idle session: the box\'s ~10s resume gap (transcript 404) show
   await fresh.context.close();
 });
 
-test('reply 409: bubble marked failed, text persisted, error shown; tap retries with the SAME idempotencyKey', async () => {
-  const { context, page, h } = await openDetailPage({ replyStatus: 409, replyBody: { error: 'session is busy' } });
+test('reply refused (4xx): bubble marked failed, text persisted, error shown; tap retries with the SAME idempotencyKey', async () => {
+  const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'unknown model' } });
   await page.fill('#detail-reply', 'try this');
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble.failed');
@@ -2599,7 +2599,7 @@ const endedTurn = () => [
 ];
 
 test('turn ended with work in flight: the card says Waiting on background work, timed from the end of the turn; a new reply is Starting again', async () => {
-  const { context, page, h } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: endedTurn(), replyStatus: 500, replyBody: {} });
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: endedTurn(), replyStatus: 400, replyBody: {} });
   let release;
   h.replyGate = new Promise((r) => { release = r; });
   const card = page.locator('#detail-scroll .gl-working');
@@ -3237,12 +3237,12 @@ test('OFFLINE Reply: a saved reply survives a reload and is sent from the list v
   await context.close();
 });
 
-test('Reply rejected by the server (HTTP 409) is NOT auto-retried: queue drained, bubble failed', async () => {
-  const { context, page, h } = await openDetailPage({ replyStatus: 409, replyBody: { error: 'session is busy' } });
+test('Reply refused by the server (HTTP 400) is NOT auto-retried: kept as failed, bubble failed', async () => {
+  const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'unknown model' } });
   await page.fill('#detail-reply', 'refused');
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble.failed');
-  assert.equal(await page.evaluate((k) => localStorage.getItem(k), REPLY_QUEUE), null);
+  assert.ok((await queued(page, REPLY_QUEUE))[0].failed);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForTimeout(400);
   assert.equal(h.replies.length, 1, 'a 4xx must never be replayed automatically');
@@ -4516,7 +4516,7 @@ test("card bell: shows the composer bell's state, a tap applies it with a toast 
 
 test('card bell: a 4xx flips it back and shows the error; it is not retried', async () => {
   const { context, page } = await startPageWithStartRoute((route) => OK_START(route));
-  const bodies = await routeStartNotify(context, (route) => OK_JSON(route, 409, { error: 'that session never started' }));
+  const bodies = await routeStartNotify(context, (route) => OK_JSON(route, 410, { error: 'that session never started' }));
   await pressStart(page, 'bell refused');
   await page.waitForFunction(() => /made it/.test(document.getElementById('session-confirmation-body').textContent));
   assert.equal(await cardBellPressed(page), 'false');
@@ -4672,13 +4672,13 @@ test('Reply with no text and no screenshot still sends nothing; removing the thu
   await context.close();
 });
 
-test('Reply screenshot rejected by the box (HTTP 400): not retried, bubble failed, queue drained', async () => {
+test('Reply screenshot rejected by the box (HTTP 400): not retried, bubble failed, kept as failed', async () => {
   const uploads = [];
   const { context, page, h } = await openDetailPage({ beforeNav: (c) => routeUpload(c, uploads), replyStatus: 400, replyBody: { error: 'unknown attachment: x' } });
   await page.setInputFiles('#detail-attach-input', fakeImage('bad.png'));
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble.failed');
-  assert.equal((await queuedReplies(page)).length, 0);
+  assert.ok((await queuedReplies(page))[0].failed);
   assert.match(await page.locator('#gl-error-text').textContent(), /^Couldn't send$/);
   await context.close();
 });
@@ -6674,8 +6674,8 @@ test('OFFLINE Reply then Back then reopen (no reload): the queued reply is still
   await context.close();
 });
 
-test('Reply the box refuses (500) then reload then reopen: no bubble, but the text is back in the box so it is not lost', async () => {
-  const { context, page, h } = await openDetailPage({ replyStatus: 500, replyBody: { error: 'internal' } });
+test('Reply the box refuses (400) then reload then reopen: the failed bubble and the text in the box are both back', async () => {
+  const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'internal' } });
   await page.fill('#detail-reply', 'refused text');
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble.failed');
@@ -6686,7 +6686,7 @@ test('Reply the box refuses (500) then reload then reopen: no bubble, but the te
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
   assert.equal(await page.inputValue('#detail-reply'), 'refused text');
-  assert.ok(!(await bubbleTexts(page)).includes('refused text'));
+  assert.equal(await page.locator('.gl-bubble.failed', { hasText: 'refused text' }).count(), 1);
   assert.equal(h.replies.length, 1);
   await context.close();
 });
@@ -6772,8 +6772,8 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
   await context.close();
 });
 
-test('Errors in plain words: transcript 500 says Couldn\'t load; reply 500 says Couldn\'t send, with no status or server text', async () => {
-  const { context, page, h } = await openDetailPage({ replyStatus: 500, replyBody: { error: 'spawn ENOENT at /usr/bin' } });
+test('Errors in plain words: transcript 500 says Couldn\'t load; a refused reply says Couldn\'t send, with no status or server text', async () => {
+  const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'spawn ENOENT at /usr/bin' } });
   h.transcriptStatus = 500;
   await page.click('#gl-refresh-btn');
   await page.waitForFunction(() => document.getElementById('gl-error-text').textContent === "Couldn't load");
@@ -7714,5 +7714,112 @@ test('a reload with a chat open comes back to that chat, and Back to the list wh
   // Back to the list was a choice: the next reload opens on New as usual.
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.view === 'new');
+  await context.close();
+});
+
+// --- bad network: a write is never lost and never applied twice ---
+
+const REPLY_Q = 'gl-session-pending-replies-v1';
+const queued = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), key);
+const goOnline = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+test('NET: a Start answered 502 (box or proxy) is retried with the SAME idempotencyKey', async () => {
+  const { context, page, calls } = await startPageWithStartRoute((route, n) =>
+    (n === 1 ? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }) : OK_START(route)));
+  await pressStart(page, 'only once');
+  await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('gl-error-text').textContent));
+  await goOnline(page);
+  await waitFor(() => calls.length === 2, 'the retry');
+  assert.equal(calls[1].idempotencyKey, calls[0].idempotencyKey);
+  await context.close();
+});
+
+for (const status of [502, 409]) {
+  test(`NET: replies answered ${status} stay queued in order and are delivered once the box recovers`, async () => {
+    const { context, page, h } = await openDetailPage({ replyStatus: status, replyBody: { error: 'session is busy' } });
+    for (const text of ['reply one', 'reply two']) {
+      await page.fill('#detail-reply', text);
+      await page.click('#detail-send');
+    }
+    await waitFor(() => h.replies.length >= 1, 'the first attempt');
+    await page.waitForTimeout(400);
+    assert.deepEqual((await queued(page, REPLY_Q)).map((e) => e.text), ['reply one', 'reply two']);
+    assert.equal(await page.locator('.gl-bubble.failed').count(), 0);
+    assert.doesNotMatch(await page.locator('#gl-error-text').textContent(), /HTTP|session is busy/);
+    const before = h.replies.length;
+    h.replyStatus = 200; h.replyBody = { ok: true, id: 'r2' };
+    await goOnline(page);
+    await drained(page, REPLY_Q);
+    assert.deepEqual(h.replies.slice(before).map((r) => r.text), ['reply one', 'reply two']);
+    assert.equal(h.replies[before].idempotencyKey, h.replies[0].idempotencyKey);
+    await context.close();
+  });
+}
+
+test('NET: a refused reply survives a reload as a Failed row with Retry, Edit and Discard', async () => {
+  const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'nope' } });
+  await page.fill('#detail-reply', 'refused text');
+  await page.click('#detail-send');
+  await page.waitForSelector('.gl-bubble.failed');
+  await page.reload();
+  await page.click('#gl-tab-new');
+  const row = page.locator('#session-starting-list .gl-row', { hasText: 'refused text' });
+  await row.waitFor();
+  assert.deepEqual((await row.locator('button').allTextContents()).map((s) => s.trim()), ['Retry', 'Edit', 'Discard']);
+  h.replyStatus = 200; h.replyBody = { ok: true, id: 'r2' };
+  await row.locator('button:has-text("Retry")').click();
+  await drained(page, REPLY_Q);
+  assert.equal(h.replies.length, 2);
+  assert.equal(h.replies[1].idempotencyKey, h.replies[0].idempotencyKey);
+  await context.close();
+});
+
+test('NET: a clarification answered 5xx after a newer Start took the card stays queued and is delivered', async () => {
+  let releaseClarify;
+  const gate = new Promise((r) => { releaseClarify = r; });
+  let ok = false;
+  const { context, page, calls } = await startPageWithStartRoute((route) => OK_START(route));
+  const bodies = await routeClarify(context, async (route) => {
+    if (ok) return OK_JSON(route, 200, { delivered: 'live' });
+    await gate;
+    return OK_JSON(route, 502, { error: 'x' });
+  });
+  await pressStart(page, 'first start');
+  await page.waitForFunction(() => /made it/.test(document.getElementById('session-confirmation-body').textContent));
+  await page.fill('#session-clarify-text', 'do not lose me');
+  await page.click('#session-clarify-send');
+  await waitFor(() => bodies.length === 1, 'the clarification');
+  await pressStart(page, 'second start');
+  await waitFor(() => calls.length === 2, 'the second start');
+  releaseClarify();
+  await page.waitForTimeout(400);
+  assert.deepEqual((await queued(page, CLARIFY_QUEUE)).map((c) => c.text), ['do not lose me']);
+  ok = true;
+  await goOnline(page);
+  await drained(page, CLARIFY_QUEUE);
+  assert.equal(bodies.at(-1).text, 'do not lose me');
+  assert.equal(bodies.at(-1).idempotencyKey, bodies[0].idempotencyKey);
+  await context.close();
+});
+
+test('NET: a transcript never fetched says so offline, under ONE Offline banner, and loads when the connection returns', async () => {
+  let offline = false;
+  const { context, page } = await openDetailPage();
+  await context.route(`${API_BASE}/sessions/**`, (route) => (offline ? route.abort('internetdisconnected') : route.fallback()));
+  await page.evaluate(() => localStorage.removeItem('gl-session-transcripts-v2'));
+  offline = true;
+  await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => !sessionStorage.getItem('back') }));
+  await page.reload();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForFunction(() => /Not saved on this phone/.test(document.getElementById('detail-scroll').textContent));
+  await page.waitForTimeout(500);
+  const banners = await page.evaluate(() => ['gl-tailnet-banner', 'gl-error-text'].map((id) => document.getElementById(id))
+    .filter((el) => el.offsetParent && el.textContent.trim() === 'Offline').length);
+  assert.equal(banners, 1);
+  offline = false;
+  await page.evaluate(() => sessionStorage.setItem('back', '1'));
+  await goOnline(page);
+  await page.waitForSelector('#detail-scroll .gl-msg');
   await context.close();
 });
