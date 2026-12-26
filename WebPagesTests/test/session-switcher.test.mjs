@@ -2,6 +2,7 @@
 // Same harness as session.test.mjs: mocked GL bridge, page.route() for /sessions/*, file:// page.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -824,5 +825,48 @@ test('Refresh offline still spins on the tap, then stops', async () => {
   await btn.click();
   assert.equal(await btn.evaluate((e) => e.classList.contains('spinning')), true);
   await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning'));
+  await context.close();
+});
+
+test('a session stopped on an approval shows what it asks for, and drops it once answered', async () => {
+  const { context, page, h } = await setup([S('b-ask', 'launcher - hide timer', 'blocked', 5, { needs: 'approve Bash: rm -f $D/*.html', bridgeUrl: 'https://claude.ai/code/session_ask' }), BLOCKED_OLD]);
+  await openRow(page, 'launcher - hide timer');
+  assert.equal(await page.locator('.gl-needs-text').textContent(), 'Approve Bash: rm -f $D/*.html');
+  assert.equal(await page.locator('a.gl-needs').getAttribute('href'), h.sessions[0].bridgeUrl); // a tap goes where it can be answered
+  Object.assign(h.sessions[0], { state: 'working', needs: null }); // approved in the terminal
+  await page.waitForSelector('#detail-state.working', { timeout: 7000 }); // the 4s poll, not the 15s idle one
+  assert.equal(await page.locator('.gl-needs').count(), 0);
+  await cell(page, 'b-old').click(); // blocked with a question it already asked in its last message
+  await page.waitForSelector('#detail-scroll .gl-msg:has-text("transcript of b-old")');
+  assert.equal(await page.locator('.gl-needs').count(), 0);
+  await context.close();
+});
+
+test('a transcript whose body stalls after the headers does not end polling', async () => {
+  // A real server: route.fulfill cannot send headers and then hold the body.
+  let hits = 0;
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const server = http.createServer((req, res) => {
+    if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+    hits++;
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' });
+    if (hits === 1) return res.write('{"session":'); // never finished
+    return res.end(JSON.stringify({ session: WORKING, truncated: false, messages: [{ uuid: 'n', role: 'assistant', text: 'newer message', tools: [], at: '2026-10-04T10:03:00Z' }] }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { context, page } = await setup([WORKING]);
+  await page.clock.install();
+  await openRow(page, 'picnic - did we actually');
+  await page.evaluate((port) => {
+    const real = window.fetch;
+    window.fetch = (u, o) => real(/transcript$/.test(u) ? `http://127.0.0.1:${port}/transcript` : u, o);
+  }, server.address().port);
+  for (let i = 0; i < 40 && !(await page.getByText('newer message').count()); i++) {
+    await page.clock.runFor(1000);
+    await new Promise((r) => setTimeout(r, 50)); // real time for the socket
+  }
+  assert.equal(await page.getByText('newer message').count(), 1);
+  server.closeAllConnections();
+  server.close();
   await context.close();
 });

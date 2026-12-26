@@ -605,6 +605,13 @@
   .gl-working-time { margin-left: auto; color: var(--gl-text-dim); font-weight: 500; font-variant-numeric: tabular-nums; }
   .gl-working-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; color: var(--gl-text-dim); }
   .gl-working-row.done { opacity: 0.6; }
+  /* A mid-turn approval: same card, with the request wrapped instead of cut to one line. */
+  a.gl-needs { display: block; text-decoration: none; }
+  .gl-needs .gl-working-head svg { width: 16px; height: 16px; margin-left: auto; flex: 0 0 auto; }
+  .gl-needs-text {
+    font-size: 13px; line-height: 1.35; color: var(--gl-text); overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+  }
   .gl-working-row.running { color: var(--gl-text); font-weight: 600; }
   .gl-working-row > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .gl-working-check { width: 14px; text-align: center; color: var(--gl-accent); flex: none; }
@@ -1598,7 +1605,9 @@
       var init = Object.assign({}, opts, { headers: headers, signal: controller.signal });
       delete init.timeoutMs;
       return fetch(apiBase() + path, init).then(function (res) {
-        clearTimeout(timer);
+        // The timer is NOT cleared here: the deadline covers the body too. fetch resolves at the headers, and a body
+        // that stalls after them (phone changing networks) would hang res.json() forever, and the open session's poll
+        // with it, since the next poll is only armed once this one settles. Aborting a finished response does nothing.
         setBoxReachable(true);
         return res;
       }, function (err) {
@@ -6374,6 +6383,25 @@
     return tag;
   }
 
+  /** The card under the last message while a session is stopped mid-turn on an approval. The transcript never
+   *  mentions that prompt, so without this the conversation just looks frozen. The prompt can only be answered in
+   *  Claude itself (there is no CLI call for it), so the whole card opens the session there, same as the header link. */
+  function needsCardEl(info) {
+    var card = document.createElement(info.bridgeUrl ? 'a' : 'div');
+    card.className = 'gl-working gl-needs';
+    if (info.bridgeUrl) { card.href = info.bridgeUrl; card.target = '_blank'; card.rel = 'noopener'; }
+    var head = document.createElement('div');
+    head.className = 'gl-working-head';
+    head.textContent = 'Waiting for you';
+    if (info.bridgeUrl) head.appendChild(openClaudeEl.querySelector('svg').cloneNode(true));
+    var text = document.createElement('div');
+    text.className = 'gl-needs-text';
+    text.textContent = info.needs.charAt(0).toUpperCase() + info.needs.slice(1);
+    card.appendChild(head);
+    card.appendChild(text);
+    return card;
+  }
+
   var workingTimer = null;
   /** The busy card: last 3 calls of the trailing run (newest spinning, earlier ones checked), "Starting"
    *  with none yet. The clock text is updated in place every second, no re-render. */
@@ -6510,6 +6538,7 @@
       }
       el.appendChild(wrap);
     });
+    if (detail.info.needs) el.appendChild(needsCardEl(detail.info));
     if (cardTools) {
       if (turnStartAt === null) turnStartAt = detail.seenBusyAt || (detail.seenBusyAt = Date.now());   // nothing from me in view: since this page saw it busy
       el.appendChild(workingCardEl(cardTools, turnStartAt));
@@ -6614,7 +6643,8 @@
     if (!detail) return;
     clearTimeout(detail.timer);
     if (document.hidden) return;
-    var ms = isBusyState(detail.info.state) ? 4000 : 15000;
+    // Stopped on an approval is still mid-turn: it moves again the moment that is answered elsewhere.
+    var ms = isBusyState(detail.info.state) || detail.info.needs ? 4000 : 15000;
     var d = detail;
     d.timer = setTimeout(function () { if (detail === d) fetchTranscript(); }, ms);
   }
