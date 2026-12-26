@@ -7688,19 +7688,13 @@
   scheduleIconPoll();
   refreshIcons();
 
-  // Native calls this when a notify push is tapped: open that session's chat from the live list.
+  // Native calls this when a push notification is tapped: open that session's chat.
   window.openSessionChat = function (arg) {
     var sessionId = arg.sessionId;
     if (detail && detail.sessionId === sessionId) { setTab('list'); return; }
-    return authedFetch('/sessions/recent').then(function (res) {
-      if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
-      return res.json();
-    }).then(function (json) {
-      var row = json.sessions.find(function (x) { return x.sessionId === sessionId; });
-      if (!row) throw new Error('session ' + sessionId + ' not in recent list');
-      if (detail) closeDetail();
-      openDetail(row);
-    }).catch(function (err) { showFail("Couldn't open the session", err); });
+    // Opens on this frame from the saved row and transcript; openDetail's fetch fills in the rest.
+    if (detail) closeDetail();
+    openDetail(listEntry(sessionId) || { sessionId: sessionId });
   };
 
   // Two in-page tabs: New (the launcher form) and Sessions (the list, plus the open chat or the caught-up view).
@@ -7710,6 +7704,8 @@
   var shownView = null;
   var viewScroll = { 'new': 0, list: 0 };
   var savedDetail = null; // {d, top, stick}: the open chat's transcript scroll while another view shows
+  // The chat on screen, kept in sessionStorage so a reload comes back to it; a fresh launch starts empty, on New.
+  var OPEN_CHAT_KEY = 'gl-session-open-chat';
   var tabNewBtn = document.getElementById('gl-tab-new');
   var tabListBtn = document.getElementById('gl-tab-list');
   function setTab(name) { tab = name; applyView(); }
@@ -7732,12 +7728,15 @@
       recentWrapEl.classList.toggle('gl-hidden', v !== 'list');
       detailEl.classList.toggle('gl-hidden', v !== 'detail');
       shownView = v;
+      GLBridge.markNav();
       if (v === 'list') { searchResultsEl.scrollTop = searchScroll; placeSearch(); }
       if (v !== 'detail') window.scrollTo(0, viewScroll[v]);
       else if (savedDetail && savedDetail.d === detail) {
         if (savedDetail.stick) scrollToBottom(); else detailScrollEl.scrollTop = savedDetail.top;
       }
     }
+    if (v === 'detail' && detail) sessionStorage.setItem(OPEN_CHAT_KEY, JSON.stringify({ sessionId: detail.sessionId, listScroll: viewScroll.list }));
+    else sessionStorage.removeItem(OPEN_CHAT_KEY);
     tabNewBtn.classList.toggle('on', tab === 'new');
     tabListBtn.classList.toggle('on', tab === 'list');
     tabNewBtn.setAttribute('aria-selected', String(tab === 'new'));
@@ -8001,10 +8000,16 @@
     fitViewport();
   }
 
+  var reopen = JSON.parse(sessionStorage.getItem(OPEN_CHAT_KEY) || 'null'); // read first: applyView rewrites it
   applyView();
   migrateLegacyAutoSends();
   loadProjects();
   loadRecent();
+  if (reopen) {
+    setTab('list');
+    window.scrollTo(0, reopen.listScroll); // Back from the chat returns here
+    openDetail(listEntry(reopen.sessionId) || { sessionId: reopen.sessionId });
+  }
   var queuedStarts = readQueue(PENDING_STARTS_KEY).filter(function (e) { return !e.failed; });
   if (queuedStarts.length) {
     setConfirmation('Starting', 'Waiting for the box. Your session starts automatically.', false, queuedStarts[queuedStarts.length - 1].key);

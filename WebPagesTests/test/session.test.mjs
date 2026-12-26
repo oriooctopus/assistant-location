@@ -7633,3 +7633,86 @@ test('native send: hiding the page hands over a second queued reply that is wait
   assert.equal(sends.some((s) => s.key === secondKey && s.body.text === 'second reply'), true);
   await context.close();
 });
+
+// --- Back ghost tap, push-tap entry, reload with a chat open ------------------
+
+const MANY = Array.from({ length: 40 }, (_, i) => SESS({ id: 'n' + i, sessionId: 'nav-' + i, name: 'Nav session ' + i }));
+
+/** A touch phone on the Sessions list, scrolled to 900, with `MANY` rows. */
+async function navList(extra) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context, MANY);
+  const routes = [];
+  for (const s of MANY) routes.push(await routeDetail(context, s));
+  if (extra) await extra(context);
+  const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.evaluate(() => window.scrollTo(0, 900));
+  return { context, page, routes };
+}
+const viewOf = (page) => page.evaluate(() => document.body.dataset.view);
+const openName = (page) => page.locator('#detail-name').textContent();
+
+test('a double tap on Back does not open the row that appears under the finger; a later tap does', async () => {
+  const { context, page } = await navList();
+  await page.touchscreen.tap(150, 420);
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  const bb = await page.locator('#gl-back-btn').boundingBox();
+  const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2;
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(100);
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(300);
+  assert.equal(await viewOf(page), 'list');
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(x, y); // deliberate: past the window
+  await page.waitForFunction(() => document.body.dataset.view === 'detail');
+  await context.close();
+});
+
+test('a push tap with the box unreachable opens the cached chat', async () => {
+  const { context, page } = await navList();
+  await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('gl-session-transcripts-v2') || '{}')).includes('nav-3'));
+  await context.route(`${API_BASE}/**`, (r) => r.abort('connectionrefused'));
+  await page.evaluate(() => { window.openSessionChat({ sessionId: 'nav-3' }); });
+  assert.equal(await viewOf(page), 'detail');
+  assert.equal(await openName(page), 'Nav session 3');
+  assert.match(await page.locator('#detail-scroll').textContent(), /please fix it/);
+  await context.close();
+});
+
+test('a push tap on a slow network shows the chat on that frame and never replaces a chat opened since', async () => {
+  const { context, page } = await navList();
+  await context.route(`${API_BASE}/sessions/recent*`, async (r) => { await new Promise((s) => setTimeout(s, 1500)); await r.fallback(); });
+  // synchronous: the view must have switched before any response can arrive
+  assert.equal(await page.evaluate(() => { window.openSessionChat({ sessionId: 'nav-30' }); return document.body.dataset.view; }), 'detail');
+  await page.click('#gl-back-btn');
+  await page.waitForTimeout(400);
+  await page.touchscreen.tap(150, 420);
+  const chosen = await openName(page);
+  assert.notEqual(chosen, 'Nav session 30');
+  await page.fill('#detail-reply', 'typing in this one');
+  await page.waitForTimeout(2000);
+  assert.equal(await openName(page), chosen);
+  assert.equal(await page.locator('#detail-reply').inputValue(), 'typing in this one');
+  await context.close();
+});
+
+test('a reload with a chat open comes back to that chat, and Back to the list where it was', async () => {
+  const { context, page } = await navList();
+  await page.touchscreen.tap(150, 420);
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  const name = await openName(page);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.view === 'detail');
+  assert.equal(await openName(page), name);
+  await page.click('#gl-back-btn');
+  assert.equal(await page.evaluate(() => window.scrollY), 900);
+  // Back to the list was a choice: the next reload opens on New as usual.
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.view === 'new');
+  await context.close();
+});

@@ -115,3 +115,49 @@ test('C: a swipe starting away from the edge does not go back; edge swipe on the
   assert.ok(await listShown(page));
   assert.equal(await page.locator('#q-answer.gl-hidden').count(), 1);
 });
+
+test('D: a double tap on Back stays on the list instead of opening the row under the finger', async () => {
+  const page = await open();
+  await openDeepThread(page);
+  const bb = await page.locator('#q-back').boundingBox();
+  await page.touchscreen.tap(bb.x + 20, bb.y + 20);
+  await page.waitForTimeout(100);
+  await page.touchscreen.tap(bb.x + 20, bb.y + 20);
+  await page.waitForTimeout(300);
+  assert.ok(await listShown(page));
+});
+
+test('E: after a reload on a thread, Back restores the list offset', async () => {
+  const page = await open();
+  const saved = await openDeepThread(page);
+  await page.reload();
+  await page.waitForSelector('#q-answer:not(.gl-hidden)');
+  await page.waitForTimeout(300);
+  await page.click('#q-back');
+  const now = await page.evaluate(() => window.scrollY);
+  assert.ok(near(now, saved), `expected ${saved}, got ${now}`);
+});
+
+test('F: a reload with the box unreachable shows the thread from the saved copy', async () => {
+  const page = await open();
+  await openDeepThread(page);
+  const buyer = await page.textContent('#q-a-to');
+  await page.route('http://x.test/questions*', (r) => r.abort('connectionrefused'));
+  await page.reload();
+  await page.waitForSelector('#q-error:not(.gl-hidden)');
+  assert.equal(await listShown(page), false);
+  assert.equal(await page.textContent('#q-a-to'), buyer);
+});
+
+test('G: a thread restored from the saved copy picks up a newer message from the fetch', async () => {
+  const page = await open();
+  await openDeepThread(page);
+  const buyer = await page.textContent('#q-a-to');
+  await page.route('http://x.test/questions*', (r) => r.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ questions: questions.map((q) => ({ ...q, body: 'newer ' + q.body })), visits: [], pending: [], takeovers: [] }),
+  }));
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('q-a-body').textContent.startsWith('newer '));
+  assert.equal(await page.textContent('#q-a-to'), buyer);
+});

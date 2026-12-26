@@ -75,3 +75,19 @@ test('a tap still waiting on its fetch survives a page reload', async () => {
   await page.waitForSelector('#q-answer:not(.gl-hidden)');
   assert.equal(await page.textContent('#q-a-to'), 'Flossy');
 });
+
+test('a late tap fetch never pulls the user out of a thread they opened since', async () => {
+  const page = await open(() => payload([OLD]));
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('http://x.test/questions*', async (r) => { await gate; await r.fulfill({ contentType: 'application/json', body: JSON.stringify(payload([OLD, NEW])) }); });
+  await page.evaluate((t) => window.openQuestion({ listing: t, buyer: 'Flossy' }), TITLE);
+  await page.click('.q-item');
+  await page.fill('#q-text', 'hello Omari');
+  const answered = page.waitForResponse((r) => r.url().includes('/questions'));
+  release();
+  await answered;
+  await page.waitForTimeout(300);
+  assert.equal(await page.textContent('#q-a-to'), 'Omari');
+  assert.equal(await page.inputValue('#q-text'), 'hello Omari');
+});

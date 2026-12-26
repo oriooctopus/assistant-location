@@ -247,3 +247,48 @@ test('a 4xx on the private POST reverts the optimistic lock and drops the op', a
   await page.waitForFunction(() => document.querySelectorAll('.gl-card.gl-locked').length === 1);
   await context.close();
 });
+
+// --- An open transcript edit is a persisted draft ----------------------------
+
+const background = (page) => page.evaluate(() => {
+  for (const state of ['hidden', 'visible']) {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+});
+
+test('an unsaved transcript edit survives backgrounding and a reload, and is not sent', async () => {
+  let posts = 0;
+  const { context, page } = await openPrivatePage({}, (r) => r.abort('failed'));
+  await page.route(`${API}/journal/recordings/transcript`, (r) => { posts++; r.abort('failed'); });
+  await page.click('.gl-transcript:has-text("a normal entry")');
+  await page.fill('.gl-edit-area', 'MY LONG REWRITE');
+  await background(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.inputValue('.gl-edit-area'), 'MY LONG REWRITE');
+  await page.fill('.gl-edit-area', 'REWRITE TWO');
+  await page.reload();
+  await page.waitForSelector('.gl-edit-area');
+  assert.equal(await page.inputValue('.gl-edit-area'), 'REWRITE TWO');
+  assert.equal(posts, 0);
+  // Cancel discards the draft for good.
+  await page.click('.gl-edit-cancel');
+  await page.click('.gl-transcript:has-text("a normal entry")');
+  assert.equal(await page.inputValue('.gl-edit-area'), 'a normal entry');
+  await context.close();
+});
+
+test('a private entry edit draft stays hidden while locked and comes back on unlock', async () => {
+  const { context, page } = await openPrivatePage({}, (r) => r.abort('failed'));
+  await page.click('.gl-card.gl-locked');
+  await page.click(`.gl-transcript:has-text("${SECRET}")`);
+  await page.fill('.gl-edit-area', 'SECRET REWRITE');
+  await background(page);
+  await page.waitForSelector('.gl-card.gl-locked');
+  assert.equal(await page.locator('.gl-edit-area').count(), 0);
+  assert.ok(!(await page.content()).includes('SECRET REWRITE'));
+  await page.click('.gl-card.gl-locked');
+  await page.waitForSelector('.gl-edit-area');
+  assert.equal(await page.inputValue('.gl-edit-area'), 'SECRET REWRITE');
+  await context.close();
+});

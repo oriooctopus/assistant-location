@@ -55,3 +55,32 @@ test('Sold to <buyer>: first tap arms, second POSTs /listings/sold and returns t
   await page.waitForFunction(() => document.getElementById('q-answer').classList.contains('gl-hidden'));
   assert.deepEqual(posts, [{ listing: Q.context.listing, buyer: 'Diego' }]);
 });
+
+for (const [label, status] of [['reply', 200], ['refusal', 500]]) {
+  test(`a late Sold ${label} leaves the thread opened since alone`, async () => {
+    const other = { ...Q, id: 'fb:ana', title: 'Ana · Lamp', context: { listing: 'Lamp', buyer: 'Ana', messages: ['hi'] } };
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript(buildMockBridgeScript({
+      boot: { mode: 'light', platform: 'ios', apiBase: 'http://x.test' },
+      responses: { getApiToken: { token: 't' }, getPref: { value: true }, goBack: {} },
+    }));
+    const page = await context.newPage();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route('http://x.test/listings/sold', async (r) => { await gate; await r.fulfill({ status, contentType: 'application/json', body: '{"ok":true}' }); });
+    await page.route('http://x.test/questions*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ questions: [Q, other], visits: [], pending: [], takeovers: [] }) }));
+    await page.goto(PAGE_URL);
+    await page.click('.q-item:has-text("Diego")');
+    await page.click('#q-sold');
+    await page.click('#q-sold');
+    await page.click('#q-back');
+    await page.click('.q-item:has-text("Lamp")');
+    const answered = page.waitForResponse('http://x.test/listings/sold');
+    release();
+    await answered;
+    await page.waitForTimeout(300);
+    assert.equal(await page.isVisible('#q-answer'), true);
+    assert.equal(await page.textContent('#q-sold'), 'Sold to Ana');
+    await context.close();
+  });
+}

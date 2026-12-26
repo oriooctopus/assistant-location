@@ -210,7 +210,11 @@
   var authPending = false;
   var replaying = false;
   var replayAgain = false;
-  var editingFilename = null; // card whose transcript is open in a textarea; list re-renders are skipped meanwhile
+  // The open transcript editor is persisted, with its unsaved text per entry, so backgrounding or a reload brings it
+  // back. Only Save or Cancel drops the text; nothing is ever sent from it.
+  var EDITING_KEY = 'gl.recents.editing';
+  var DRAFT_PREFIX = 'gl.recents.editDraft.';
+  var editingFilename = localStorage.getItem(EDITING_KEY); // card whose transcript is open in a textarea
 
   var showCleaned = true;
   var filterMode = 'all'; // 'all' | 'tweets' | 'esme' pill filter -- mockup-recent-option-b.html
@@ -412,8 +416,12 @@
         box.className = 'gl-edit-box';
         var area = document.createElement('textarea');
         area.className = 'gl-edit-area';
-        area.value = editableTextFor(recording);
-        area.addEventListener('input', function () { autosize(area); });
+        var draft = localStorage.getItem(DRAFT_PREFIX + recording.filename);
+        area.value = draft === null ? editableTextFor(recording) : draft;
+        area.addEventListener('input', function () {
+          localStorage.setItem(DRAFT_PREFIX + recording.filename, area.value);
+          autosize(area);
+        });
         var actions = document.createElement('div');
         actions.className = 'gl-edit-actions';
         ['Cancel', 'Save'].forEach(function (label) {
@@ -468,7 +476,7 @@
   // and the Clean/Raw toggle click, all of which change what's ON SCREEN but
   // never the underlying data.
   function renderFiltered(force) {
-    if (editingFilename && !force) return; // never destroy an in-progress edit; closing the editor re-renders
+    if (!force && listEl.querySelector('.gl-edit-area')) return; // never destroy an in-progress edit; closing the editor re-renders
     var recordings = filteredRecordings();
     if (recordings.length === 0) {
       // Distinct copy for an empty Tweets filter vs. a genuinely empty
@@ -631,14 +639,20 @@
     queue.push({ opId: newOpId(), kind: 'edit', filename: recording.filename, text: text });
     writeQueue(queue);
     writeCache();
-    editingFilename = null;
-    renderFiltered();
+    forgetEdit();
+    renderFiltered(true);
     replayQueue();
   }
 
-  function closeEditor() {
+  function forgetEdit() {
+    localStorage.removeItem(DRAFT_PREFIX + editingFilename);
+    localStorage.removeItem(EDITING_KEY);
     editingFilename = null;
-    if (lastRecordings) renderFiltered();
+  }
+
+  function closeEditor() {
+    forgetEdit();
+    if (lastRecordings) renderFiltered(true);
   }
 
   // Sends one op. Returns 'ok' | 'rejected' | 'network'. 'network' covers
@@ -736,8 +750,9 @@
       else saveEdit(recording, text);
       return;
     }
-    if (!event.target.closest('.gl-lock-btn') && event.target.closest('.gl-transcript.gl-editable') && !editingFilename) {
+    if (!event.target.closest('.gl-lock-btn') && event.target.closest('.gl-transcript.gl-editable') && !listEl.querySelector('.gl-edit-area')) {
       editingFilename = recording.filename;
+      localStorage.setItem(EDITING_KEY, editingFilename);
       renderFiltered(true);
       return;
     }
@@ -750,8 +765,7 @@
     if (document.visibilityState !== 'hidden') { fetchRecordings(); return; }
     unlocked = false;
     unlockMsgFilename = null;
-    editingFilename = null; // an open editor may hold a private entry's text
-    if (lastRecordings) renderFiltered();
+    if (lastRecordings) renderFiltered(true); // forced: an open editor may hold a private entry's text
   });
 
   window.addEventListener('online', replayQueue);

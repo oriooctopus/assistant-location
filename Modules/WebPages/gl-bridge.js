@@ -176,7 +176,25 @@
     });
   }
 
+  // Ghost taps: a second tap landing right after one that changed the view, at the same spot, would press whatever
+  // now sits under the finger. Pages call markNav() on every view change (same guard as goal-tracker's app.js).
+  var GHOST_MS = 350, GHOST_PX = 40;
+  var navAt = -Infinity, navDown = null, lastDown = null;
+  document.addEventListener('pointerdown', function (ev) { lastDown = { x: ev.clientX, y: ev.clientY, t: performance.now() }; }, true);
+  document.addEventListener('click', function (ev) {
+    if (!lastDown || !navDown || lastDown === navDown) return; // keyboard or scripted click, or the tap that navigated
+    // Only the very next tap can be a ghost: any other tap getting through disarms the guard.
+    if (lastDown.t - navAt > GHOST_MS || Math.hypot(lastDown.x - navDown.x, lastDown.y - navDown.y) > GHOST_PX) { navDown = null; return; }
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }, true);
+  function markNav() {
+    navAt = performance.now();
+    navDown = lastDown && navAt - lastDown.t < 1000 ? lastDown : null;
+  }
+
   global.GLBridge = {
+    markNav: markNav,
     boot: boot,
     call: call,
     isAvailable: bridgeAvailable,

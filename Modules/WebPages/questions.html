@@ -236,6 +236,7 @@
   // thread that was open when the page reloaded (a page-cache update reloads it).
   var pendingOpen = JSON.parse(sessionStorage.getItem('q-open-thread') || 'null');
   var toastTimer = null;
+  var restored = null; // thread reopened from the saved copy at boot, until the first fetch answers
 
   function apiBase() {
     var boot = window.GL_BOOT;
@@ -285,8 +286,11 @@
 
   // ---- views ---------------------------------------------------------------
   var listScroll = 0;   // the document scrolls; the list's offset while a thread is open
+  /** The user leaving a thread: a notification tap still waiting on the fetch must not pull them back in. */
+  function backToList() { pendingOpen = null; showList(); }
   function showList() {
     current = null;
+    GLBridge.markNav();
     sessionStorage.removeItem('q-open-thread');
     answerEl.classList.add('gl-hidden');
     titleEl.textContent = 'Marketplace';
@@ -706,10 +710,16 @@
   }
 
   function showAnswer(q) {
-    if (!listEl.classList.contains('gl-hidden')) listScroll = window.scrollY;
+    if (!listEl.classList.contains('gl-hidden')) {
+      listScroll = window.scrollY;
+      sessionStorage.setItem('q-list-scroll', listScroll); // for Back after a reload
+    }
     window.scrollTo(0, 0);
     current = q;
+    pendingOpen = null; // whatever opens now supersedes a tap still waiting on the fetch
+    GLBridge.markNav();
     if (q.context) sessionStorage.setItem('q-open-thread', JSON.stringify({ listing: q.context.listing, buyer: q.context.buyer }));
+    else sessionStorage.removeItem('q-open-thread');
     listEl.classList.add('gl-hidden');
     emptyEl.classList.add('gl-hidden');
     loadingEl.classList.add('gl-hidden');
@@ -772,7 +782,7 @@
   }
   window.openQuestion = function (ref) {
     var hit = findQuestion(ref);
-    if (hit) { pendingOpen = null; showAnswer(hit); return; }
+    if (hit) { showAnswer(hit); return; }
     // Not in the list: it may be newer than the list on screen (a tap right after the app
     // was foregrounded), so hold the ref and fetch; a fetch that starts after the tap and
     // still lacks it means it was answered, and applyPayload falls back to the list.
@@ -801,9 +811,14 @@
     loadingEl.classList.add('gl-hidden');
     if (pendingOpen) {
       var hit = findQuestion(pendingOpen);
-      if (hit) { pendingOpen = null; showAnswer(hit); }
+      if (hit) showAnswer(hit);
       else if (afterTap) { pendingOpen = null; showList(); }
     }
+    if (restored && current === restored) { // opened from the saved copy: bring the thread up to date
+      var now = questions.find(function (x) { return x.id === restored.id; });
+      if (now && JSON.stringify(now) !== JSON.stringify(restored)) showAnswer(now);
+    }
+    restored = null;
     if (!current) renderList();
     else if (!questions.some(function (q) { return q.id === current.id; })) showList();
   }
@@ -988,9 +1003,10 @@
     }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       toast('Marking sold, telling other buyers');
-      showList();
+      if (current && current.id === q.id) showList();
     }).catch(function (err) {
-      btn.disabled = false; btn.classList.remove('armed'); btn.textContent = 'Sold to ' + buyer;
+      // The button belongs to whichever thread is open now; showAnswer already reset it for another one.
+      if (current && current.id === q.id) { btn.disabled = false; btn.classList.remove('armed'); btn.textContent = 'Sold to ' + buyer; }
       showError("Couldn't mark sold: " + err.message);
     });
   });
@@ -1020,7 +1036,7 @@
     if (u) u();
   });
   $('q-back').addEventListener('click', function () {
-    if (current) showList();
+    if (current) backToList();
     else GLBridge.call('goBack', {}).catch(function () {});
   });
 
@@ -1061,7 +1077,7 @@
       var go = !cancelled && (dx > FAR || (dx > 30 && Date.now() - t0 < FLICK_MS));
       if (!go) return drag(0, true);
       drag(window.innerWidth, true);   // slide out, then switch
-      setTimeout(function () { drag(0, false); showList(); }, 150);
+      setTimeout(function () { drag(0, false); backToList(); }, 150);
     }
     document.addEventListener('touchend', function (e) { end(e, false); });
     document.addEventListener('touchcancel', function (e) { end(e, true); });
@@ -1090,6 +1106,13 @@
     loadingEl.classList.add('gl-hidden');
     $('q-saved').classList.remove('gl-hidden');
     renderList();
+    var hit = pendingOpen && findQuestion(pendingOpen);
+    if (hit) {
+      var offset = Number(sessionStorage.getItem('q-list-scroll'));
+      showAnswer(hit);
+      listScroll = offset;
+      restored = hit;
+    }
   }
 
   replayOutbox();
