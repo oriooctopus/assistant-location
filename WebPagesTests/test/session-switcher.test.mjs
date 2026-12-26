@@ -870,3 +870,12 @@ test('a transcript whose body stalls after the headers does not end polling', as
   server.close();
   await context.close();
 });
+
+test('an idle background session stays in the switcher as a ready cell, like a done one', async () => {
+  const { context, page } = await setup([DONE_NEW, S('i-1', 'hazel - rides', 'idle', 5)]);
+  await openRow(page, 'icon picker');
+  assert.deepEqual(await cellIds(page), ['d-new', 'i-1'], 'oldest first, like done ones');
+  assert.equal(await cell(page, 'i-1').locator('.gl-sw-dot').evaluate((e) => e.className), 'gl-sw-dot done');
+  assert.doesNotMatch(await cell(page, 'i-1').getAttribute('class'), /\bdim\b/);
+  await context.close();
+});

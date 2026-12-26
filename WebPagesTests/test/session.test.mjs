@@ -2593,6 +2593,45 @@ test('busy with 5 calls: the card shows the last 3, the newest running and the o
   await context.close();
 });
 
+const endedTurn = () => [
+  { uuid: 'u1', role: 'user', text: 'research this', tools: [], at: isoAgo(600) },
+  { uuid: 'a1', role: 'assistant', text: 'Started an agent.', tools: [], at: isoAgo(65) },
+];
+
+test('turn ended with work in flight: the card says Waiting on background work, timed from the end of the turn; a new reply is Starting again', async () => {
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: endedTurn(), replyStatus: 500, replyBody: {} });
+  let release;
+  h.replyGate = new Promise((r) => { release = r; });
+  const card = page.locator('#detail-scroll .gl-working');
+  assert.equal(await card.locator('.gl-working-row').textContent(), 'Waiting on background work');
+  assert.equal(await card.locator('.gl-working-spin').count(), 1);
+  assert.match(await card.locator('.gl-working-time').textContent(), /^1:0\d$/, 'from the reply 65s ago, not my message 10min ago');
+  await page.fill('#detail-reply', 'status?');
+  await page.click('#detail-send');
+  await page.waitForSelector('.gl-bubble:text("status?")');
+  assert.equal(await card.locator('.gl-working-row').textContent(), 'Starting');
+  assert.match(await card.locator('.gl-working-time').textContent(), /^0:0\d$/);
+  release(); // the box refuses the reply: nothing new was asked, so it is still the background work
+  await page.waitForSelector('.gl-bubble.failed');
+  assert.equal(await card.locator('.gl-working-row').textContent(), 'Waiting on background work');
+  await context.close();
+});
+
+test('bgWait with my message last (a new turn the box has not marked busy yet) is Starting, timed from that message', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: turnMessages([]) });
+  assert.equal(await page.locator('#detail-scroll .gl-working-row').textContent(), 'Starting');
+  assert.match(await page.locator('.gl-working-time').textContent(), /^1:0\d$/);
+  await context.close();
+});
+
+test('idle background session: no working card, the pill says idle, the composer says Send', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'idle', bgWait: false }, messages: endedTurn() });
+  assert.equal(await page.locator('#detail-scroll .gl-working').count(), 0);
+  assert.equal(await page.locator('#detail-state').textContent(), 'idle');
+  assert.equal(await page.locator('#detail-send').textContent(), 'Send');
+  await context.close();
+});
+
 test('a reply sent after tool calls and before the turn ended is tagged Added with its time into the turn; other replies are not', async () => {
   const at = (s) => isoAgo(s);
   const messages = [
