@@ -430,21 +430,33 @@ test('the menu time chips set the time every swipe hide uses, survives a reload,
   await context.close();
 });
 
-test('the switcher menu hides for the set time too', async () => {
+test('a hold on a switcher cell offers every hide time; one tap hides for that time, whatever the set time is, and Unhide brings it back', async () => {
   const { context, page } = await setup(ALL);
   await pickHideTime(page, '3 hours');
   await row(page, DONE.name).click();
-  const b = await page.locator(`#sw-cells [data-session-id="${DONE2.sessionId}"]`).boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.mouse.down();
-  await page.clock.fastForward(700);
-  await page.mouse.up();
-  assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Hide 3h');
-  await page.clock.fastForward(400);
-  await page.click('#sw-menu-hide');
+  const hold = async () => {
+    const b = await page.locator(`#sw-cells [data-session-id="${DONE2.sessionId}"]`).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.clock.fastForward(700);
+    await page.mouse.up();
+    await page.clock.fastForward(400);
+  };
+  await hold();
+  const times = page.locator('#sw-menu-times button');
+  assert.deepEqual(await times.allTextContents(), ['∞', '1h', '3h', 'Tmrw', '1w']);
+  const boxes = await times.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width >= 44, r.height >= 44, r.top, r.right <= innerWidth - 16]; }));
+  boxes.forEach((x) => assert.deepEqual(x, [true, true, boxes[0][2], true]));
+  await times.filter({ hasText: '1w' }).click();
+  assert.equal(await page.locator('#sw-menu').isVisible(), false);
   const now = await page.evaluate(() => Date.now());
   const end = (await store(page, UNTIL))[DONE2.sessionId];
-  assert.ok(end > now + 3 * 3600e3 - 60e3 && end <= now + 3 * 3600e3);
+  assert.ok(end > now + 7 * 86400e3 - 60e3 && end <= now + 7 * 86400e3);
+  assert.equal(await menuLabel(page), '3h', 'the set time is untouched');
+  await hold();
+  assert.equal(await page.locator('#sw-menu-times').isVisible(), false);
+  await page.click('#sw-menu-hide');
+  assert.deepEqual(await store(page, UNTIL), {});
   await context.close();
 });
 

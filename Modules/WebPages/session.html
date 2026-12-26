@@ -869,7 +869,12 @@
   #sw-menu button, #hide-menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--gl-text); font-size: 15px; text-align: left; }
   #sw-menu button[hidden] { display: none; }
   #hide-menu button.cur { color: var(--gl-accent); font-weight: 600; }
-  #sw-menu button + button, #hide-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  #sw-menu-times { display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 4px 0 16px; font-size: 15px; }
+  #sw-menu-times[hidden] { display: none; }
+  #sw-menu-times span { flex: 1; margin-right: 8px; }
+  #sw-menu #sw-menu-times button { width: auto; min-width: 44px; padding: 0 8px; border: 0; color: var(--gl-accent); text-align: center; }
+  #sw-menu #sw-menu-times button:first-of-type { font-size: 20px; } /* the ∞ glyph is small for its size */
+  #sw-menu-times, #sw-menu button + button, #sw-menu-times + button, #hide-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
   #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; gap: 20px; }
   #icon-sheet .tray-sheet { height: min(560px, 92vh); }
   #icon-pick .tray-sheet { gap: 20px; }
@@ -1271,7 +1276,7 @@
   </div>
 </div>
 
-<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button"></button><button id="sw-menu-openat" type="button"></button></div></div>
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button">Unhide</button><div id="sw-menu-times"><span>Hide</span></div><button id="sw-menu-openat" type="button"></button></div></div>
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
@@ -4685,11 +4690,6 @@
     }
     armHideTimer();
   }
-  function toggleHide(s) {
-    var on = !readHidden()[rowSessionId(s)];
-    if (on) dropFromBatch([rowSessionId(s)]);
-    setHidden(s, on, hideTimeChoice().until());
-  }
   // The running "Show only": {ids it hid, until (0: no limit), pins it removed}. Unhiding one of those
   // ids gives its pin back; the batch is over once none of them is hidden and listed.
   var BATCH_KEY = 'gl-session-only-v1';
@@ -5375,7 +5375,7 @@
     { label: 'Tomorrow', short: 'Tmrw', until: tomorrowNine },
     { label: '1 week', short: '1w', until: function () { return Date.now() + 7 * 86400e3; } },
   ];
-  // The time every plain hide (swipe, switcher menu) uses, by its label. Kept on this phone until changed.
+  // The time every plain hide (swipe) uses, by its label. Kept on this phone until changed.
   var HIDE_TIME_KEY = 'gl-session-hide-time-v1';
   var menuBtnEl = document.getElementById('list-menu-btn');
   var selectTimeEl = document.getElementById('select-time');
@@ -6870,6 +6870,7 @@
   var swSentTextEl = document.getElementById('sw-sent-text');
   var swMenuBackdropEl = document.getElementById('sw-menu-backdrop');
   var swMenuEl = document.getElementById('sw-menu');
+  var swMenuTimesEl = document.getElementById('sw-menu-times');
   var swRenameEl = document.getElementById('sw-rename');
   var swRenameInputEl = document.getElementById('sw-rename-input');
   var detailAvatarEl = document.getElementById('detail-avatar');
@@ -7253,7 +7254,8 @@
     document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
-    document.getElementById('sw-menu-hide').textContent = isHidden(s) ? 'Unhide' : hideLabel();
+    document.getElementById('sw-menu-hide').hidden = !isHidden(s);
+    swMenuTimesEl.hidden = isHidden(s);
     document.getElementById('sw-menu-openat').textContent = openAtBottom ? 'Always open at last message' : 'Always open at bottom';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
@@ -7266,9 +7268,10 @@
       if (detail) renderDetailHeader();
       rerenderRecent();
     };
-    swMenuBackdropEl.onMenuHide = function () {
+    swMenuBackdropEl.onMenuHide = function (on, until) {
       closeSwitchMenu();
-      toggleHide(s);
+      if (on) dropFromBatch([rowSessionId(s)]);
+      setHidden(s, on, until);
       if (detail) renderDetailHeader();
       rerenderRecent();
     };
@@ -7280,7 +7283,16 @@
   });
   document.getElementById('sw-menu-icon').addEventListener('click', function () { swMenuBackdropEl.onMenuIcon(); });
   document.getElementById('sw-menu-pin').addEventListener('click', function () { swMenuBackdropEl.onMenuPin(); });
-  document.getElementById('sw-menu-hide').addEventListener('click', function () { swMenuBackdropEl.onMenuHide(); });
+  document.getElementById('sw-menu-hide').addEventListener('click', function () { swMenuBackdropEl.onMenuHide(false); });
+  // Every hide time on one row, so a hold and one tap hide the session for that long.
+  HIDE_CHOICES.forEach(function (c) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = c.short || '\u221e';
+    setName(b, 'Hide, ' + c.label.toLowerCase());
+    b.addEventListener('click', function () { swMenuBackdropEl.onMenuHide(true, c.until()); });
+    swMenuTimesEl.appendChild(b);
+  });
   document.getElementById('sw-menu-rename').addEventListener('click', function () { swMenuBackdropEl.onMenuRename(); });
   document.getElementById('sw-menu-openat').addEventListener('click', function () {
     closeSwitchMenu();

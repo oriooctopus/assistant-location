@@ -238,7 +238,7 @@ test('label override persists across reload; empty value removes it; hold menu o
   const { context, page } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
   await page.locator('#detail-avatar').click();
-  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', 'Hide', 'Always open at bottom']);
+  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', '∞', '1h', '3h', 'Tmrw', '1w', 'Always open at bottom']);
   await page.click('#sw-menu-rename');
   assert.equal(await page.inputValue('#sw-rename-input'), 'toggle');
   await page.fill('#sw-rename-input', 'toggler');
@@ -677,13 +677,14 @@ test('avatar menu offline: Hide on a pinned session drops the pin and moves its 
   await page.click('#sw-menu-pin');
   assert.deepEqual(await cellIds(page), ['d-new', 'b-old', 'b-new', 'd-old', 'w-1']);
   await hold();
-  assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Hide');
-  await page.click('#sw-menu-hide');
+  assert.equal(await page.locator('#sw-menu-hide').isVisible(), false);
+  await page.click('#sw-menu-times [aria-label="Hide, no limit"]');
   assert.deepEqual(await lsKeys(page, 'gl-session-hidden-v1'), ['d-new']);
   assert.deepEqual(await lsKeys(page, 'gl-session-pins-v1'), []);
   assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'd-new', 'w-1']);
   await hold();
-  assert.equal(await page.locator('#sw-menu-hide').textContent(), 'Unhide');
+  assert.equal(await page.locator('#sw-menu-hide').isVisible(), true);
+  assert.equal(await page.locator('#sw-menu-times').isVisible(), false);
   await page.click('#sw-menu-pin');
   assert.deepEqual(await lsKeys(page, 'gl-session-pins-v1'), ['d-new']);
   assert.deepEqual(await lsKeys(page, 'gl-session-hidden-v1'), []);
