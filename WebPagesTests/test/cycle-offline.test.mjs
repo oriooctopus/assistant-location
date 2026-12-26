@@ -213,6 +213,8 @@ test('a queued offline edit does not overwrite what the partner changed meanwhil
   const o = await open({ uid: ESME, items: [ITEM, { ...ITEM, id: 'i2' }] });
   o.net.offline = true;
   await o.page.evaluate(() => { CycleStore.patch('items', 'i1', { body: 'my old edit' }); CycleStore.patch('items', 'i2', { body: 'my other edit' }); return CycleStore.persistNow(); });
+  // The first try has to fail while offline; without this wait the link is back before anything was attempted.
+  await until(async () => { const q = (await stored(o.page, 'shared.' + ESME)).outbox; return q.length === 2 && q.every((x) => x.waited); }, 'tried while offline');
   Object.assign(o.db.items[0], { body: 'partner newer', updated_at: new Date().toISOString() });
   o.net.offline = false;
   await o.page.evaluate(() => window.dispatchEvent(new Event('online')));
