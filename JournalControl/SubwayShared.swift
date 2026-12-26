@@ -285,11 +285,17 @@ enum WorkOnSnooze {
     struct Step: Hashable {
         let amount: Int
         let unit: Calendar.Component
-        var label: String { "\(amount > 0 ? "+" : "−")\(abs(amount))\(unit == .day ? "d" : "h")" }
+        var label: String {
+            let sign = amount > 0 ? "+" : "−"
+            let suffix = unit == .day ? "d" : "h"
+            return sign + String(abs(amount)) + suffix
+        }
     }
-    static let rows: [[Step]] = [1, -1].map { sign in
-        [(1, .hour), (3, .hour), (1, .day), (3, .day), (7, .day)].map { Step(amount: $0.0 * sign, unit: $0.1) }
-    }
+    private static let later: [Step] = [
+        Step(amount: 1, unit: .hour), Step(amount: 3, unit: .hour),
+        Step(amount: 1, unit: .day), Step(amount: 3, unit: .day), Step(amount: 7, unit: .day),
+    ]
+    static let rows: [[Step]] = [later, later.map { Step(amount: -$0.amount, unit: $0.unit) }]
 
     static func pick(_ picked: Double?, adding step: Step, now: Date, calendar: Calendar = .current) -> Double? {
         let base = max(picked.map(Date.init(timeIntervalSince1970:)) ?? now, now)
@@ -395,7 +401,8 @@ enum WorkOnTap {
 
     static func snooze(_ text: String) async throws {
         try await commit(.snooze, text, path: "/workon/snooze") { until in
-            until.map { ["text": text, "until": ($0 * 1000).rounded()] }
+            guard let until else { return nil }
+            return ["text": text, "until": (until * 1000).rounded()]
         }
     }
 
