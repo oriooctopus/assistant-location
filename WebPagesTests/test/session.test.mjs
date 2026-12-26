@@ -2883,8 +2883,8 @@ test('a cold launch paints a saved transcript on tap before /recent or the trans
 });
 
 test('prefetch covers the top 8 rows in on-screen order and drops transcripts no longer near the top', async () => {
-  // Older first in the array, so on-screen order (newest first) differs from it. Idle: not a state the switcher row shows, so only the top-8 rule applies.
-  const sessions = Array.from({ length: 10 }, (_, i) => SESS({ id: 'id' + i, sessionId: 'sess-' + i, name: 'S' + i, state: 'idle', activityAt: 1000 + i }));
+  // Older first in the array, so on-screen order (newest first) differs from it. Stopped: not a state the switcher row shows, so only the top-8 rule applies.
+  const sessions = Array.from({ length: 10 }, (_, i) => SESS({ id: 'id' + i, sessionId: 'sess-' + i, name: 'S' + i, state: 'stopped', activityAt: 1000 + i }));
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await context.addInitScript((k) => {
