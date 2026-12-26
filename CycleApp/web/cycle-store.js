@@ -139,7 +139,7 @@ var CycleStore = (function () {
   // Append-only table, so it has no updated_at anyway.
   // Sort column for tables with no cursor (the default is `at`).
   var ORDER = { nudge_sends: 'created_at', fight_vents: 'created_at', talkthrough_events: 'created_at' };
-  var S = { session: null, couple: null, members: [], rows: {}, cursors: {}, outbox: [], priv: null, syncError: null, syncing: false,
+  var S = { session: null, couple: null, members: [], rows: {}, cursors: {}, outbox: [], done: [], priv: null, syncError: null, syncing: false,
     // Writes the server permanently refused, kept whole (never deleted automatically) so the person can read and export the text.
     deadLetters: [], errLog: [], persistError: null, loaded: false, pushFails: 0, pushNextAt: 0, pushErr: null };
   SHARED.forEach(function (t) { S.rows[t] = {}; });
@@ -184,11 +184,13 @@ var CycleStore = (function () {
   async function persistNow() {
     clearTimeout(persistTimer);
     try {
-      await adoptStoredSession();
       var uid = me();
+      // Read side by side: a page being killed gets no extra bridge round trip before its write.
+      var stored = (await Promise.all([adoptStoredSession(), uid && S.loaded ? kv.get('shared.' + uid) : null]))[1];
       var jobs = [kv.set('session', JSON.stringify(S.session)), kv.set('lastUid', uid)];
       if (uid && S.loaded) {
-        jobs.push(kv.set('shared.' + uid, JSON.stringify({ couple: S.couple, members: S.members, rows: S.rows, cursors: S.cursors, outbox: S.outbox, deadLetters: S.deadLetters })));
+        if (stored) mergeStored(JSON.parse(stored));
+        jobs.push(kv.set('shared.' + uid, JSON.stringify({ couple: S.couple, members: S.members, rows: S.rows, cursors: S.cursors, outbox: S.outbox, done: S.done, deadLetters: S.deadLetters })));
         if (S.priv) jobs.push(kv.set('priv.' + uid, JSON.stringify(S.priv)));
         jobs.push(kv.set('errlog.' + uid, JSON.stringify(S.errLog)));
       }
@@ -331,10 +333,11 @@ var CycleStore = (function () {
     var sh = JSON.parse((await kv.get('shared.' + uid)) || 'null');
     if (sh) {
       S.couple = sh.couple; S.members = sh.members; S.rows = sh.rows; S.cursors = sh.cursors; S.outbox = sh.outbox; S.deadLetters = sh.deadLetters || [];
+      S.done = sh.done || []; // absent in a cache written before two-tab merging
       // inflight only means something within one run; a kill mid-send leaves it stale and edits must fold again.
-      S.outbox.forEach(function (o) { delete o.inflight; });
+      S.outbox.forEach(function (o) { delete o.inflight; delete o.adopted; o.waited = true; if (!o.k) o.k = uuid(); });
     }
-    else { S.couple = null; S.members = []; SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {}; S.outbox = []; S.deadLetters = []; }
+    else { S.couple = null; S.members = []; SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {}; S.outbox = []; S.done = []; S.deadLetters = []; }
     // A cache written before a table existed lacks it; the first pull fills it.
     SHARED.forEach(function (t) { if (!S.rows[t]) S.rows[t] = {}; });
     S.priv = JSON.parse((await kv.get('priv.' + uid)) || 'null') || emptyPriv();
@@ -433,7 +436,7 @@ var CycleStore = (function () {
     cancelAllNotifications(); backupAllowed = null; pushRegistered = null;
     S.loaded = false; S.deadLetters = [];
     insC = null; // another account on this device must not see Oliver's cached chats
-    S.session = null; S.couple = null; S.members = []; S.outbox = []; S.priv = null;
+    S.session = null; S.couple = null; S.members = []; S.outbox = []; S.done = []; S.priv = null;
     SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {};
     await kv.set('session', null); await kv.set('lastUid', null); await creds.clear(); emit();
     if (forcedReason) reportSignout(uid, forcedReason).catch(function (e) { console.error('cycle sign-out report failed:', e); });
@@ -513,9 +516,57 @@ var CycleStore = (function () {
     var entry = Object.assign({}, o); delete entry.inflight;
     S.deadLetters.push({ id: uuid(), at: nowIso(), error: why, status: status || null, entry: entry });
   }
+  // ---- two tabs share one stored outbox -------------------------------------
+  // Every op has an id (k) and only the tab that queued it changes it (v counts those changes). A tab that writes the blob, or
+  // is about to send, first takes over what the others queued, and drops what they already sent (done: ids sent or refused).
+  // `waited`: the write did not leave when it was made (offline, box failing, or a relaunch), so others may have edited since.
+  function queueOp(o) { o.k = uuid(); o.v = 0; if (!navigator.onLine || S.pushErr) o.waited = true; S.outbox.push(o); }
+  function finished(id) { S.done.push(id); if (S.done.length > 500) S.done.splice(0, S.done.length - 500); }
+  function applyOp(o) {
+    var rows = S.rows[o.table];
+    if (!rows) return; // box ops (insights) have no shared rows
+    if (o.op !== 'patch') rows[o.id] = Object.assign({}, rows[o.id], o.row);
+    else if (rows[o.id]) Object.assign(rows[o.id], o.patch);
+  }
+  function mergeStored(sh) {
+    (sh.done || []).forEach(function (id) { if (S.done.indexOf(id) < 0) finished(id); });
+    S.outbox = S.outbox.filter(function (o) { return o.inflight || S.done.indexOf(o.k) < 0; });
+    sh.outbox.forEach(function (o) {
+      if (!o.k || S.done.indexOf(o.k) >= 0) return;
+      var i = S.outbox.findIndex(function (m) { return m.k === o.k; });
+      if (i >= 0 && (S.outbox[i].inflight || S.outbox[i].v >= o.v)) return;
+      var copy = Object.assign({}, o, { adopted: true }); delete copy.inflight;
+      if (i < 0) S.outbox.push(copy); else S.outbox[i] = copy;
+      applyOp(copy);
+    });
+    S.deadLetters = S.deadLetters.filter(function (d) { return S.done.indexOf(d.id) < 0; });
+    (sh.deadLetters || []).forEach(function (d) {
+      if (S.done.indexOf(d.id) < 0 && !S.deadLetters.some(function (m) { return m.id === d.id; })) S.deadLetters.push(d);
+    });
+  }
+  // A queued text edit must not overwrite text someone changed after it was typed: the newer value stays, and mine is
+  // kept in Not sent.
+  var TEXT_COLS = ['title', 'body', 'description', 'note', 'name'];
+  async function dropStale(o) {
+    var cols = Object.keys(o.base);
+    var g = await apiRaw('GET', o.table + '?select=' + cols.join(',') + '&id=eq.' + encodeURIComponent(o.id));
+    var cur = g.data[0];
+    if (!cur) return; // no such row: the PATCH below reports it
+    var same = function (a, b) { return a === b || (a == null && b == null); };
+    var stale = cols.filter(function (c) { return !same(cur[c], o.base[c]) && !same(cur[c], o.patch[c]); });
+    if (!stale.length) return;
+    var mine = {};
+    stale.forEach(function (c) { mine[c] = o.patch[c]; delete o.patch[c]; delete o.base[c]; if (S.rows[o.table][o.id]) S.rows[o.table][o.id][c] = cur[c]; });
+    o.v++;
+    deadLetter({ op: 'patch', table: o.table, id: o.id, patch: mine }, 'Changed since your edit', null);
+    persist(); emit();
+  }
   // Sends one outbox entry; returns normally only when the server confirmed it. Throws otherwise (see push for the classes).
   async function sendEntry(o) {
-    if (o.op === 'upsert') {
+    if (o.op === 'insren' || o.op === 'insdel') {
+      try { await insBox(o.op === 'insdel' ? 'DELETE' : 'PATCH', '/insights/conversations/' + o.id, o.op === 'insren' ? o.patch : undefined, FETCH_TIMEOUT_MS); }
+      catch (e0) { if (e0.status !== 404) throw e0; } // already gone
+    } else if (o.op === 'upsert') {
       // fight_ratings: one row per (fight, person), so a re-rating must merge into the existing row rather than 409.
       // Only the writable columns go out: id is generated on the server and updated_at is stamped there (neither is grantable).
       var u = await apiRaw('POST', o.table + '?on_conflict=' + o.conflict, { fight_marker_id: o.row.fight_marker_id, user_id: o.row.user_id, intensity: o.row.intensity }, { Prefer: 'resolution=merge-duplicates,return=minimal' });
@@ -532,38 +583,55 @@ var CycleStore = (function () {
       }
     } else {
       // return=representation so "matched zero rows" (RLS hides the row: PostgREST answers 204) is distinguishable from applied.
+      if (o.base && o.waited) { await dropStale(o); if (!Object.keys(o.patch).length) return; }
       var p = await apiRaw('PATCH', o.table + '?id=eq.' + encodeURIComponent(o.id), o.patch, { Prefer: 'return=representation' });
       if (p.status === 204 || (Array.isArray(p.data) && !p.data.length)) { var e4 = new Error('PATCH ' + o.table + ' matched no row'); e4.status = 404; e4.noRow = true; throw e4; }
       if (p.status !== 200 || !Array.isArray(p.data)) { var e3 = new Error('Unexpected reply (' + p.status + ') from ' + o.table); e3.status = p.status; e3.badReply = true; throw e3; }
     }
   }
-  async function push() {
+  // One tab sends at a time (no locks on a plain-http origin), so two tabs never send the same op side by side.
+  function push() { return navigator.locks ? navigator.locks.request('cycle.push', pushQueue) : pushQueue(); }
+  async function pushQueue() {
     // Backing off after a retryable failure: skip the network but keep reporting that failure, so sync() does not read
     // "no error" and clear the error bar while the write is still stuck in the outbox.
     if (Date.now() < S.pushNextAt) { if (S.pushErr) throw S.pushErr; return; }
-    while (S.outbox.length) {
-      var o = S.outbox[0];
-      o.inflight = true; // patch()/insert() must not fold into an entry whose body is already on the wire
-      try {
-        await sendEntry(o);
-      } catch (e) {
-        o.inflight = false;
-        if (!(permanent(e) || e.noRow)) {
-          // Worth retrying: stop here (order matters), back off so a dead link is not hammered every poll.
-          // Capped at 30 s (was 300 s): after the server recovers a person must not wait minutes for a queued write.
-          // A foreground, going online, or any new write also resets the wait (retryPush).
-          S.pushFails++; S.pushNextAt = Date.now() + Math.min(2000 * Math.pow(2, S.pushFails - 1), 30000); S.pushErr = e;
-          throw e;
+    var stored = await kv.get('shared.' + me());
+    if (stored) mergeStored(JSON.parse(stored));
+    if (!S.outbox.length) return;
+    var n = 0, boxErr = null;
+    var backOff = function (e) {
+      // Capped at 30 s (was 300 s): after the server recovers a person must not wait minutes for a queued write.
+      // A foreground, going online, or any new write also resets the wait (retryPush).
+      S.pushFails++; S.pushNextAt = Date.now() + Math.min(2000 * Math.pow(2, S.pushFails - 1), 30000); S.pushErr = e;
+    };
+    try {
+      while (n < S.outbox.length) {
+        var o = S.outbox[n];
+        o.inflight = true; // patch()/insert() must not fold into an entry whose body is already on the wire
+        try {
+          await sendEntry(o);
+        } catch (e) {
+          o.inflight = false;
+          if (!(permanent(e) || e.noRow)) {
+            // Worth retrying. The box being down must not hold up the rows behind its op; a row failure stops here (order matters).
+            if (o.table === 'insights') { boxErr = e; n++; continue; }
+            S.outbox.forEach(function (x) { x.waited = true; });
+            backOff(e);
+            throw e;
+          }
+          console.error('cycle write refused, kept as not sent:', e);
+          deadLetter(o, e.message, e.status);
+          finished(o.k);
+          var di = S.outbox.indexOf(o); if (di >= 0) S.outbox.splice(di, 1);
+          persist(); emit();
+          continue;
         }
-        console.error('cycle write refused, kept as not sent:', e);
-        deadLetter(o, e.message, e.status);
-        var di = S.outbox.indexOf(o); if (di >= 0) S.outbox.splice(di, 1);
-        persist(); emit();
-        continue;
+        S.pushFails = 0; S.pushNextAt = 0; S.pushErr = null;
+        finished(o.k);
+        var i = S.outbox.indexOf(o); if (i >= 0) S.outbox.splice(i, 1);
       }
-      S.pushFails = 0; S.pushNextAt = 0; S.pushErr = null;
-      var i = S.outbox.indexOf(o); if (i >= 0) S.outbox.splice(i, 1);
-    }
+      if (boxErr) { backOff(boxErr); throw boxErr; }
+    } finally { await persistNow(); } // the other tab must see what is done before it gets the lock
   }
   // Push local writes first so the pull that follows returns their server-stamped rows. A failed push never
   // skips the pull: a head row the server cannot take must not freeze everything the partner sends.
@@ -632,13 +700,13 @@ var CycleStore = (function () {
   function dismissDeadLetter(id) {
     var i = S.deadLetters.findIndex(function (d) { return d.id === id; });
     if (i < 0) throw new Error('dismissDeadLetter: no not-sent entry ' + id);
-    S.deadLetters.splice(i, 1); persist(); emit();
+    S.deadLetters.splice(i, 1); finished(id); persist(); emit();
   }
 
   // ---- writes -------------------------------------------------------------------------
   function insert(t, row) {
     S.rows[t][row.id] = row;
-    S.outbox.push({ op: 'insert', table: t, id: row.id, row: Object.assign({}, row) });
+    queueOp({ op: 'insert', table: t, id: row.id, row: Object.assign({}, row) });
     retryPush();
     persist(); emit(); scheduleSync(); reschedule();
     return row;
@@ -648,8 +716,8 @@ var CycleStore = (function () {
   function upsert(t, row, conflict) {
     S.rows[t][row.id] = row;
     var last = S.outbox.filter(function (o) { return o.table === t && o.id === row.id; }).pop();
-    if (last && last.op === 'upsert' && !last.inflight) last.row = Object.assign({}, row);
-    else S.outbox.push({ op: 'upsert', table: t, id: row.id, conflict: conflict, row: Object.assign({}, row) });
+    if (last && last.op === 'upsert' && !last.inflight && !last.adopted) { last.row = Object.assign({}, row); last.v++; }
+    else queueOp({ op: 'upsert', table: t, id: row.id, conflict: conflict, row: Object.assign({}, row) });
     retryPush();
     persist(); emit(); scheduleSync(); reschedule();
     return row;
@@ -659,15 +727,20 @@ var CycleStore = (function () {
   function patch(t, id, fields) {
     var row = S.rows[t][id];
     if (!row) throw new Error('patch of unknown ' + t + ' ' + id);
-    var cols = Object.assign({}, fields);
+    var cols = Object.assign({}, fields), base = {};
+    TEXT_COLS.forEach(function (c) { if (c in cols) base[c] = row[c]; });
+    var fresh = function () { var o = { op: 'patch', table: t, id: id, patch: cols }; if (Object.keys(base).length) o.base = base; queueOp(o); };
     Object.assign(row, cols);
     if ('updated_at' in row) row.updated_at = nowIso();
     var last = S.outbox.filter(function (o) { return o.table === t && o.id === id; }).pop();
     // An in-flight entry already left with its old body, and push() will drop it on success: folding into it would lose this edit.
-    if (last && last.inflight) S.outbox.push({ op: 'patch', table: t, id: id, patch: cols });
-    else if (last && last.op === 'insert') Object.assign(last.row, cols);
-    else if (last && last.op === 'patch' && last === S.outbox[S.outbox.length - 1]) Object.assign(last.patch, cols);
-    else S.outbox.push({ op: 'patch', table: t, id: id, patch: cols });
+    if (last && (last.inflight || last.adopted)) fresh();
+    else if (last && last.op === 'insert') { Object.assign(last.row, cols); last.v++; }
+    else if (last && last.op === 'patch' && last === S.outbox[S.outbox.length - 1]) {
+      Object.assign(last.patch, cols); last.v++;
+      if (Object.keys(base).length) last.base = Object.assign(base, last.base); // the oldest value is the one I edited from
+    }
+    else fresh();
     retryPush();
     persist(); emit(); scheduleSync(); reschedule();
   }
@@ -844,11 +917,32 @@ var CycleStore = (function () {
     return insC;
   }
   function insSave() { return kv.set('ins.' + me(), JSON.stringify(insC)); }
-  async function insBox(method, path, body) {
+  // `ms` bounds the wait; a timeout or a dead link then rejects with .offline.
+  async function insBox(method, path, body, ms) {
     await ensureFresh();
-    var r = await fetch(cfg.boxUrl + path, { method: method, headers: Object.assign({ Authorization: 'Bearer ' + S.session.access_token }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
-    if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; throw e; }
-    return r.json();
+    var ctl = ms ? new AbortController() : null, timer = ms ? setTimeout(function () { ctl.abort(); }, ms) : 0;
+    try {
+      var r = await fetch(cfg.boxUrl + path, { method: method, signal: ctl ? ctl.signal : undefined, headers: Object.assign({ Authorization: 'Bearer ' + S.session.access_token }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+      if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; throw e; }
+      return await r.json();
+    } catch (err) {
+      if (err.name === 'AbortError') { var t = new Error('insights failed: no reply'); t.offline = true; t.timeout = true; throw t; }
+      if (err instanceof TypeError) err.offline = true;
+      throw err;
+    } finally { clearTimeout(timer); }
+  }
+  // Chat renames and deletes not yet on the box go over whatever the box lists, so they do not come back.
+  function insPending(list) {
+    var ops = S.outbox.filter(function (o) { return o.table === 'insights'; });
+    return list.filter(function (c) { return !ops.some(function (o) { return o.op === 'insdel' && o.id === c.id; }); })
+      .map(function (c) { var ren = ops.filter(function (o) { return o.op === 'insren' && o.id === c.id; }).pop(); return ren ? Object.assign({}, c, ren.patch) : c; });
+  }
+  function insQueue(o) {
+    // A newer rename, or the delete, replaces what was still waiting for this chat.
+    S.outbox.filter(function (x) { return x.table === 'insights' && x.id === o.id && x.op === 'insren' && !x.inflight; }).forEach(function (x) { finished(x.k); S.outbox.splice(S.outbox.indexOf(x), 1); });
+    queueOp(o); retryPush(); emit();
+    // Sent at once, as before it was queued: the 400 ms debounce is for typing, a rename or delete is one tap.
+    return persistNow().then(function () { sync(); });
   }
   // Pinned chats first, then newest: the same order the box lists them in.
   function insSort() { insC.convs.sort(function (a, b) { return (!!b.pinned - !!a.pinned) || (b.updated_at < a.updated_at ? -1 : b.updated_at > a.updated_at ? 1 : 0); }); }
@@ -873,7 +967,7 @@ var CycleStore = (function () {
     // Server list replaces the cache list, except conversations that only exist here (a first question still being answered).
     refreshList: async function () {
       var r = await insBox('GET', '/insights/conversations'), mine = insC.convs.filter(function (c) { return insC.byId[c.id] && insC.byId[c.id].local && !r.conversations.some(function (x) { return x.id === c.id; }); });
-      insC.convs = mine.concat(r.conversations);
+      insC.convs = mine.concat(insPending(r.conversations));
       insSort();
       await insSave();
     },
@@ -883,24 +977,31 @@ var CycleStore = (function () {
     therRefreshList: async function () { var r = await insBox('GET', '/insights/therapist/conversations'); insC.th.convs = r.conversations; await insSave(); },
     therRefreshOne: async function (id) { insC.th.byId[id] = await insBox('GET', '/insights/therapist/conversations/' + id); await insSave(); },
     // The box's copy of a chat without touching the local one ({busy} says an answer is still being made); null when the box has no such chat.
-    peek: async function (id) { try { return await insBox('GET', '/insights/conversations/' + id); } catch (e) { if (e.status === 404) return null; throw e; } },
+    peek: async function (id) { try { return await insBox('GET', '/insights/conversations/' + id, null, cfg.insPeekMs || 20000); } catch (e) { if (e.status === 404) return null; throw e; } },
     refreshOne: async function (id) {
       var c = await insBox('GET', '/insights/conversations/' + id), old = insC.byId[id];
       // The box does not keep an answer's thinking log; this device's copy is carried over to the same message.
       if (old) c.messages.forEach(function (m, i) { var o = old.messages[i]; if (o && o.thought && o.role === m.role && o.text === m.text) m.thought = o.thought; });
-      insC.byId[id] = c; return insSave();
+      var row = insPending([c])[0]; if (!row) return; insC.byId[id] = row; return insSave();
     },
     // Streams the answer. `on` gets each SSE event ({t: start|d|reset|done|title|error}); resolves with the done event. A 4xx/5xx before any
     // output rejects with .status like every other box call; a stream that ends without done (connection dropped, box error) rejects too:
     // the box keeps going and saves the answer, so the next open of the chat picks it up.
     send: async function (p, on) {
       await ensureFresh();
-      var r = await fetch(cfg.boxUrl + '/insights', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.session.access_token }, body: JSON.stringify(p) });
+      // Nothing heard for a while: ask the box. Still working = keep waiting; otherwise (or no reply) give the request up.
+      var ctl = new AbortController(), timer = 0, done = null, idle = cfg.insIdleMs || 45000;
+      var arm = function (ms) { clearTimeout(timer); timer = setTimeout(check, ms); };
+      var check = function () { ins.peek(p.conversation_id).then(function (c) { if (c && c.busy) arm(idle); else ctl.abort(); }, function () { ctl.abort(); }); };
+      arm(p.images ? idle * 3 : idle); // photos take a while to go up
+      try {
+      var r = await fetch(cfg.boxUrl + '/insights', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.session.access_token }, body: JSON.stringify(p) });
       if (!r.ok) { var e = new Error('insights failed: HTTP ' + r.status); e.status = r.status; e.busy = r.status === 429 && (await r.json()).error === 'busy'; throw e; }
-      var reader = r.body.getReader(), dec = new TextDecoder(), buf = '', done = null, err = null;
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = '', err = null;
       for (;;) {
         var x = await reader.read();
         if (x.done) break;
+        arm(idle);
         buf += dec.decode(x.value, { stream: true });
         var parts = buf.split('\n\n'); buf = parts.pop();
         parts.forEach(function (l) { var ev = JSON.parse(l.replace(/^data: /, '')); if (ev.t === 'done') done = ev; if (ev.t === 'error') err = ev.error; on(ev); });
@@ -908,6 +1009,11 @@ var CycleStore = (function () {
       if (err) throw new Error('insights failed: ' + err);
       if (!done) { var se = new Error('insights failed: stream ended'); se.offline = true; throw se; } // the connection dropped; the box may still be answering
       return done;
+      } catch (e2) {
+        if (e2.name !== 'AbortError') throw e2;
+        if (done) return done; // only the title was still to come
+        var te = new Error('insights failed: no reply'); te.offline = true; te.timeout = true; throw te;
+      } finally { clearTimeout(timer); }
     },
     // A sent photo in full: fetched with the login, shown from a blob url (an <img src> cannot send the Authorization header).
     image: async function (convId, imgId) {
@@ -939,7 +1045,7 @@ var CycleStore = (function () {
     pin: function (id, pinned) { return insBox('PATCH', '/insights/conversations/' + id, { pinned: pinned }); },
     setModel: function (id, model) { return insBox('PATCH', '/insights/conversations/' + id, { model: model }); },
     select: function (id, index, ver) { return insBox('PATCH', '/insights/conversations/' + id, { select: { index: index, ver: ver } }); },
-    search: function (q) { return insBox('GET', '/insights/conversations?q=' + encodeURIComponent(q)); },
+    search: function (q) { return insBox('GET', '/insights/conversations?q=' + encodeURIComponent(q)).then(function (r) { return Object.assign({}, r, { conversations: insPending(r.conversations) }); }); },
     // Generative-UI blocks. datasets(): the box's precomputed numbers for charts/tables (cached in kv so an offline chat still draws).
     // bstate(): one tick / technique status on a message, persisted on the box. trial(): a technique card's Try / Worked / Didn't.
     dsCached: function () { return insC && insC.ds || null; },
@@ -959,8 +1065,9 @@ var CycleStore = (function () {
       if (!r.ok) throw new Error('speech failed: HTTP ' + r.status);
       return r.blob();
     },
-    rename: function (id, title) { return insBox('PATCH', '/insights/conversations/' + id, { title: title }); },
-    remove: function (id) { return insBox('DELETE', '/insights/conversations/' + id); },
+    // Through the durable outbox: they survive offline and a reload.
+    rename: function (id, title) { return insQueue({ op: 'insren', table: 'insights', id: id, patch: { title: title } }); },
+    remove: function (id) { return insQueue({ op: 'insdel', table: 'insights', id: id, patch: { id: id } }); },
     // Batch A lists (gems, techniques, rules, lessons, changelog, Rita text, follow-up) cache in insC.x so every page paints offline.
     x: function (k) { return insC.x[k]; },
     setX: function (k, v) { insC.x[k] = v; return insSave(); },
@@ -1266,7 +1373,9 @@ var CycleStore = (function () {
   // ---- boot ------------------------------------------------------------------------------------
   async function boot() {
     var s = JSON.parse((await kv.get('session')) || 'null');
-    if (s) { S.session = s; await loadUserData(s.user.id); pullPriv(); }
+    // The chat cache is read before the first paint: a reload on a chat's address draws that chat at once, and a paint
+    // without the cache threw, which also skipped the recovery of kept voice notes.
+    if (s) { S.session = s; await loadUserData(s.user.id); await insLoad(); pullPriv(); }
     window.addEventListener('online', function () { retryPush(); sync(); flushSignoutReports().catch(function (e) { console.error('cycle sign-out report failed:', e); }); });
     // iOS can kill a backgrounded page without any later event: flush the 50ms debounce the moment the page leaves the screen.
     function flush() { if (S.session) persistNow().catch(function () {}); }

@@ -717,7 +717,8 @@ async function finishRec(submit) {
       saveDraft(key); if (isNoteKey(f)) noteSaveSync(); render();
     } else addToDraft(key, f, text);
   }
-  if (meta.id) await St.clipDone(meta.id);
+  // The clip goes only once its words are on disk.
+  if (meta.id) { await St.persistNow(); await St.clipDone(meta.id); }
   var b = text && here && submit && rec.go && document.querySelector('[data-a="' + rec.go + '"]');
   if (b) b.click();
 }
@@ -726,6 +727,7 @@ function addToDraft(key, field, text) {
   var dr = S.priv.drafts[key] || (S.priv.drafts[key] = { d: {}, ui: {} });
   var vc = field === 'vchg' && key.indexOf('fightdetail:') === 0 ? S.priv.viewChange[key.slice(12)] : null; // S.priv.viewChange is the stored value; the draft may have been spent by a note save
   dr.d[field] = C.appendSpeech(vc ? vc.text : dr.d[field] || '', text);
+  if (key === ui.dkey) ui.d[field] = dr.d[field]; // that surface is showing: the next render must not save its old text back over this
   St.persist();
   if (field === 'vchg' && key.indexOf('fightdetail:') === 0) vcMirror(key.slice(12), dr.d[field]);
 }
@@ -751,6 +753,7 @@ async function recoverClips(auto) {
     var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }), last = marks[marks.length - 1];
     await St.importOrphans(last ? { field: 'more', key: 'fightdetail:' + last.id } : null);
     var clips = await St.strandedClips();
+    ui.clips = clips; render(); // shown as pending at once, not only when the upload gives up
     for (var i = 0; i < clips.length; i++) {
       var c = clips[i], text;
       if (auto && emptyClips[c.id]) continue;
@@ -762,6 +765,7 @@ async function recoverClips(auto) {
         if (el && draftKey() === c.key) { ui.d[c.field] = C.appendSpeech(ui.d[c.field] || '', text); el.value = ui.d[c.field]; saveDraft(c.key); render(); }
         else addToDraft(c.key, c.field, text);
       }
+      await St.persistNow();
       await St.clipDone(c.id);
     }
   } finally {
@@ -774,7 +778,7 @@ async function recoverClips(auto) {
 function clipsHtml() {
   var mine = ui.clips.filter(function (c) { return c.key === draftKey(); });
   if (!mine.length) return '';
-  return '<section class="vclip"><p class="lab">Voice note</p>' + mine.map(function (c) {
+  return '<section class="vclip"><p class="lab">Voice note &middot; Not sent</p>' + mine.map(function (c) {
     var spin = ui.clipRetry === c.id;
     return '<p class="cm">' + clipLabel(c) + '</p><div class="pair"><span class="save' + (spin ? ' busy' : '') + '" data-a="clipretry:' + c.id + '">' + (spin ? '<span class="spin"></span>' : 'Retry') + '</span><span class="ghost" data-a="clipdrop:' + c.id + '">Discard</span></div>';
   }).join('') + '</section>';
@@ -3183,7 +3187,7 @@ async function vmEndTurn() {
   var meta = { field: 'ins_msg', key: draftKey(), dur: ui.rec.t0 ? Math.round((Date.now() - ui.rec.t0) / 1000) : null }, text;
   ui.rec = null; v.busy = true; ui.busy = 'vm'; render();
   try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await refreshClips(); throw e; } finally { ui.busy = null; v.busy = false; render(); }
-  if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) await St.clipDone(meta.id); return; } // closed meanwhile: his words wait in the draft
+  if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) { await St.persistNow(); await St.clipDone(meta.id); } return; } // closed meanwhile: his words wait in the draft
   if (!text) { if (meta.id) await St.clipDone(meta.id); return; }
   return vmSend(v, text, meta.id);
 }
@@ -4191,7 +4195,8 @@ async function insGo(id, p, regen) {
     // The phone's stream died (backgrounded, LTE drop) or the box says this chat is still answering: the box keeps going and saves the answer, so wait for it.
     if (insStream[id] === run && !regen && p.edit_index == null && (e.offline || e.busy || e instanceof TypeError || e.name === 'AbortError')) return insRecover(id, p, run);
     clearInterval(run.tick);
-    if (insStream[id] === run) { delete insBusy[id]; delete insStream[id]; insFail[id] = { p: p, regen: !!regen }; if (!e.status || e.status >= 500 || e.status === 429) insAutoSchedule(id); }
+    if (insStream[id] === run) { delete insBusy[id]; delete insStream[id]; insFail[id] = { p: p, regen: !!regen }; // A silent regenerate or edit may have run on the box, so only his tap re-sends it.
+      if ((!e.status || e.status >= 500 || e.status === 429) && !(e.timeout && (regen || p.edit_index != null))) insAutoSchedule(id); }
     // A retry is pending (the spinner shows): log the failure, but no error bar contradicting it. Once the tries run out it throws as before.
     if (insAuto[id] && insAuto[id].wait && insFail[id]) { console.error('insights failed, retrying:', e); St.logErr('insights', e); render(); return; }
     render(); throw e;
@@ -4206,11 +4211,12 @@ function insAdopt(id, c) {
 }
 // Keeps the spinner and polls the box's copy every 3s until the answer is there; Retry shows only if the box stops answering, or after the box's own timeout.
 async function insRecover(id, p, run) {
-  var n = St.ins.local(id).messages.length, end = Date.now() + 250000, c;
+  var n = St.ins.local(id).messages.length, end = Date.now() + 250000, c, silent = 0;
   while (Date.now() < end && insStream[id] === run) {
     await new Promise(function (r) { setTimeout(r, 3000); });
     if (insStream[id] !== run) return;
-    try { c = await St.ins.peek(id); } catch (e) { if (e instanceof TypeError || e.offline) continue; throw e; }
+    // Three unanswered checks in a row: the link is stalled, so stop spinning and offer Retry.
+    try { c = await St.ins.peek(id); silent = 0; } catch (e) { if (e.timeout && ++silent >= 3) break; if (e instanceof TypeError || e.offline) continue; throw e; }
     if (insAnswered(c, n)) { clearInterval(run.tick); return insAdopt(id, c); }
     if (!c || !c.busy) break;
   }
@@ -5198,10 +5204,16 @@ function saveDraft(k) {
 function draftSent(k) { k = k || draftKey(); if (k && S.priv.drafts[k]) { delete S.priv.drafts[k]; St.persist(); } }
 // Runs at the top of render(). Same surface: keep an existing draft current (chips, steppers change without an input
 // event). New surface: seed over whatever the opener put in ui.d, so an unsaved edit beats the row's stored text.
+// Only emptying the fields discards a draft. A tab tap or a new chat swaps in a fresh empty ui.d on the same surface:
+// that one is seeded from the draft, never saved over it.
 function syncDraft() {
-  var k = draftKey();
-  if (k === ui.dkey) { if (k && S.priv.drafts[k]) saveDraft(k); return; }
+  var k = draftKey(), wiped = ui.d !== ui.dobj && !Object.keys(ui.d).some(function (f) { return typeof ui.d[f] === 'string' && ui.d[f].trim(); });
+  if (k === ui.dkey && !wiped) { if (k && S.priv.drafts[k]) saveDraft(k); ui.dobj = ui.d; return; }
   ui.dkey = k;
+  seedDraft(k);
+  ui.dobj = ui.d;
+}
+function seedDraft(k) {
   var dr = k && S.priv.drafts[k];
   if (!dr) return;
   dr = JSON.parse(JSON.stringify(dr));
@@ -5949,10 +5961,12 @@ var ACT = {
   insren: function (id) { ui.insRen = id; ui.d = { ins_q: ui.d.ins_q }; render(); },
   inssaveren: function (id) {
     var t = (ui.d.ins_ren || '').trim().slice(0, 60); ui.insRen = null; if (!t) { render(); return; }
-    return St.ins.renameLocal(id, t).then(function () { render(); return insTry('Couldn\u2019t rename', function () { return St.ins.rename(id, t); }); }); // optimistic: the list shows the new name before the box answers
+    return Promise.all([St.ins.rename(id, t), St.ins.renameLocal(id, t)]).then(render); // queued: sent when the box can be reached
   },
   insdel: function (id) {
-    return St.ins.dropLocal(id).then(function () { if (ui.insId === id) ui.insId = null; render(); return St.ins.remove(id); });
+    var sent = St.ins.remove(id), gone = St.ins.dropLocal(id); // queued first, so a kill in between cannot bring the chat back
+    if (ui.insId === id) ui.insId = null;
+    render(); return Promise.all([sent, gone]);
   },
   // ---- Batch A ----
   insto: function (r) { ui.insXFor = {}; go(r); },
