@@ -54,37 +54,62 @@ final class SubwayDecodeTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(WorkOnAttributes.ContentState.self, from: Data(#"{"txt":"x"}"#.utf8)))
     }
 
-    /// ✓ with the server unreachable, down, refusing, and answering: which taps stay saved, and what the card shows.
-    func testWorkOnDoneKeepsAnUnansweredTap() async throws {
-        func run(_ reply: Result<String, Error>) async -> (state: WorkOnAttributes.ContentState, saved: [String], flushed: Bool) {
-            var saved: [String: String] = [:]
-            var flushed = false
-            let state = await completeWorkOn("A \"b\"", save: { body in
-                saved["1"] = (try JSONSerialization.jsonObject(with: body) as? [String: String])?["text"]
-                return "1"
-            }, discard: { saved[$0] = nil }, flush: { flushed = true }) {
-                XCTAssertEqual(saved.count, 1, "must be on disk before the network is tried")
-                return try reply.get()
+    /// Done and Snooze with the server unreachable, down, refusing, and answering: which taps stay saved, and what the card shows.
+    func testWorkOnKeepsAnUnansweredTap() async throws {
+        for (button, until) in [(.done, nil), (.snooze, 1_800_000_000)] as [(WorkOnButton, Double?)] {
+            func run(_ reply: Result<String, Error>) async -> (state: WorkOnAttributes.ContentState, saved: Set<String>, flushed: Bool) {
+                var saved: Set<String> = []
+                var flushed = false
+                let state = await sendWorkOn(button, "A", until: until, save: { saved.insert("1"); return "1" },
+                                             discard: { saved.remove($0) }, flush: { flushed = true }) {
+                    XCTAssertEqual(saved.count, 1, "must be on disk before the network is tried")
+                    return try reply.get()
+                }
+                return (state, saved, flushed)
             }
-            return (state, Array(saved.values), flushed)
+            for error in [URLError(.timedOut), SubwayError(description: "down", status: 503)] as [Error] {
+                let r = await run(.failure(error))
+                XCTAssertEqual(r.state, .init(text: "A", queued: true, until: until))
+                XCTAssertEqual(r.saved, ["1"])
+                XCTAssertTrue(r.flushed)
+            }
+            let refused = await run(.failure(SubwayError(description: "no item named")))
+            XCTAssertEqual(refused.state, .init(text: "A", failed: button))
+            XCTAssertEqual(refused.saved, [])
+            let ok = await run(.success("Next"))
+            XCTAssertEqual(ok.state, .init(text: "Next"))
+            XCTAssertEqual(ok.saved, [])
+            let unsaved = await sendWorkOn(button, "A", until: until, save: { throw SubwayError(description: "disk full") }, discard: { _ in }, flush: {}) {
+                XCTFail("sent without being saved")
+                return "Next"
+            }
+            XCTAssertEqual(unsaved, .init(text: "A", failed: button))
         }
-        for error in [URLError(.timedOut), SubwayError(description: "down", status: 503)] as [Error] {
-            let r = await run(.failure(error))
-            XCTAssertEqual(r.state, .init(text: "A \"b\"", queued: true))
-            XCTAssertEqual(r.saved, ["A \"b\""])
-            XCTAssertTrue(r.flushed)
+    }
+
+    /// Snooze grid: taps stack, minus never goes past now, days keep the clock time over a DST change, and a stale pick restarts from now.
+    func testWorkOnSnoozeGrid() throws {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+        func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+        func pick(_ p: Double?, _ amount: Int, _ unit: Calendar.Component, now: Date) -> Double? {
+            WorkOnSnooze.pick(p, adding: .init(amount: amount, unit: unit), now: now, calendar: ny)
         }
-        let refused = await run(.failure(SubwayError(description: "no item named")))
-        XCTAssertEqual(refused.state, .init(text: "A \"b\"", failed: .done))
-        XCTAssertEqual(refused.saved, [])
-        let ok = await run(.success("Next"))
-        XCTAssertEqual(ok.state, .init(text: "Next"))
-        XCTAssertEqual(ok.saved, [])
-        let unsaved = await completeWorkOn("A", save: { _ in throw SubwayError(description: "disk full") }, discard: { _ in }, flush: {}) {
-            XCTFail("sent without being saved")
-            return "Next"
-        }
-        XCTAssertEqual(unsaved, .init(text: "A", failed: .done))
+        let now = at("2026-12-26T18:30:00Z") // Sat 1:30 PM
+        let one = pick(nil, 1, .hour, now: now)
+        XCTAssertEqual(one, now.timeIntervalSince1970 + 3600)
+        let two = pick(one, 1, .hour, now: now)
+        XCTAssertEqual(two, now.timeIntervalSince1970 + 7200)
+        XCTAssertEqual(pick(two, -1, .hour, now: now), one)
+        XCTAssertNil(pick(one, -1, .hour, now: now))
+        XCTAssertNil(pick(one, -7, .day, now: now))
+        XCTAssertEqual(pick(now.timeIntervalSince1970 - 9000, 1, .hour, now: now), one)
+        let dst = at("2027-03-13T18:30:00Z")
+        XCTAssertEqual(pick(nil, 1, .day, now: dst), at("2027-03-14T17:30:00Z").timeIntervalSince1970)
+        XCTAssertEqual(WorkOnSnooze.label(two!, now: now, calendar: ny), "3:30 PM")
+        XCTAssertEqual(WorkOnSnooze.label(pick(nil, 3, .day, now: now)!, now: now, calendar: ny), "Tue 1:30 PM")
+        XCTAssertEqual(WorkOnSnooze.label(pick(nil, 7, .day, now: now)!, now: now, calendar: ny), "Jan 2, 1:30 PM")
+        XCTAssertEqual(WorkOnSnooze.rows.map { $0.map(\.label) }, [["+1h", "+3h", "+1d", "+3d", "+7d"], ["−1h", "−3h", "−1d", "−3d", "−7d"]])
     }
 
     /// Falsifiers: a renamed or dropped key on either level must break the decode, so the test above can fail.
@@ -325,19 +350,32 @@ final class SubwayWidgetRenderTests: XCTestCase {
         XCTAssertGreaterThan(distinctColors(image), 40, "\(name) looks blank")
     }
 
-    /// The Work On card at the length of the longest list item (75 characters): idle, ✓ running, ✓ failed, ✓ saved but unsent; then a short one.
+    /// The Work On card at the length of the longest list item (75 characters) in every state, then a short one. Each menu must
+    /// fit the 160 pt iOS allows a Live Activity.
+    @MainActor
     func testRenderWorkOnCard() throws {
         let text = "Plan the week on Sunday night so Monday starts with the hardest thing first"
+        let now = Date(timeIntervalSince1970: 1_798_300_000)
+        let until = now.timeIntervalSince1970 + 26 * 3600
         func card(_ s: WorkOnAttributes.ContentState) -> some View {
-            WorkOnCard(state: s).background(Color(red: 0.25, green: 0.32, blue: 0.38), in: RoundedRectangle(cornerRadius: 24))
+            WorkOnCard(state: s, now: now).background(Color(red: 0.25, green: 0.32, blue: 0.38), in: RoundedRectangle(cornerRadius: 24))
         }
-        try renderLive(VStack(spacing: 12) {
-            card(.init(text: text))
-            card(.init(text: text, loading: .done))
-            card(.init(text: text, failed: .done))
-            card(.init(text: text, queued: true))
-            card(.init(text: "Stretch"))
-        }.padding(12), size: CGSize(width: 390, height: 580), dark: true, name: "workon_card")
+        let idle: [WorkOnAttributes.ContentState] = [
+            .init(text: text), .init(text: text, loading: .done), .init(text: text, failed: .done), .init(text: text, queued: true),
+            .init(text: text, queued: true, until: until), .init(text: "Stretch"),
+        ]
+        let menus: [WorkOnAttributes.ContentState] = [
+            .init(text: text, menu: .actions), .init(text: "Stretch", menu: .actions), .init(text: text, menu: .snooze),
+            .init(text: text, menu: .snooze, until: until),
+        ]
+        for s in idle + menus {
+            let height = UIHostingController(rootView: card(s)).sizeThatFits(in: CGSize(width: 366, height: 1000)).height
+            XCTAssertLessThanOrEqual(height, 160, "\(s)")
+        }
+        try renderLive(VStack(spacing: 12) { ForEach(idle, id: \.self) { card($0) } }.padding(12),
+                       size: CGSize(width: 390, height: 680), dark: true, name: "workon_card")
+        try renderLive(VStack(spacing: 12) { ForEach(menus, id: \.self) { card($0) } }.padding(12),
+                       size: CGSize(width: 390, height: 680), dark: true, name: "workon_menus")
     }
 
     private func distinctColors(_ image: UIImage) -> Int {

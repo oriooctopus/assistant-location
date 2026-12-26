@@ -141,52 +141,140 @@ struct SubwayLiveActivity: Widget {
 
 // MARK: Work On Live Activity
 
-/// The lock-screen card's content, separate from the widget so SubwayTests can render it.
+/// The lock-screen card's content, separate from the widget so SubwayTests can render it. A Live Activity is at most 160 pt
+/// tall, which every open menu has to fit.
 struct WorkOnCard: View {
     let state: WorkOnAttributes.ContentState
+    var now = Date()
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("WORK ON")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                Text(state.text)
-                    .font(.headline.weight(.semibold))
-                    .strikethrough(state.queued == true)
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                    .compositingGroup() // dims text and strike as one layer, or the line shows brighter over the letters
-                    .opacity(state.queued == true ? 0.7 : 1)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            switch state.menu {
+            case .snooze: snoozeGrid
+            case .actions:
+                HStack(alignment: .center, spacing: 12) {
+                    // The line closes the menu, as tapping outside one does.
+                    Button(intent: WorkOnMenuIntent(text: state.text, menu: nil)) { line.contentShape(Rectangle()) }
+                        .accessibilityHint("Closes the menu")
+                    actions
+                }
+                .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+            case nil:
+                HStack(alignment: .center, spacing: 8) {
+                    line
+                    trigger
+                }
+                .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 0) {
-                Button(intent: WorkOnDoneIntent(text: state.text)) { icon(.done, state.queued == true ? "checkmark.circle.fill" : "checkmark", failed: "exclamationmark.circle") }
-                    .accessibilityLabel(state.queued == true ? "Completed" : "Complete")
-                Button(intent: WorkOnNextIntent(text: state.text)) { icon(.next, "arrow.clockwise", failed: "exclamationmark.arrow.circlepath") }
-                    .accessibilityLabel("Next")
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.leading, 16).padding(.vertical, 12).padding(.trailing, 8)
+        .buttonStyle(.plain)
     }
 
-    /// The button's symbol, its error mark after a failure, or a spinner while its own tap is running.
-    private func icon(_ button: WorkOnButton, _ name: String, failed: String) -> some View {
-        Group {
-            if state.loading == button {
-                ProgressView().tint(.white) // full white: at the icons' 0.8 its fading spokes are too faint over a photo
-            } else {
-                Image(systemName: state.failed == button ? failed : name)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8))
+    private var line: some View {
+        let queued = state.queued == true
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(state.until.map { "SNOOZED TO \(WorkOnSnooze.label($0, now: now).uppercased())" } ?? "WORK ON")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+            Text(state.text)
+                .font(.headline.weight(.semibold))
+                .strikethrough(queued && state.until == nil)
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                .compositingGroup() // dims text and strike as one layer, or the line shows brighter over the letters
+                .opacity(queued ? 0.7 : 1)
+                .multilineTextAlignment(.leading)
+                .lineLimit(state.menu == nil ? nil : 5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Opens the menu; the spinner and the error mark of whatever was picked there show here. A queued line is dealt with, so
+    /// all that is left to do is ask for the next one.
+    @ViewBuilder private var trigger: some View {
+        if state.loading != nil {
+            ProgressView().tint(.white) // full white: at the icons' 0.8 its fading spokes are too faint over a photo
+                .frame(width: 44, height: 44)
+        } else if state.queued == true {
+            Button(intent: WorkOnNextIntent(text: state.text)) { icon(state.failed == nil ? "arrow.clockwise" : "exclamationmark.arrow.circlepath") }
+                .accessibilityLabel("Next")
+        } else {
+            Button(intent: WorkOnMenuIntent(text: state.text, menu: .actions)) { icon(state.failed == nil ? "ellipsis" : "exclamationmark.circle") }
+                .accessibilityLabel(state.failed == nil ? "Actions" : "Failed, actions")
+        }
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.8))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            Button(intent: WorkOnDoneIntent(text: state.text)) { row(.done, "Done", "checkmark") }
+            Divider().overlay(.white.opacity(0.25))
+            Button(intent: WorkOnNextIntent(text: state.text)) { row(.next, "Next", "arrow.clockwise") }
+            Divider().overlay(.white.opacity(0.25))
+            Button(intent: WorkOnMenuIntent(text: state.text, menu: .snooze)) { row(.snooze, "Snooze", "clock") }
+        }
+        .frame(width: 136)
+        .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func row(_ button: WorkOnButton, _ label: String, _ symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: state.failed == button ? "exclamationmark.circle" : symbol).frame(width: 22)
+            Text(label)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .contentShape(Rectangle())
+    }
+
+    /// The Due sheet's grid (todo-sorter #due-sheet): the picked time on top, taps stack on it, ✓ confirms.
+    private var snoozeGrid: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Button(intent: WorkOnMenuIntent(text: state.text, menu: .actions)) { icon("chevron.left") }
+                    .accessibilityLabel("Back")
+                VStack(spacing: 1) {
+                    Text(state.text).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    Text(state.until.map { WorkOnSnooze.label($0, now: now) } ?? "Snooze")
+                        .font(.headline.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                Button(intent: WorkOnSnoozeIntent(text: state.text)) { icon("checkmark") }
+                    .accessibilityLabel("Confirm")
+                    .disabled(state.until == nil)
+                    .opacity(state.until == nil ? 0.35 : 1)
+            }
+            ForEach(WorkOnSnooze.rows, id: \.self) { steps in
+                HStack(spacing: 6) {
+                    ForEach(steps, id: \.self) { step in
+                        Button(intent: WorkOnAdjustIntent(text: state.text, step: step)) {
+                            Text(step.label)
+                                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 40)
+                                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(step.amount < 0 && state.until == nil)
+                        .opacity(step.amount < 0 && state.until == nil ? 0.35 : 1)
+                    }
+                }
+                .padding(.horizontal, 6)
             }
         }
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 12)
     }
 }
 

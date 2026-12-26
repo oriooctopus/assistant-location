@@ -83,16 +83,16 @@
     // (journal notes/photos, voice prompts) and subscribes
     // it to app-active, so every foreground drains it again.
     GLDurableOutbox *outbox = [GLDurableOutbox shared];
-    // The Work On card's ✓. Here, not in SceneDelegate: a lock-screen tap can launch the app with no scene.
-    GLWorkOn.saveDone = ^NSString *(NSData *body) {
+    // The Work On card's Done and Snooze. Here, not in SceneDelegate: a lock-screen tap can launch the app with no scene.
+    GLWorkOn.save = ^NSString *(NSString *path, NSData *body) {
         NSError *error = nil;
-        NSString *itemID = [outbox enqueueKind:@"workon-done" path:@"/workon/done" headers:@{@"Content-Type": @"application/json"}
+        NSString *itemID = [outbox enqueueKind:@"workon" path:path headers:@{@"Content-Type": @"application/json"}
                                           body:body meta:nil keepResult:NO acceptedStatuses:nil retryTransient:YES error:&error];
         if (!itemID) NSLog(@"workon: outbox write failed: %@", error);
         return itemID;
     };
-    GLWorkOn.discardDone = ^(NSString *itemID) { [outbox removeItemID:itemID]; };
-    GLWorkOn.flushDone = ^{ [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:0]; };
+    GLWorkOn.discard = ^(NSString *itemID) { [outbox removeItemID:itemID]; };
+    GLWorkOn.flush = ^{ [GLDurableOutbox flushPendingUnderBackgroundTaskMinInterval:0]; };
 
     // A recording the previous process left behind (killed mid-recording, or between stop and the outbox write) goes into
     // the outbox as a recovered session-voice item, which voicePending then surfaces. tmp is swept too: earlier builds

@@ -96,8 +96,11 @@ struct SubwayAttributes: ActivityAttributes {
     typealias ContentState = SubwayState
 }
 
-/// The two buttons on the Work On card: ✓ checks the line off in the Lists app, ↻ asks for another one.
-enum WorkOnButton: String, Codable, Hashable { case done, next }
+/// What the Work On card can do with its line: check it off in the Lists app, swap it for another one, or hide it for a while.
+enum WorkOnButton: String, Codable, Hashable { case done, next, snooze }
+
+/// What is open on the card: the three actions, or the Snooze grid.
+enum WorkOnMenu: String, Codable, Hashable { case actions, snooze }
 
 /// The "Work On" card the server push-to-starts five times a day (location-server/lib/workon.mjs). The server sends this
 /// type name as `attributes-type`, so it must stay `WorkOnAttributes`.
@@ -108,8 +111,11 @@ struct WorkOnAttributes: ActivityAttributes {
         // decoding. Each names its button, so only the tapped one shows the spinner or the error mark.
         var loading: WorkOnButton?
         var failed: WorkOnButton?
-        /// ✓ was tapped and is saved on the phone, but the server has not answered yet.
+        /// Done or Snooze was tapped and is saved on the phone, but the server has not answered yet.
         var queued: Bool?
+        var menu: WorkOnMenu?
+        /// Epoch seconds: the time picked in the Snooze grid, kept while that snooze is being sent or is queued.
+        var until: Double?
     }
 }
 
@@ -232,14 +238,8 @@ extension SubwayAPI {
     /// A fresh Work On line from the server's engine (recorded there as last-shown; no push is sent).
     static func workOnNext() async throws -> String { try await workOnLine("/workon/next") }
 
-    /// Checks `text` (the line on the card) off in the Lists app; the reply is the next line.
-    static func workOnDone(_ text: String) async throws -> String {
-        try await workOnLine("/workon/done", body: workOnDoneBody(text))
-    }
-
-    static func workOnDoneBody(_ text: String) throws -> Data { try JSONSerialization.data(withJSONObject: ["text": text]) }
-
-    private static func workOnLine(_ path: String, body: Data? = nil) async throws -> String {
+    /// POSTs a card action; the reply is the next line.
+    static func workOnLine(_ path: String, body: Data? = nil) async throws -> String {
         struct Reply: Decodable { let ok: Bool; let text: String?; let error: String? }
         let reply = try JSONDecoder().decode(Reply.self, from: try await send(request(path, method: "POST", body: body)))
         guard reply.ok, let text = reply.text else { throw SubwayError(description: "\(path): \(reply.error ?? "no text")") }
@@ -253,10 +253,10 @@ extension SubwayAPI {
 
     // The app's durable outbox (GLDurableOutbox), wired in AppDelegate: this file also compiles into the widget extension,
     // which has no outbox. Button intents always run in the app process.
-    /// Writes a POST /workon/done body to disk and returns its id; nil if the write failed.
-    @objc public static var saveDone: ((Data) -> String?)?
-    @objc public static var discardDone: ((String) -> Void)?
-    @objc public static var flushDone: (() -> Void)?
+    /// Writes a POST (path, body) to disk and returns its id; nil if the write failed.
+    @objc public static var save: ((String, Data) -> String?)?
+    @objc public static var discard: ((String) -> Void)?
+    @objc public static var flush: (() -> Void)?
 
     /// Called from SceneDelegate on every scene connect; the observers start once per process.
     @objc public static func start() {
@@ -279,56 +279,204 @@ extension SubwayAPI {
     }
 }
 
-/// Body of the card's ↻ button: spinner on it, then the new line in place. A failure keeps
-/// the old line and marks that button as failed. `tapped` is the line the button was drawn with: on a double tap the card
-/// may already show the next line, and without the two text checks the second tap would check that one off unseen, or its
-/// "already done" error would bring the old line back.
-@available(iOS 17.0, *)
-private func swapWorkOnLine(_ button: WorkOnButton, tapped: String, fetch: () async throws -> String) async throws {
-    guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
-    guard activity.content.state.text == tapped else { return }
-    func show(_ state: WorkOnAttributes.ContentState) async {
-        await activity.update(ActivityContent(state: state, staleDate: nil))
+/// The Snooze grid's arithmetic, the same as todo-sorter's Due sheet: taps stack on the time already picked (now, before
+/// the first tap), and a time pulled back to now or earlier is no pick at all.
+enum WorkOnSnooze {
+    struct Step: Hashable {
+        let amount: Int
+        let unit: Calendar.Component
+        var label: String { "\(amount > 0 ? "+" : "−")\(abs(amount))\(unit == .day ? "d" : "h")" }
     }
-    let queued = activity.content.state.queued
-    await show(.init(text: tapped, loading: button, queued: queued))
-    do {
-        let text = try await fetch()
-        await show(.init(text: text))
-    } catch {
-        print("workon: \(button.rawValue) failed: \(error)")
-        guard activity.content.state.text == tapped else { return }
-        await show(.init(text: tapped, failed: button, queued: queued))
+    static let rows: [[Step]] = [1, -1].map { sign in
+        [(1, .hour), (3, .hour), (1, .day), (3, .day), (7, .day)].map { Step(amount: $0.0 * sign, unit: $0.1) }
+    }
+
+    static func pick(_ picked: Double?, adding step: Step, now: Date, calendar: Calendar = .current) -> Double? {
+        let base = max(picked.map(Date.init(timeIntervalSince1970:)) ?? now, now)
+        let to = calendar.date(byAdding: step.unit, value: step.amount, to: base)!
+        return to > now ? to.timeIntervalSince1970 : nil
+    }
+
+    /// "3:42 PM" today, "Tue 3:42 PM" within the week, "Jan 9, 3:42 PM" beyond it.
+    static func label(_ until: Double, now: Date, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: until)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day!
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.calendar = calendar
+        fmt.timeZone = calendar.timeZone
+        fmt.dateFormat = days == 0 ? "h:mm a" : days < 7 ? "EEE h:mm a" : "MMM d, h:mm a"
+        return fmt.string(from: date)
     }
 }
 
-/// ✓: saved to disk before the network is tried, because the first request after the phone wakes can find the VPN still
-/// down. No answer leaves it saved, and the outbox resends it until the server replies. Only a refusal drops it.
-/// Returns what the card shows next.
-func completeWorkOn(_ text: String, save: (Data) throws -> String, discard: (String) -> Void, flush: () -> Void,
-                    send: () async throws -> String) async -> WorkOnAttributes.ContentState {
+/// ✓ and Snooze: saved to disk before the network is tried, because the first request after the phone wakes can find the
+/// VPN still down. No answer leaves it saved, and the outbox resends it until the server replies. Only a refusal drops it.
+/// `until` is set for a snooze. Returns what the card shows next.
+func sendWorkOn(_ button: WorkOnButton, _ text: String, until: Double? = nil, save: () throws -> String, discard: (String) -> Void,
+                flush: () -> Void, send: () async throws -> String) async -> WorkOnAttributes.ContentState {
     let id: String
-    do { id = try save(SubwayAPI.workOnDoneBody(text)) } catch {
-        print("workon: done not saved: \(error)")
-        return .init(text: text, failed: .done)
+    do { id = try save() } catch {
+        print("workon: \(button.rawValue) not saved: \(error)")
+        return .init(text: text, failed: button)
     }
     do {
         let next = try await send()
         discard(id)
         return .init(text: next)
     } catch {
-        print("workon: done failed: \(error)")
+        print("workon: \(button.rawValue) failed: \(error)")
         if error is URLError || ((error as? SubwayError)?.status ?? 0) >= 500 {
             flush()
-            return .init(text: text, queued: true)
+            return .init(text: text, queued: true, until: until)
         }
         discard(id)
-        return .init(text: text, failed: .done)
+        return .init(text: text, failed: button)
     }
 }
 
-/// ↻ on the Work On card. A LiveActivityIntent runs in the APP process (not the widget extension) without opening the
-/// app, so it authenticates with the host/token baked into this file for the app target.
+/// What the card's buttons do. On the main actor and going through `latest`, so quick taps (+1h three times) each build on
+/// the one before, not on a state the system has yet to store.
+@available(iOS 17.0, *)
+@MainActor
+enum WorkOnTap {
+    private static var latest: (activity: String, state: WorkOnAttributes.ContentState)?
+
+    /// Changes the card. `tapped` is the line the button was drawn with: on a double tap the card may already show the next
+    /// line, and without this check the second tap would act on that one unseen. False when the tap no longer applies.
+    @discardableResult
+    private static func change(_ tapped: String, _ edit: (inout WorkOnAttributes.ContentState) -> Bool) async throws -> Bool {
+        guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
+        var state = latest?.activity == activity.id ? latest!.state : activity.content.state
+        guard state.text == tapped, edit(&state) else { return false }
+        latest = (activity.id, state)
+        await activity.update(ActivityContent(state: state, staleDate: nil))
+        return true
+    }
+
+    static func menu(_ text: String, _ menu: WorkOnMenu?) async throws {
+        try await change(text) { s in
+            guard s.loading == nil, s.queued != true else { return false }
+            s = .init(text: text, failed: menu == .actions ? s.failed : nil, menu: menu)
+            return true
+        }
+    }
+
+    static func adjust(_ text: String, _ step: WorkOnSnooze.Step) async throws {
+        try await change(text) { s in
+            guard s.menu == .snooze else { return false }
+            s.until = WorkOnSnooze.pick(s.until, adding: step, now: Date())
+            return true
+        }
+    }
+
+    static func next(_ text: String) async throws {
+        var before = WorkOnAttributes.ContentState(text: text)
+        guard try await change(text, { s in
+            guard s.loading == nil else { return false }
+            s.menu = nil
+            s.failed = nil
+            before = s
+            s.loading = .next
+            return true
+        }) else { return }
+        var after: WorkOnAttributes.ContentState
+        do { after = .init(text: try await SubwayAPI.workOnNext()) } catch {
+            print("workon: next failed: \(error)")
+            after = before
+            after.failed = .next
+        }
+        try await change(text) { $0 = after; return true }
+    }
+
+    static func done(_ text: String) async throws {
+        try await commit(.done, text, path: "/workon/done") { _ in ["text": text] }
+    }
+
+    static func snooze(_ text: String) async throws {
+        try await commit(.snooze, text, path: "/workon/snooze") { until in
+            until.map { ["text": text, "until": ($0 * 1000).rounded()] }
+        }
+    }
+
+    /// `body` gets the picked snooze time and returns nil when there is nothing to send.
+    private static func commit(_ button: WorkOnButton, _ text: String, path: String, body: (Double?) -> [String: Any]?) async throws {
+        guard let save = GLWorkOn.save, let discard = GLWorkOn.discard, let flush = GLWorkOn.flush else {
+            throw SubwayError(description: "Work On outbox not wired")
+        }
+        var json: [String: Any]?
+        var until: Double?
+        guard try await change(text, { s in
+            guard s.loading == nil, s.queued != true else { return false }
+            until = button == .snooze ? s.until : nil
+            json = body(until)
+            guard json != nil else { return false }
+            s = .init(text: text, loading: button, until: until)
+            return true
+        }) else { return }
+        let data = try JSONSerialization.data(withJSONObject: json!)
+        let state = await sendWorkOn(button, text, until: until, save: {
+            guard let id = save(path, data) else { throw SubwayError(description: "outbox write failed") }
+            return id
+        }, discard: discard, flush: flush) { try await SubwayAPI.workOnLine(path, body: data) }
+        try await change(text) { $0 = state; return true }
+    }
+}
+
+// The card's buttons. A LiveActivityIntent runs in the APP process (not the widget extension) without opening the app, so it
+// authenticates with the host/token baked into this file for the app target.
+
+/// Opens a menu on the card, or closes it (`menu` empty). iOS gives a Live Activity no popup menus, so the card draws them.
+@available(iOS 17.0, *)
+struct WorkOnMenuIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Work On Menu"
+
+    @Parameter(title: "Line") var text: String
+    @Parameter(title: "Menu") var menu: String
+
+    init() {}
+    init(text: String, menu: WorkOnMenu?) { self.text = text; self.menu = menu?.rawValue ?? "" }
+
+    func perform() async throws -> some IntentResult {
+        try await WorkOnTap.menu(text, WorkOnMenu(rawValue: menu))
+        return .result()
+    }
+}
+
+/// One cell of the Snooze grid.
+@available(iOS 17.0, *)
+struct WorkOnAdjustIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Change Work On Snooze"
+
+    @Parameter(title: "Line") var text: String
+    @Parameter(title: "Amount") var amount: Int
+    @Parameter(title: "Days") var days: Bool
+
+    init() {}
+    init(text: String, step: WorkOnSnooze.Step) { self.text = text; amount = step.amount; days = step.unit == .day }
+
+    func perform() async throws -> some IntentResult {
+        try await WorkOnTap.adjust(text, .init(amount: amount, unit: days ? .day : .hour))
+        return .result()
+    }
+}
+
+/// Hides the line until the picked time; the server then puts it back on a card.
+@available(iOS 17.0, *)
+struct WorkOnSnoozeIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Snooze Work On"
+
+    @Parameter(title: "Line") var text: String
+
+    init() {}
+    init(text: String) { self.text = text }
+
+    func perform() async throws -> some IntentResult {
+        try await WorkOnTap.snooze(text)
+        return .result()
+    }
+}
+
 @available(iOS 17.0, *)
 struct WorkOnNextIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Next Work On"
@@ -339,12 +487,12 @@ struct WorkOnNextIntent: LiveActivityIntent {
     init(text: String) { self.text = text }
 
     func perform() async throws -> some IntentResult {
-        try await swapWorkOnLine(.next, tapped: text) { try await SubwayAPI.workOnNext() }
+        try await WorkOnTap.next(text)
         return .result()
     }
 }
 
-/// ✓ on the Work On card: the shown line is checked off in the Lists app, so it never comes back unless unchecked there.
+/// The shown line is checked off in the Lists app, so it never comes back unless unchecked there.
 @available(iOS 17.0, *)
 struct WorkOnDoneIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Complete Work On"
@@ -355,18 +503,7 @@ struct WorkOnDoneIntent: LiveActivityIntent {
     init(text: String) { self.text = text }
 
     func perform() async throws -> some IntentResult {
-        guard let activity = Activity<WorkOnAttributes>.activities.first else { throw SubwayError(description: "no Work On activity") }
-        guard let save = GLWorkOn.saveDone, let discard = GLWorkOn.discardDone, let flush = GLWorkOn.flushDone else {
-            throw SubwayError(description: "Work On outbox not wired")
-        }
-        guard activity.content.state.text == text, activity.content.state.queued != true else { return .result() }
-        await activity.update(ActivityContent(state: .init(text: text, loading: .done), staleDate: nil))
-        let state = await completeWorkOn(text, save: { body in
-            guard let id = save(body) else { throw SubwayError(description: "outbox write failed") }
-            return id
-        }, discard: discard, flush: flush) { try await SubwayAPI.workOnDone(text) }
-        guard activity.content.state.text == text else { return .result() }
-        await activity.update(ActivityContent(state: state, staleDate: nil))
+        try await WorkOnTap.done(text)
         return .result()
     }
 }
