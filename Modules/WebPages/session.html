@@ -6541,8 +6541,8 @@
     if (detail.info.needs) el.appendChild(needsCardEl(detail.info));
     if (cardTools) {
       if (turnStartAt === null) turnStartAt = detail.seenBusyAt || (detail.seenBusyAt = Date.now());   // nothing from me in view: since this page saw it busy
-      // bgWait: the turn ended and background work is left -- unless something from me is newer than that.
-      var waiting = detail.info.bgWait && lastMsg && lastMsg.role !== 'user' && !detail.local.some(function (l) { return l.status !== 'failed'; });
+      // Background work is left and the last message is a finished reply (no calls, nothing newer from me): the turn is over.
+      var waiting = detail.info.bgWait && lastMsg && lastMsg.role !== 'user' && !(lastMsg.tools || []).length && !detail.local.some(function (l) { return l.status !== 'failed'; });
       el.appendChild(workingCardEl(cardTools, waiting ? Date.parse(lastMsg.at) : turnStartAt, waiting ? 'Waiting on background work' : 'Starting'));
     }
   }

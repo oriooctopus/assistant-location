@@ -2624,6 +2624,16 @@ test('bgWait with my message last (a new turn the box has not marked busy yet) i
   await context.close();
 });
 
+test('bgWait while the session is mid-turn: a running call is not a wait, and the clock counts from my message', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: [
+    { uuid: 'u1', role: 'user', text: 'go', tools: [], at: isoAgo(600) },
+    { uuid: 'a1', role: 'assistant', text: 'Checking.', tools: [wTool('Read', 'a')], at: isoAgo(65) },
+  ] });
+  assert.doesNotMatch(await page.locator('#detail-scroll .gl-working-row').textContent(), /Waiting on background work/);
+  assert.match(await page.locator('.gl-working-time').textContent(), /^10:0\d$/);
+  await context.close();
+});
+
 test('idle background session: no working card, the pill says idle, the composer says Send', async () => {
   const { context, page } = await openDetailPage({ sess: { state: 'idle', bgWait: false }, messages: endedTurn() });
   assert.equal(await page.locator('#detail-scroll .gl-working').count(), 0);
