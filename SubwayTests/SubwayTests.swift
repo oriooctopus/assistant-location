@@ -87,6 +87,14 @@ final class SubwayDecodeTests: XCTestCase {
         }
     }
 
+    /// The second half of a double tap on ••• must not pick the action that opened under the finger.
+    func testWorkOnDoubleTapPicksNothing() {
+        let opened = Date(timeIntervalSince1970: 1_798_300_000)
+        XCTAssertFalse(WorkOnMenu.pickCounts(openedAt: opened, now: opened + 0.3))
+        XCTAssertTrue(WorkOnMenu.pickCounts(openedAt: opened, now: opened + 0.6))
+        XCTAssertTrue(WorkOnMenu.pickCounts(openedAt: nil, now: opened))
+    }
+
     /// Snooze grid: taps stack, minus never goes past now, days keep the clock time over a DST change, and a stale pick restarts from now.
     func testWorkOnSnoozeGrid() throws {
         var ny = Calendar(identifier: .gregorian)
@@ -368,14 +376,20 @@ final class SubwayWidgetRenderTests: XCTestCase {
             .init(text: text, menu: .actions), .init(text: "Stretch", menu: .actions), .init(text: text, menu: .snooze),
             .init(text: text, menu: .snooze, until: until),
         ]
-        for s in idle + menus {
+        let edges: [WorkOnAttributes.ContentState] = [
+            .init(text: text + ", then the next hardest one after it", failed: .done, menu: .actions),
+            .init(text: text, menu: .snooze, until: until + 14 * 86400), .init(text: text, queued: true, until: until + 14 * 86400),
+        ]
+        for s in idle + menus + edges {
             let height = UIHostingController(rootView: card(s)).sizeThatFits(in: CGSize(width: 366, height: 1000)).height
             XCTAssertLessThanOrEqual(height, 160, "\(s)")
         }
         try renderLive(VStack(spacing: 12) { ForEach(idle, id: \.self) { card($0) } }.padding(12),
                        size: CGSize(width: 390, height: 680), dark: true, name: "workon_card")
         try renderLive(VStack(spacing: 12) { ForEach(menus, id: \.self) { card($0) } }.padding(12),
-                       size: CGSize(width: 390, height: 680), dark: true, name: "workon_menus")
+                       size: CGSize(width: 390, height: 760), dark: true, name: "workon_menus")
+        try renderLive(VStack(spacing: 12) { ForEach(edges, id: \.self) { card($0) } }.padding(12),
+                       size: CGSize(width: 390, height: 680), dark: true, name: "workon_edges")
     }
 
     private func distinctColors(_ image: UIImage) -> Int {

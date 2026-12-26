@@ -154,7 +154,7 @@ struct WorkOnCard: View {
             case .actions:
                 HStack(alignment: .center, spacing: 12) {
                     // The line closes the menu, as tapping outside one does.
-                    Button(intent: WorkOnMenuIntent(text: state.text, menu: nil)) { line.contentShape(Rectangle()) }
+                    Button(intent: WorkOnMenuIntent(text: state.text, menu: nil)) { line.frame(minHeight: 132).contentShape(Rectangle()) }
                         .accessibilityHint("Closes the menu")
                     actions
                 }
@@ -173,9 +173,15 @@ struct WorkOnCard: View {
     private var line: some View {
         let queued = state.queued == true
         return VStack(alignment: .leading, spacing: 4) {
-            Text(state.until.map { "SNOOZED TO \(WorkOnSnooze.label($0, now: now).uppercased())" } ?? "WORK ON")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.8))
+            HStack(spacing: 4) {
+                Text(state.until.map { "SNOOZED TO \(WorkOnSnooze.label($0, now: now).uppercased())" } ?? "WORK ON")
+                if state.menu == .actions {
+                    Spacer(minLength: 0)
+                    Image(systemName: "xmark").fontWeight(.bold)
+                }
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.8))
             Text(state.text)
                 .font(.headline.weight(.semibold))
                 .strikethrough(queued && state.until == nil)
@@ -205,11 +211,11 @@ struct WorkOnCard: View {
         }
     }
 
-    private func icon(_ name: String) -> some View {
+    private func icon(_ name: String, _ alignment: Alignment = .center) -> some View {
         Image(systemName: name)
             .font(.title3.weight(.semibold))
             .foregroundStyle(.white.opacity(0.8))
-            .frame(width: 44, height: 44)
+            .frame(width: 44, height: 44, alignment: alignment)
             .contentShape(Rectangle())
     }
 
@@ -240,9 +246,9 @@ struct WorkOnCard: View {
 
     /// The Due sheet's grid (todo-sorter #due-sheet): the picked time on top, taps stack on it, ✓ confirms.
     private var snoozeGrid: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 3) {
             HStack(spacing: 4) {
-                Button(intent: WorkOnMenuIntent(text: state.text, menu: .actions)) { icon("chevron.left") }
+                Button(intent: WorkOnMenuIntent(text: state.text, menu: .actions)) { icon("chevron.left", .leading) }
                     .accessibilityLabel("Back")
                 VStack(spacing: 1) {
                     Text(state.text).font(.caption).foregroundStyle(.white.opacity(0.8))
@@ -251,30 +257,33 @@ struct WorkOnCard: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
-                Button(intent: WorkOnSnoozeIntent(text: state.text)) { icon("checkmark") }
+                Button(intent: WorkOnSnoozeIntent(text: state.text)) { icon("checkmark", .trailing) }
                     .accessibilityLabel("Confirm")
                     .disabled(state.until == nil)
                     .opacity(state.until == nil ? 0.35 : 1)
             }
-            ForEach(WorkOnSnooze.rows, id: \.self) { steps in
-                HStack(spacing: 6) {
-                    ForEach(steps, id: \.self) { step in
-                        Button(intent: WorkOnAdjustIntent(text: state.text, step: step)) {
-                            Text(step.label)
-                                .font(.subheadline.weight(.semibold)).monospacedDigit()
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity).frame(height: 40)
-                                .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
-                                .contentShape(Rectangle())
+            .padding(.horizontal, 3)
+            VStack(spacing: 0) {
+                ForEach(WorkOnSnooze.rows, id: \.self) { steps in
+                    HStack(spacing: 0) {
+                        ForEach(steps, id: \.self) { step in
+                            Button(intent: WorkOnAdjustIntent(text: state.text, step: step)) {
+                                Text(step.label)
+                                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity).frame(height: 40)
+                                    .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                                    .padding(3) // the gaps between cells belong to the cells, so no tap falls between two
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(step.amount < 0 && state.until == nil)
+                            .opacity(step.amount < 0 && state.until == nil ? 0.35 : 1)
                         }
-                        .disabled(step.amount < 0 && state.until == nil)
-                        .opacity(step.amount < 0 && state.until == nil ? 0.35 : 1)
                     }
                 }
-                .padding(.horizontal, 6)
             }
         }
-        .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 12)
+        .padding(.horizontal, 9).padding(.top, 6).padding(.bottom, 9)
     }
 }
 

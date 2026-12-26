@@ -100,7 +100,12 @@ struct SubwayAttributes: ActivityAttributes {
 enum WorkOnButton: String, Codable, Hashable { case done, next, snooze }
 
 /// What is open on the card: the three actions, or the Snooze grid.
-enum WorkOnMenu: String, Codable, Hashable { case actions, snooze }
+enum WorkOnMenu: String, Codable, Hashable {
+    case actions, snooze
+
+    /// The actions open where the ••• was, so the second half of a double tap hits one of them: a pick this soon is not one.
+    static func pickCounts(openedAt: Date?, now: Date) -> Bool { openedAt.map { now.timeIntervalSince($0) >= 0.5 } ?? true }
+}
 
 /// The "Work On" card the server push-to-starts five times a day (location-server/lib/workon.mjs). The server sends this
 /// type name as `attributes-type`, so it must stay `WorkOnAttributes`.
@@ -347,6 +352,11 @@ func sendWorkOn(_ button: WorkOnButton, _ text: String, until: Double? = nil, sa
 @MainActor
 enum WorkOnTap {
     private static var latest: (activity: String, state: WorkOnAttributes.ContentState)?
+    private static var actionsOpenedAt: Date?
+
+    private static func pickCounts(_ s: WorkOnAttributes.ContentState) -> Bool {
+        s.menu != .actions || WorkOnMenu.pickCounts(openedAt: actionsOpenedAt, now: Date())
+    }
 
     /// Changes the card. `tapped` is the line the button was drawn with: on a double tap the card may already show the next
     /// line, and without this check the second tap would act on that one unseen. False when the tap no longer applies.
@@ -362,7 +372,8 @@ enum WorkOnTap {
 
     static func menu(_ text: String, _ menu: WorkOnMenu?) async throws {
         try await change(text) { s in
-            guard s.loading == nil, s.queued != true else { return false }
+            guard s.loading == nil, s.queued != true, menu != .snooze || pickCounts(s) else { return false }
+            if menu == .actions, s.menu != .actions { actionsOpenedAt = Date() }
             s = .init(text: text, failed: menu == .actions ? s.failed : nil, menu: menu)
             return true
         }
@@ -379,7 +390,7 @@ enum WorkOnTap {
     static func next(_ text: String) async throws {
         var before = WorkOnAttributes.ContentState(text: text)
         guard try await change(text, { s in
-            guard s.loading == nil else { return false }
+            guard s.loading == nil, pickCounts(s) else { return false }
             s.menu = nil
             s.failed = nil
             before = s
@@ -414,7 +425,7 @@ enum WorkOnTap {
         var json: [String: Any]?
         var until: Double?
         guard try await change(text, { s in
-            guard s.loading == nil, s.queued != true else { return false }
+            guard s.loading == nil, s.queued != true, pickCounts(s) else { return false }
             until = button == .snooze ? s.until : nil
             json = body(until)
             guard json != nil else { return false }
