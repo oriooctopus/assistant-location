@@ -3402,7 +3402,7 @@ function thCommentsHtml(b, it) {
     micTa('th_cm_' + it.id, 'nt', 'Reply', 'thcm:' + ref) + '<div class="save" data-a="thcm:' + ref + '"' + (val('th_cm_' + it.id).trim() ? '' : ' hidden') + '>Save</div></div>';
 }
 function thRow(b, it, secIdx, n) {
-  var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, tickable = it.section === 'raise' || it.section === 'rita';
+  var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, tickable = it.section === 'raise' || it.section === 'rita' || it.section === 'vent';
   var tk = tickable ? '<span class="thtk' + (it.done ? ' on' : '') + '" data-a="thtick:' + ref + '" role="checkbox" aria-checked="' + !!it.done + '" aria-label="Discussed">' + ic('tck') + '</span>' : '';
   var edits = it.history.filter(function (h) { return h.kind === 'edit'; });
   var body;
@@ -3423,7 +3423,10 @@ function thBlock(b, cur) {
     var its = thLive(b, s[0]);
     if (s[0] === 'rita' && !cur && !its.length) return ''; // the box keeps undiscussed Rita topics on the newest brief; older ones only show what was discussed
     var lk = s[0] === 'last' && b.last_link ? '<div class="thcs">' + thChip({ kind: 'gr', label: b.last_link.label, href: b.last_link.href }) + '</div>' : '';
-    return '<section class="thsec"><p class="lab">' + s[1] + '</p>' + its.map(function (it, i) { return thRow(b, it, i, its.length); }).join('') + lk +
+    var fold = s[0] === 'vent', so = !fold || !!(ui.thVents && ui.thVents[b.id]); // Vents start closed on every brief
+    var lab = fold ? '<p class="lab thfold' + (so ? ' open' : '') + '" data-a="thvents:' + b.id + '" role="button" aria-expanded="' + so + '"><span>' + s[1] + (its.length ? ' &middot; ' + its.length : '') + '</span><span class="thch">' + ic('chev', 'sm') + '</span></p>' : '<p class="lab">' + s[1] + '</p>';
+    if (!so) return '<section class="thsec">' + lab + '</section>';
+    return '<section class="thsec">' + lab + its.map(function (it, i) { return thRow(b, it, i, its.length); }).join('') + lk +
       '<div class="thadd"><input class="inp fill" data-d="th_add_' + s[0] + '" value="' + esc(val('th_add_' + s[0])) + '" placeholder="Add item" aria-label="Add item"><span class="txtbtn" data-a="thadd:' + b.id + '|' + s[0] + '">Add</span></div></section>';
   }).join('');
   var notes = '<section class="thsec"><p class="lab">Notes</p>' + b.notes.map(function (n) { return '<div class="row insrow"><span class="grow">' + esc(n.text) + '<small>' + insDay(n.at) + '</small></span><span class="txtbtn" data-a="thnotedel:' + b.id + '|' + n.id + '">Delete</span></div>'; }).join('') +
@@ -3435,8 +3438,8 @@ SCREEN.therapy = function () {
   var ready = insBoot(); if (ready) insX(['therapy']);
   var bs = ready ? xs('therapy') : [];
   if (ui.thFocus && thBrief(ui.thFocus)) { // from the chat's vent card: open the first vent still without a reply and bring it into view once painted
-    var fi = thLive(thBrief(ui.thFocus), 'vent').filter(function (i) { return !thComments(i).length; })[0]; ui.thFocus = null;
-    if (fi) { ui.thOpen = ui.thOpen || {}; ui.thOpen[fi.id] = true; setTimeout(function () { var el = document.querySelector('[data-it="' + fi.id + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 0); }
+    var fb = ui.thFocus, fi = thLive(thBrief(fb), 'vent').filter(function (i) { return !thComments(i).length; })[0]; ui.thFocus = null;
+    if (fi) { ui.thOpen = ui.thOpen || {}; ui.thOpen[fi.id] = true; ui.thVents = ui.thVents || {}; ui.thVents[fb] = true; setTimeout(function () { var el = document.querySelector('[data-it="' + fi.id + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 0); }
   }
   var b0 = bs[0], raise = b0 ? thLive(b0, 'raise') : [], done = raise.filter(function (i) { return i.done; }).length;
   var gen = '<span class="txtbtn thgen" data-a="thgen" role="button" aria-label="Regenerate">' + (ui.thGen ? '<i class="spin"></i>' : 'Regenerate') + '</span>';
@@ -5185,7 +5188,7 @@ function draftKey() {
   return null;
 }
 // Choices held outside ui.d. Without them a restored ask to the partner would come back as a note to self.
-var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'], 'therapy': ['thOpen', 'thBlk'] };
+var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'], 'therapy': ['thOpen', 'thBlk', 'thVents'] };
 function saveDraft(k) {
   if (!k) return;
   if (k.indexOf('upset:') === 0) return upWrite();
@@ -6047,6 +6050,7 @@ var ACT = {
     });
   },
   thopen: function (id) { ui.thOpen = ui.thOpen || {}; ui.thOpen[id] = !ui.thOpen[id]; render(); },
+  thvents: function (id) { ui.thVents = ui.thVents || {}; ui.thVents[id] = !ui.thVents[id]; render(); },
   thblk: function (id) { ui.thBlk = ui.thBlk || {}; var b = xs('therapy'), cur = b[0] && b[0].id === id; ui.thBlk[id] = !(ui.thBlk[id] === undefined ? cur : ui.thBlk[id]); render(); },
   thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0]; return thPatch(p[0], { op: 'tick', item: p[1], done: !it.done }); },
   thedit: function (a) { ui.thEdit = a.split('|')[1]; delete ui.d.th_title; delete ui.d.th_quote; ui.thOpen = ui.thOpen || {}; ui.thOpen[ui.thEdit] = true; render(); },

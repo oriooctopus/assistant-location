@@ -272,12 +272,33 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
   const withVents = (...vs) => { const b = brief(); b.items.push(...vs); return b; };
   const vent = (id, title, o = {}) => item(id, 'vent', title, { quote: 'Placeholder complaint text.', at: '2026-11-28T15:00:00.000Z', ...o });
 
+  test('Vents start closed; the heading opens and closes them; a vent ticks like a topic without moving the To raise progress', async () => {
+    const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'), vent('v2', 'Placeholder vent two'))] }; let release; state.hold = new Promise((r) => { release = r; });
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    const head = o.page.locator('[data-a="thvents:2026-11-30"]'), rows = () => o.page.locator('.throw[data-it^="v"]').count();
+    assert.equal(await rows(), 0); assert.equal((await head.textContent()).trim(), 'Vents \u00b7 2'); assert.equal(await head.getAttribute('aria-expanded'), 'false');
+    assert.ok((await head.boundingBox()).height >= 44);
+    await head.click(); assert.equal(await rows(), 2);
+    const prog = await o.page.textContent('.thpl');
+    await o.page.click('.throw[data-it="v1"] .thtk');
+    assert.equal(await o.page.locator('.throw[data-it="v1"].thdn .thtk.on').count(), 1, 'ticked before the box answers');
+    assert.equal(await o.page.textContent('.thpl'), prog);
+    release();
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ op: 'tick', item: 'v1', done: true }]);
+    await head.click(); assert.equal(await rows(), 0);
+    await head.click(); assert.equal(await o.page.locator('.throw[data-it="v1"] .thtk.on').count(), 1, 'still ticked after closing and reopening');
+    await o.context.close();
+  });
+
   test('vent reply: Save appears while typing, the comment shows at once with the PATCH held, sends the comment op, Delete removes it; non-vent rows have no reply box', async () => {
     const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'))] }; let release; state.hold = new Promise((r) => { release = r; });
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openTherapy(o);
     await o.page.click('.throw[data-it="a1"] .thti');
     assert.equal(await o.page.locator('.throw[data-it="a1"] [data-d^="th_cm_"]').count(), 0, 'only vents take replies');
+    await o.page.click('[data-a="thvents:2026-11-30"]');
     await o.page.click('.throw[data-it="v1"] .thti');
     assert.equal(await vis(o.page, '[data-a="thcm:2026-11-30|v1"]'), false, 'Save hidden while the reply box is empty');
     await o.page.fill('[data-d="th_cm_v1"]', 'Placeholder reply');
@@ -303,6 +324,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'))], fail: true };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openTherapy(o);
+    await o.page.click('[data-a="thvents:2026-11-30"]');
     await o.page.click('.throw[data-it="v1"] .thti');
     await o.page.fill('[data-d="th_cm_v1"]', 'Offline reply'); await o.page.dispatchEvent('[data-d="th_cm_v1"]', 'input');
     await o.page.click('[data-a="thcm:2026-11-30|v1"]');
@@ -333,6 +355,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const state = { briefs: [withVents(vent('v1', 'Placeholder vent one'), vent('v2', 'Placeholder vent two'))] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await openTherapy(o);
+    await o.page.click('[data-a="thvents:2026-11-30"]');
     await o.page.click('.throw[data-it="v2"] .thti');
     await o.page.fill('[data-d="th_cm_v2"]', 'Half-written reply'); await o.page.dispatchEvent('[data-d="th_cm_v2"]', 'input');
     await o.page.reload(); await o.page.waitForSelector('.throw[data-it="v2"].open');
@@ -341,7 +364,9 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await vis(o.page, '[data-a="thcm:2026-11-30|v2"]'), true, 'Save is shown for the restored text');
     await o.page.click('[data-a="thcm:2026-11-30|v2"]');
     await o.page.waitForSelector('.throw[data-it="v2"] .thcm');
-    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="v2"]');
+    await o.page.reload(); await o.page.waitForSelector('[data-a="thvents:2026-11-30"]');
+    if (!await o.page.locator('.throw[data-it="v2"]').count()) await o.page.click('[data-a="thvents:2026-11-30"]');
+    await o.page.waitForSelector('.throw[data-it="v2"]');
     assert.equal(await o.page.locator('[data-d="th_cm_v2"]').count() ? await o.page.inputValue('[data-d="th_cm_v2"]') : '', '', 'a saved reply leaves no draft behind');
     await o.context.close();
   });
@@ -351,6 +376,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const state = { briefs: [withVents(vent('v1', 'Placeholder vent one', { chips: [{ kind: 'tg', label: 'Placeholder chat \u00b7 28 Nov 10:00am', href: '#/insights?i=c1' }], comments: [{ id: 'cm-0001-a', text: 'Short placeholder reply.', at: '2026-11-30T15:00:00.000Z' }, { id: 'cm-0002-a', text: long, at: '2026-11-30T16:00:00.000Z' }] }))] };
     const o = await open({ convs: seedX(undefined), box: boxFor(state), stubNative: true });
     await openTherapy(o);
+    await o.page.click('[data-a="thvents:2026-11-30"]');
     await o.page.click('.throw[data-it="v1"] .thti');
     await o.page.fill('[data-d="th_cm_v1"]', 'Placeholder draft reply'); await o.page.dispatchEvent('[data-d="th_cm_v1"]', 'input');
     for (const w of [390, 1440]) { await o.page.setViewportSize({ width: w, height: 900 }); await o.page.waitForTimeout(150); await o.page.locator('.throw[data-it="v1"]').scrollIntoViewIfNeeded(); await o.page.screenshot({ path: process.env.SHOTDIR + '/vent-reply-' + w + '.png' }); }

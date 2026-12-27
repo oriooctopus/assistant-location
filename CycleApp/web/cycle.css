@@ -1566,7 +1566,8 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thti small{color:#bdbdbd;font-size:12px}
 .thb .thch{flex:none;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;transform:rotate(-90deg)}
 .thb .thch .ic{stroke:#bdbdbd;fill:none;stroke-width:2.4;width:18px;height:18px}
-.thb .throw.open .thch{transform:rotate(90deg)}
+.thb .throw.open .thch,.thb .thfold.open .thch{transform:rotate(90deg)}
+.thb .thsec .thfold{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding-bottom:0;cursor:pointer}
 .thb .thbd{padding:0 0 14px 38px;display:flex;flex-direction:column;gap:10px}
 .thb .thq{margin:0;color:#e6e6e6;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .thb .thwas{margin:0;color:#bdbdbd;font-size:13px}
