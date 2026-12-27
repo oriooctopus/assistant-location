@@ -7006,16 +7006,18 @@
   function writeMap(key, map) { localStorage.setItem(key, JSON.stringify(map)); }
   function listEntry(id) { return lastSessions.filter(function (s) { return rowSessionId(s) === id; })[0]; }
 
+  function mainName(project) { return (iconData.aliases || {})[project] || project; } // a copy saved before aliases existed has none
+  /** The project a session belongs to, under its skill's main name ("listen - x" and "podcast - x" are one project). */
   function projectOf(s) {
     var name = s.name || '';
     var i = name.indexOf(' - ');
-    if (i !== -1) return name.slice(0, i).trim().toLowerCase();
+    if (i !== -1) return mainName(name.slice(0, i).trim().toLowerCase());
     // No "project - " prefix (a session that named itself freely, e.g. "superapp pay feature"): the skill it
     // was started with, else the first word, each only when it has an icon. An icon-less skill or word stays
     // project-less so it adds no junk cell to the project filter strip.
-    var skill = s.skill ? String(s.skill).toLowerCase() : '';
+    var skill = s.skill ? mainName(String(s.skill).toLowerCase()) : '';
     if (skill && iconData.projects[skill]) return skill;
-    var first = name.trim().split(/\s+/)[0].toLowerCase();
+    var first = mainName(name.trim().split(/\s+/)[0].toLowerCase());
     return first && iconData.projects[first] ? first : '';
   }
   /** The one place a session's picture is built; every avatar on the page comes from here. */
@@ -7480,12 +7482,12 @@
 
   // What the Sessions list last drew its avatars from. Load-bearing: without the repaint below the list
   // kept letter avatars until the next sessions poll, so a cold open with no cached icons showed none.
-  var listIconSig = JSON.stringify(iconData.projects);
+  var listIconSig = JSON.stringify([iconData.projects, iconData.aliases]);
   function saveIcons() {
     localStorage.setItem(ICONS_KEY, JSON.stringify(iconData));
     renderSwitcher();
     // Only when an icon changed: saveIcons also runs on every icon poll, and a rebuild would drop a press on a row.
-    var sig = JSON.stringify(iconData.projects);
+    var sig = JSON.stringify([iconData.projects, iconData.aliases]);
     // lastSessions is empty until the first list arrives; repainting then would flash "No sessions yet."
     // when /sessions/icons answers before the session list on a cold open.
     if (sig !== listIconSig) { listIconSig = sig; if (lastSessions.length) rerenderRecent(); }
@@ -7550,7 +7552,7 @@
       return res.json();
     }).then(function (json) {
       if (readQueue(ICON_OPS_KEY).length) return;
-      iconData = { projects: json.projects, saved: json.saved, jobs: json.jobs };
+      iconData = { projects: json.projects, saved: json.saved, jobs: json.jobs, aliases: json.aliases };
       saveIcons();
     }).catch(function (err) { console.warn("Couldn't load icons: " + err.message); scheduleIconPoll(); });
   }

@@ -31,7 +31,7 @@ const C1 = S('c1', 'gamma - gamma thing', 'working', 10);
 const PLAIN = S('p1', 'no project prefix here', 'done', 40);
 const ALL = [A1, A2, B1, C1, PLAIN];
 
-async function setup(sessions) {
+async function setup(sessions, icons = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript({
     boot: { palette: null, mode: 'dark', themeId: null, platform: 'ios', apiBase: API_BASE },
@@ -41,7 +41,7 @@ async function setup(sessions) {
     },
   }));
   await context.route(`${API_BASE}/sessions/projects*`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: ['project-01'] }) }));
-  await context.route(`${API_BASE}/sessions/icons`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: {}, saved: [], jobs: [] }) }));
+  await context.route(`${API_BASE}/sessions/icons`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: {}, saved: [], jobs: [], ...icons }) }));
   await context.route(`${API_BASE}/sessions/recent*`, (r) => {
     const q = (new URL(r.request().url()).searchParams.get('q') || '').toLowerCase();
     const rows = q ? sessions.filter((s) => s.name.toLowerCase().includes(q)) : sessions;
@@ -74,6 +74,20 @@ test('cells in newest-activity order; tap filters rows, second tap restores', as
   await cellFor(page, 'alpha').click();
   assert.equal(await cellFor(page, 'alpha').getAttribute('aria-pressed'), 'false');
   assert.equal((await rowNames(page)).length, 5);
+  await context.close();
+});
+
+test('alias names share one cell, icon and filter', async () => {
+  const { context, page } = await setup(
+    [S('l1', 'listen - video import', 'working', 5), S('l2', 'podcast - flashcards', 'done', 10), B1],
+    { projects: { podcast: { id: 'i', kind: 'emoji', text: '🎧', color: '#c25b8e' } }, aliases: { listen: 'podcast' } });
+  await page.waitForFunction(() => document.querySelectorAll('#recent-projects .gl-sw-cell').length === 2);
+  assert.deepEqual((await projects(page)).sort(), ['beta', 'podcast']);
+  assert.equal(await page.locator('#session-recent-list .gl-av', { hasText: '🎧' }).count(), 2);
+  await cellFor(page, 'podcast').click();
+  const names = await rowNames(page);
+  assert.equal(names.length, 2);
+  assert.ok(has(names, 'video import') && has(names, 'flashcards'));
   await context.close();
 });
 
