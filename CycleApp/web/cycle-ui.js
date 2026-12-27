@@ -3350,6 +3350,19 @@ function histRow(h) { return '<div class="row hist"><span class="grow">' + insDa
 var TH_SECS = [['raise', 'To raise'], ['rita', 'For Rita'], ['vent', 'Vents'], ['since', 'Since last session'], ['last', 'Last session']];
 var thPending = 0; // PATCHes in flight: a response only replaces the cache once none are pending, or it would undo a newer optimistic edit
 function thLive(b, s) { return b.items.filter(function (i) { return i.section === s && !i.deleted; }); }
+// Ticked items leave the list; "Show N discussed" brings a section's back, struck through.
+function thShown(id, s) { return !!(ui.thShow && ui.thShow[id + '|' + s]); }
+function thVisible(b, s) { return thLive(b, s).filter(function (i) { return !i.done || thShown(b.id, s); }); }
+var thTst = null; // the Undo toast of the last tick
+function thToastOff() { if (!thTst) return; clearTimeout(thTst.t); thTst.el.remove(); thTst = null; }
+function thToast(id, item) {
+  thToastOff();
+  var el = document.createElement('div');
+  el.className = 'ign-toast'; el.innerHTML = '<span>Discussed</span><b role="button">Undo</b>';
+  el.querySelector('b').addEventListener('click', guard(function () { thToastOff(); return thPatch(id, { op: 'tick', item: item, done: false }); }));
+  document.body.appendChild(el);
+  thTst = { el: el, item: item, t: setTimeout(thToastOff, 5000) };
+}
 function thTime(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }); }
 // Items stored before comments existed have no `comments` field; this is the one place the page reads it, so missing means empty.
 function thComments(it) { return it.comments || []; }
@@ -3420,13 +3433,14 @@ function thRow(b, it, secIdx, n) {
 function thBlock(b, cur) {
   var open = ui.thBlk && ui.thBlk[b.id] !== undefined ? ui.thBlk[b.id] : cur, raise = thLive(b, 'raise'), done = raise.filter(function (i) { return i.done; }).length;
   var secs = TH_SECS.map(function (s) {
-    var its = thLive(b, s[0]);
-    if (s[0] === 'rita' && !cur && !its.length) return ''; // the box keeps undiscussed Rita topics on the newest brief; older ones only show what was discussed
+    var all = thLive(b, s[0]), its = thVisible(b, s[0]), nd = all.filter(function (i) { return i.done; }).length;
+    if (s[0] === 'rita' && !cur && !all.length) return ''; // the box keeps undiscussed Rita topics on the newest brief; older ones only show what was discussed
     var lk = s[0] === 'last' && b.last_link ? '<div class="thcs">' + thChip({ kind: 'gr', label: b.last_link.label, href: b.last_link.href }) + '</div>' : '';
     var fold = s[0] === 'vent', so = !fold || !!(ui.thVents && ui.thVents[b.id]); // Vents start closed on every brief
-    var lab = fold ? '<p class="lab thfold' + (so ? ' open' : '') + '" data-a="thvents:' + b.id + '" role="button" aria-expanded="' + so + '"><span>' + s[1] + (its.length ? ' &middot; ' + its.length : '') + '</span><span class="thch">' + ic('chev', 'sm') + '</span></p>' : '<p class="lab">' + s[1] + '</p>';
+    var lab = fold ? '<p class="lab thfold' + (so ? ' open' : '') + '" data-a="thvents:' + b.id + '" role="button" aria-expanded="' + so + '"><span>' + s[1] + (all.length - nd ? ' &middot; ' + (all.length - nd) : '') + '</span><span class="thch">' + ic('chev', 'sm') + '</span></p>' : '<p class="lab">' + s[1] + '</p>';
     if (!so) return '<section class="thsec">' + lab + '</section>';
     return '<section class="thsec">' + lab + its.map(function (it, i) { return thRow(b, it, i, its.length); }).join('') + lk +
+      (nd ? '<div class="thshow"><span class="lnk" data-a="thshow:' + b.id + '|' + s[0] + '" role="button">' + (thShown(b.id, s[0]) ? 'Hide discussed' : 'Show ' + nd + ' discussed') + '</span></div>' : '') +
       '<div class="thadd"><input class="inp fill" data-d="th_add_' + s[0] + '" value="' + esc(val('th_add_' + s[0])) + '" placeholder="Add item" aria-label="Add item"><span class="txtbtn" data-a="thadd:' + b.id + '|' + s[0] + '">Add</span></div></section>';
   }).join('');
   var notes = '<section class="thsec"><p class="lab">Notes</p>' + b.notes.map(function (n) { return '<div class="row insrow"><span class="grow">' + esc(n.text) + '<small>' + insDay(n.at) + '</small></span><span class="txtbtn" data-a="thnotedel:' + b.id + '|' + n.id + '">Delete</span></div>'; }).join('') +
@@ -3439,7 +3453,7 @@ SCREEN.therapy = function () {
   var bs = ready ? xs('therapy') : [];
   if (ui.thFocus && thBrief(ui.thFocus)) { // from the chat's vent card: open the first vent still without a reply and bring it into view once painted
     var fb = ui.thFocus, fi = thLive(thBrief(fb), 'vent').filter(function (i) { return !thComments(i).length; })[0]; ui.thFocus = null;
-    if (fi) { ui.thOpen = ui.thOpen || {}; ui.thOpen[fi.id] = true; ui.thVents = ui.thVents || {}; ui.thVents[fb] = true; setTimeout(function () { var el = document.querySelector('[data-it="' + fi.id + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 0); }
+    if (fi) { ui.thOpen = ui.thOpen || {}; ui.thOpen[fi.id] = true; ui.thVents = ui.thVents || {}; ui.thVents[fb] = true; if (fi.done) { ui.thShow = ui.thShow || {}; ui.thShow[fb + '|vent'] = true; } setTimeout(function () { var el = document.querySelector('[data-it="' + fi.id + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, 0); }
   }
   var b0 = bs[0], raise = b0 ? thLive(b0, 'raise') : [], done = raise.filter(function (i) { return i.done; }).length;
   var gen = '<span class="txtbtn thgen" data-a="thgen" role="button" aria-label="Regenerate">' + (ui.thGen ? '<i class="spin"></i>' : 'Regenerate') + '</span>';
@@ -5188,7 +5202,7 @@ function draftKey() {
   return null;
 }
 // Choices held outside ui.d. Without them a restored ask to the partner would come back as a note to self.
-var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'], 'therapy': ['thOpen', 'thBlk', 'thVents'] };
+var DRAFT_UI = { 'nudgenew': ['nfor'], 'issuenew': ['itype'], 'therapy': ['thOpen', 'thBlk', 'thVents', 'thShow'] };
 function saveDraft(k) {
   if (!k) return;
   if (k.indexOf('upset:') === 0) return upWrite();
@@ -5236,6 +5250,7 @@ function render() {
   if (!ui.ready) return;
   if (ui.route !== 'myrules' && ui.route !== 'reflect') MR.seen = null; // leaving Rules/Reflect: the next opening reads the box again, never the copy from the last visit
   if (ui.route !== 'evals' && ui.route !== 'evaldetail') evSeen = null; // the next entry to an evals screen reads the box again
+  if (thTst && ui.route !== 'therapy') thToastOff();
   if (pendIgnore && ui.route !== 'todo' && ui.route !== 'home') commitIgnore(true); // left the screens that swipe: never lose it
   syncDraft();
   // Oliver's private check-in section: refreshed once per opening of a fight page (the cache paints meanwhile). Esme's box answers 404 and nothing shows.
@@ -6052,7 +6067,11 @@ var ACT = {
   thopen: function (id) { ui.thOpen = ui.thOpen || {}; ui.thOpen[id] = !ui.thOpen[id]; render(); },
   thvents: function (id) { ui.thVents = ui.thVents || {}; ui.thVents[id] = !ui.thVents[id]; render(); },
   thblk: function (id) { ui.thBlk = ui.thBlk || {}; var b = xs('therapy'), cur = b[0] && b[0].id === id; ui.thBlk[id] = !(ui.thBlk[id] === undefined ? cur : ui.thBlk[id]); render(); },
-  thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0]; return thPatch(p[0], { op: 'tick', item: p[1], done: !it.done }); },
+  thtick: function (a) { var p = a.split('|'), it = thBrief(p[0]).items.filter(function (i) { return i.id === p[1]; })[0], on = !it.done;
+    if (on) thToast(p[0], p[1]); else if (thTst && thTst.item === p[1]) thToastOff();
+    return thPatch(p[0], { op: 'tick', item: p[1], done: on });
+  },
+  thshow: function (k) { ui.thShow = ui.thShow || {}; ui.thShow[k] = !ui.thShow[k]; render(); },
   thedit: function (a) { ui.thEdit = a.split('|')[1]; delete ui.d.th_title; delete ui.d.th_quote; ui.thOpen = ui.thOpen || {}; ui.thOpen[ui.thEdit] = true; render(); },
   thcancel: function () { ui.thEdit = null; delete ui.d.th_title; delete ui.d.th_quote; render(); },
   thsave: function (a) {
@@ -6061,7 +6080,12 @@ var ACT = {
     ui.thEdit = null; delete ui.d.th_title; delete ui.d.th_quote; return thPatch(p[0], { op: 'edit', item: p[1], title: t, quote: q });
   },
   thdel: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'delete', item: p[1] }); },
-  thmove: function (a) { var p = a.split('|'); return thPatch(p[0], { op: 'move', item: p[1], dir: +p[2] }); },
+  thmove: function (a) { var p = a.split('|'), b = thBrief(p[0]), it = b.items.filter(function (i) { return i.id === p[1]; })[0];
+    var all = thLive(b, it.section), vis = thVisible(b, it.section), to = vis[vis.indexOf(it) + +p[2]], ps = [];
+    if (!to) return;
+    for (var n = Math.abs(all.indexOf(to) - all.indexOf(it)); n > 0; n--) ps.push(thPatch(p[0], { op: 'move', item: p[1], dir: +p[2] })); // one step per hidden row passed, so the move shows
+    return Promise.all(ps);
+  },
   thadd: function (a) {
     var p = a.split('|'), t = val('th_add_' + p[1]).trim(); if (!t) throw new Error('Type the item first');
     delete ui.d['th_add_' + p[1]]; return thPatch(p[0], { op: 'add', section: p[1], id: St.uuid(), title: t });

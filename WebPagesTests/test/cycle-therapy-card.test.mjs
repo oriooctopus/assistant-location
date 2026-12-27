@@ -125,6 +125,7 @@ describe('therapy card under a flagged chat message (webkit)', { skip: !haveWebk
     assert.deepEqual((await labs('2026-11-24')).slice(0, 3), ['To raise', 'For Rita', 'Vents']);
     assert.ok(!(await labs('2026-11-17')).includes('For Rita'));
     await o.page.click('[data-it="i-rita-1"] .thtk');
+    await o.page.click('[data-a="thshow:2026-11-24|rita"]');
     await o.page.waitForSelector('[data-it="i-rita-1"] .thtk.on');
     const patch = o.boxCalls.find((c) => c.method === 'PATCH');
     assert.deepEqual([patch.path, patch.body], ['/insights/therapy/2026-11-24', { op: 'tick', item: 'i-rita-1', done: true }]);

@@ -139,6 +139,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
       if (op.op === 'tick') it.done = op.done;
       if (op.op === 'edit') { it.history.push({ at: '2026-11-30T16:31:00.000Z', kind: 'edit', from: { title: it.title, quote: it.quote } }); it.title = op.title; it.quote = op.quote; }
       if (op.op === 'delete') it.deleted = true;
+      if (op.op === 'move') { const same = b.items.filter((i) => i.section === it.section && !i.deleted), to = same[same.indexOf(it) + op.dir]; if (to) { const x = b.items.indexOf(it), y = b.items.indexOf(to); [b.items[x], b.items[y]] = [to, it]; } }
       if (op.op === 'add') b.items.push(item(op.id, op.section, op.title, { manual: true }));
       if (op.op === 'comment') it.comments = [...(it.comments || []), { id: op.id, text: op.text, at: '2026-11-30T16:31:00.000Z' }];
       if (op.op === 'delcomment') it.comments = it.comments.filter((c) => c.id !== op.id);
@@ -154,12 +155,12 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await openTherapy(o);
     assert.equal((await o.page.textContent('.thpl')).trim(), '0 of 2 discussed');
     await o.page.click('.throw[data-it="a1"] .thtk');
-    assert.ok(await o.page.$('.throw[data-it="a1"].thdn'), 'ticked on the tap, while the box request is still held');
+    assert.equal(await o.page.locator('.throw[data-it="a1"]').count(), 0, 'gone on the tap, while the box request is still held');
     assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
     release();
     await o.page.waitForFunction(() => !document.querySelector('.im.err'));
     assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ op: 'tick', item: 'a1', done: true }]);
-    await o.page.reload(); await o.page.waitForSelector('.throw[data-it="a1"].thdn');
+    await o.page.reload(); await o.page.click('[data-a="thshow:2026-11-30|raise"]'); await o.page.waitForSelector('.throw[data-it="a1"].thdn');
     assert.equal((await o.page.textContent('.thpl')).trim(), '1 of 2 discussed');
     state.hold = null; state.fail = true;
     await o.page.click('.throw[data-it="a2"] .thtk');
@@ -197,6 +198,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     const o = await open({ convs: seedX(undefined), box: boxFor(state) });
     await o.page.setViewportSize({ width: 900, height: 1150 });
     await openTherapy(o);
+    await o.page.click('[data-a="thshow:2026-11-30|raise"]');
     await o.page.click('.throw[data-it="a1"] .thti');
     await o.page.waitForSelector('.throw[data-it="a1"] .thbd');
     if (process.env.SHOT) await o.page.locator('.throw[data-it="a1"]').screenshot({ path: process.env.SHOT });
@@ -265,7 +267,7 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await o.page.dispatchEvent('.thb .thblk.cur .thsec:last-child .ta textarea', 'input');
     assert.equal((await noteBox(o.page)).saveHidden, false, 'Save appears once the note has text');
     await o.page.click('[data-a="thblk:2026-11-25"]');
-    await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .throw');
+    await o.page.waitForSelector('.thblk[data-brief="2026-11-25"] .thshow');
     await o.context.close();
   });
   // ---- vent replies and the chat's "Reply to N vents" card ----
@@ -282,13 +284,42 @@ describe('therapy brief (webkit)', { skip: !haveWebkit }, () => {
     await head.click(); assert.equal(await rows(), 2);
     const prog = await o.page.textContent('.thpl');
     await o.page.click('.throw[data-it="v1"] .thtk');
-    assert.equal(await o.page.locator('.throw[data-it="v1"].thdn .thtk.on').count(), 1, 'ticked before the box answers');
+    assert.equal(await rows(), 1, 'gone before the box answers'); assert.equal((await head.textContent()).trim(), 'Vents \u00b7 1');
     assert.equal(await o.page.textContent('.thpl'), prog);
     release();
     await o.page.waitForFunction(() => !document.querySelector('.im.err'));
     assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ op: 'tick', item: 'v1', done: true }]);
     await head.click(); assert.equal(await rows(), 0);
-    await head.click(); assert.equal(await o.page.locator('.throw[data-it="v1"] .thtk.on').count(), 1, 'still ticked after closing and reopening');
+    await head.click(); await o.page.click('[data-a="thshow:2026-11-30|vent"]');
+    assert.equal(await o.page.locator('.throw[data-it="v1"] .thtk.on').count(), 1, 'still ticked after closing and reopening');
+    await o.context.close();
+  });
+
+  test('a ticked topic disappears with an Undo toast that brings it back; Show N discussed reveals and hides it; leaving the screen drops the toast', async () => {
+    const state = { briefs: [brief()] };
+    const o = await open({ convs: seedX(undefined), box: boxFor(state) });
+    await openTherapy(o);
+    const row = (id) => o.page.locator('.throw[data-it="' + id + '"]').count(), show = o.page.locator('[data-a="thshow:2026-11-30|raise"]');
+    assert.equal(await show.count(), 0, 'no toggle while nothing is ticked');
+    await o.page.click('.throw[data-it="a1"] .thtk');
+    assert.equal(await row('a1'), 0); assert.equal((await show.textContent()).trim(), 'Show 1 discussed');
+    await o.page.click('.ign-toast b');
+    assert.equal(await row('a1'), 1); assert.equal(await o.page.locator('.ign-toast').count(), 0); assert.equal(await show.count(), 0);
+    await o.page.waitForFunction(() => !document.querySelector('.im.err'));
+    assert.deepEqual(o.boxCalls.filter((c) => c.method === 'PATCH').map((c) => c.body.done), [true, false]);
+    await o.page.click('.throw[data-it="a1"] .thtk');
+    await show.click(); assert.equal(await o.page.locator('.throw[data-it="a1"].thdn').count(), 1); assert.equal((await show.textContent()).trim(), 'Hide discussed');
+    await show.click(); assert.equal(await row('a1'), 0);
+    await o.page.click('[data-a="back"]'); await o.page.waitForFunction(() => !document.querySelector('.thb') && !document.querySelector('.ign-toast'));
+    await o.context.close();
+  });
+
+  test('Up moves a topic past a hidden discussed one, so the tap visibly reorders the list', async () => {
+    const b = brief(); b.items = [item('m1', 'raise', 'One'), item('m2', 'raise', 'Two', { done: true }), item('m3', 'raise', 'Three')];
+    const o = await open({ convs: seedX(undefined), box: boxFor({ briefs: [b] }) });
+    await openTherapy(o);
+    await o.page.click('.throw[data-it="m3"] .thti'); await o.page.click('[data-a="thmove:2026-11-30|m3|-1"]');
+    assert.deepEqual(await o.page.$$eval('.throw', (e) => e.map((x) => x.dataset.it)), ['m3', 'm1']);
     await o.context.close();
   });
 

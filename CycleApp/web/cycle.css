@@ -1586,6 +1586,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .thb .thcm>.insx{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-10px -12px -10px 0;border-radius:50%;color:#8a8a90;cursor:pointer}.thb .thcm>.insx svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .thb .thcms .ta{margin-top:0}
 .thb .thcms .ta.nt textarea{min-height:72px} /* 3 lines empty instead of the global 120px; fitNote still grows it with the text */
+.thb .thshow .lnk{display:inline-flex;align-items:center;min-height:44px}
 .thb .thadd{display:flex;align-items:center;gap:12px;margin-top:10px}
 .thb .thadd .inp{flex:1;min-width:0}
 @media (min-width:760px){
