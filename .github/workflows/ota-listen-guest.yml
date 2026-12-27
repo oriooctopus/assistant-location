@@ -1,10 +1,21 @@
 name: ota-listen-guest
 
-# Builds the guest copy of Listen (com.oliverullman.listenguest, pointed at the guest server behind
-# Funnel) as an ad-hoc ipa for Esme, whose UDID is registered. TestFlight installs are broken
-# account-wide, so this replaces testflight-listen-guest.yml. Manual only; publish the artifact on
-# the token-gated cycle-server get/listen/ page.
+# Builds the guest copies of Listen (com.oliverullman.listenguest), one per guest server behind Funnel, as ad-hoc ipas for
+# phones whose UDIDs are registered. The guest URL and passcode cookie are compiled in, and artifacts of a public repo can
+# be downloaded by anyone signed in to GitHub, so each ipa is uploaded ENCRYPTED (LISTEN_GUEST_IPA_KEY). The poller on the
+# box decrypts it and publishes it on that guest's private install page.
 on:
+  push:
+    branches: [main]
+    paths:
+      - "ListenApp/**"
+      - "ListenControl/**"
+      - "ListenShare/**"
+      - "Shared/GLLog.h"
+      - "Shared/GLOfflineShell.*"
+      - "Overland.xcodeproj/**"
+      - "fastlane/**"
+      - ".github/workflows/ota-listen-guest.yml"
   workflow_dispatch:
 
 concurrency:
@@ -14,8 +25,15 @@ concurrency:
 jobs:
   ota-listen-guest:
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # each build regenerates the same provisioning profiles
+      matrix:
+        guest: ["", "2"] # suffix of the LISTEN_GUEST<n>_URL / _COOKIE secrets and of the artifact name
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scripts/listen-native-version.sh needs the last native-file commit
 
       - name: Select newest Xcode (Apple requires iOS 26 SDK for uploads)
         run: |
@@ -43,8 +61,8 @@ jobs:
 
       - name: Bake the guest URL and passcode cookie into the app
         env:
-          LISTEN_GUEST_URL: ${{ secrets.LISTEN_GUEST_URL }}
-          LISTEN_GUEST_COOKIE: ${{ secrets.LISTEN_GUEST_COOKIE }}
+          LISTEN_GUEST_URL: ${{ secrets[format('LISTEN_GUEST{0}_URL', matrix.guest)] }}
+          LISTEN_GUEST_COOKIE: ${{ secrets[format('LISTEN_GUEST{0}_COOKIE', matrix.guest)] }}
         run: |
           set -euo pipefail
           test -n "$LISTEN_GUEST_URL" || { echo "LISTEN_GUEST_URL secret is empty/missing"; exit 1; }
@@ -57,6 +75,13 @@ jobs:
           } > ListenApp/ListenBakedConfig.h
           echo "ListenBakedConfig.h written"
 
+      - name: Stamp ListenNativeVersion into Info.plist
+        run: |
+          # Same stamp as ota-listen.yml: the app compares it with its server's to show "New version".
+          NATIVE="$(scripts/listen-native-version.sh)"
+          /usr/libexec/PlistBuddy -c "Add :ListenNativeVersion integer $NATIVE" ListenApp/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :ListenNativeVersion" ListenApp/Info.plist
+
       - name: Build Listen ad-hoc ipa
         env:
           FASTLANE_APPLE_ID: ${{ secrets.FASTLANE_APPLE_ID }}
@@ -65,19 +90,21 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: fastlane listen_adhoc guest:true
 
-      - name: Locate the ipa
+      - name: Encrypt the ipa
+        env:
+          LISTEN_GUEST_IPA_KEY: ${{ secrets.LISTEN_GUEST_IPA_KEY }}
         run: |
           # No set -u: macOS ships bash 3.2, where an empty array reads as unset.
           set -eo pipefail
+          test -n "$LISTEN_GUEST_IPA_KEY" || { echo "LISTEN_GUEST_IPA_KEY secret is empty/missing"; exit 1; }
           shopt -s nullglob
           IPAS=(build/adhoc-listen/*.ipa)
           test ${#IPAS[@]} -eq 1 || { echo "expected exactly 1 ipa in build/adhoc-listen, found ${#IPAS[@]}: ${IPAS[*]}"; exit 1; }
-          echo "IPA_PATH=${IPAS[0]}" >> "$GITHUB_ENV"
-          echo "Found ${IPAS[0]}"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -salt -pass env:LISTEN_GUEST_IPA_KEY -in "${IPAS[0]}" -out Listen.ipa.enc
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ota-listen-guest-ipa
-          path: ${{ env.IPA_PATH }}
+          name: ota-listen-guest${{ matrix.guest }}-ipa
+          path: Listen.ipa.enc
           retention-days: 5
           if-no-files-found: error
