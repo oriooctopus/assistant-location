@@ -131,6 +131,12 @@ describe('therapy card under a flagged chat message (webkit)', { skip: !haveWebk
     await o.context.close();
   });
 
+  test('with no session booked the card says the topic is saved', async () => {
+    const o = await flagged({ state: 'none', waiting: true });
+    await o.page.waitForFunction(() => /Saved for therapy · no session booked/.test(document.querySelector('.inslog').textContent), null, { timeout: 8000 });
+    await o.context.close();
+  });
+
   test('a message the classifier left out says Not added to therapy', async () => {
     const o = await flagged({ state: 'none', brief: '2026-12-21' });
     await o.page.waitForFunction(() => /Not added to therapy/.test(document.querySelector('.inslog').textContent), null, { timeout: 8000 });

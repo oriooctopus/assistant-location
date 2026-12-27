@@ -2478,7 +2478,8 @@ function insFightCtxRows(m) {
 function insTherapyCard(m) {
   var t = m.therapy; if (!t) return '';
   if (t.state === 'pending') return '<div class="inslog up" aria-label="Adding to therapy"><i class="gl"><i class="spin"></i></i><div><span>Adding to therapy\u2026</span></div></div>';
-  if (t.state === 'none') return '<div class="inslog" aria-label="Not added to therapy"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>Not added to therapy</span></div></div>';
+  var no = t.waiting ? 'Saved for therapy \u00b7 no session booked' : 'Not added to therapy';
+  if (t.state === 'none') return '<div class="inslog" aria-label="' + no + '"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>' + no + '</span></div></div>';
   var d = t.brief, rt = t.who === 'rita' ? 'Added for Rita' : t.who === 'both' ? 'Added for Irene and Rita' : '', to = rt || 'Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1];
   return '<div class="inslog up" role="button" aria-label="' + (rt || 'Added to therapy') + '" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>' + to + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
 }
