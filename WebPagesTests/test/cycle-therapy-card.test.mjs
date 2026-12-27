@@ -101,6 +101,13 @@ describe('therapy card under a flagged chat message (webkit)', { skip: !haveWebk
     await o.context.close();
   });
 
+  test('a topic for both says Added for Irene and Rita', async () => {
+    const o = await flagged({ state: 'added', who: 'both', brief: '2026-12-21', item: 'chat:x:1', title: 'Food and willpower', session_start: '2026-12-21T19:00:00.000Z' });
+    await o.page.waitForSelector('.inslog[data-a="insto:therapy"]', { timeout: 8000 });
+    assert.match(await o.page.textContent('.inslog'), /Added for Irene and Rita/);
+    await o.context.close();
+  });
+
   test('Therapy brief: the newest brief has a For Rita section with a tickable topic; an older brief without Rita topics has none', async () => {
     const it = (id, section, title) => ({ id, key: id, section, title, quote: '', at: '2026-11-22T15:00:00Z', chips: [], href: null, done: false, manual: false, deleted: false, history: [] });
     const brief = (id, items) => ({ id, session: { start: id + 'T19:00:00.000Z', end: id + 'T20:00:00.000Z' }, items, notes: [], last_link: null });

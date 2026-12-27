@@ -2479,8 +2479,8 @@ function insTherapyCard(m) {
   var t = m.therapy; if (!t) return '';
   if (t.state === 'pending') return '<div class="inslog up" aria-label="Adding to therapy"><i class="gl"><i class="spin"></i></i><div><span>Adding to therapy\u2026</span></div></div>';
   if (t.state === 'none') return '<div class="inslog" aria-label="Not added to therapy"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>Not added to therapy</span></div></div>';
-  var d = t.brief, to = t.who === 'rita' ? 'Added for Rita' : 'Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1];
-  return '<div class="inslog up" role="button" aria-label="' + (t.who === 'rita' ? 'Added for Rita' : 'Added to therapy') + '" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>' + to + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
+  var d = t.brief, rt = t.who === 'rita' ? 'Added for Rita' : t.who === 'both' ? 'Added for Irene and Rita' : '', to = rt || 'Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1];
+  return '<div class="inslog up" role="button" aria-label="' + (rt || 'Added to therapy') + '" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>' + to + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
 }
 // The box builds the brief after the answer (a model call); poll the chat until the message's card resolves, so the spinner never hangs.
 function insTherapyWait(id, idx) {
