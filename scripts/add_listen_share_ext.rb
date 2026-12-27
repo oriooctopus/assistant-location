@@ -28,7 +28,7 @@ ext = proj.targets.find { |t| t.name == EXT_NAME }
 if ext
   puts "#{EXT_NAME} target already present; re-applying settings"
 else
-  ext = proj.new_target(:app_extension, EXT_NAME, :ios, "18.0")
+  ext = proj.new_target(:app_extension, EXT_NAME, :ios, "15.0")
   # The gem's default Foundation reference is pinned to one SDK; drop it.
   ext.frameworks_build_phase.files.to_a.each(&:remove_from_project)
   %w[Info.plist ListenShare.entitlements ListenShareCore.h ListenShareViewController.h].each do |f|
@@ -48,7 +48,7 @@ ext.build_configurations.each do |c|
     "INFOPLIST_FILE" => "#{EXT_NAME}/Info.plist",
     "GENERATE_INFOPLIST_FILE" => "NO",
     "CODE_SIGN_ENTITLEMENTS" => "#{EXT_NAME}/#{EXT_NAME}.entitlements",
-    "IPHONEOS_DEPLOYMENT_TARGET" => "18.0",
+    "IPHONEOS_DEPLOYMENT_TARGET" => "15.0",
     "TARGETED_DEVICE_FAMILY" => "1",
     "SKIP_INSTALL" => "YES",
     "ENABLE_BITCODE" => "NO",
