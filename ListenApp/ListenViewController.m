@@ -132,6 +132,10 @@ static NSURL *ListenBaseURL(void) {
                                                            cache:[GLOfflineShellCache sharedCache]
                                                          session:[NSURLSession sharedSession]];
     _shellLoader.delegate = self;
+    // The shared "Offline copy" pill sits in the top-right safe area, which here is the page's own top bar: it covered the
+    // review bar's more button. The page shows its own "Saved copy" chip in the bar, so this app drops the pill. The loader
+    // keeps a strong reference and goes on toggling the detached view, which is harmless.
+    [_shellLoader.indicatorView removeFromSuperview];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(appWillEnterForeground)
                                                  name:UIApplicationWillEnterForegroundNotification
