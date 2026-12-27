@@ -797,7 +797,18 @@
   .gl-hb:active, .list-chip:active, #list-select:active, .select-btn:active:not(:disabled) { opacity: 0.6; }
   #list-menu-btn span { display: flex; align-items: center; justify-content: center; gap: 4px; height: 36px; min-width: 44px; border-radius: 18px; font-size: 13px; font-weight: 600; }
   #list-menu-btn.on span { padding: 0 10px; color: var(--gl-accent); background: color-mix(in srgb, var(--gl-accent) 18%, transparent); }
-  body.selecting #gl-header-title, body.selecting #list-search-btn, body.selecting #list-menu-btn, body.selecting #gl-refresh-btn { display: none; }
+  #list-ready-btn span { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 18px; }
+  #list-ready-btn[aria-pressed="true"] span { color: var(--gl-accent); background: color-mix(in srgb, var(--gl-accent) 18%, transparent); }
+  #list-ready-btn[aria-pressed="true"] svg { fill: currentColor; }
+  #list-menu-btn.on { padding-left: 4px; } /* clear of the lit funnel */
+  /* No room for the hide time beside four icons. */
+  @media (max-width: 374px) {
+    #list-menu-btn b { display: none; }
+    #list-menu-btn.on { padding-left: 0; }
+    #list-menu-btn.on span { padding: 0; min-width: 36px; }
+    #list-actions .gl-hb { min-width: 40px; }
+  }
+  body.selecting #gl-header-title, body.selecting #list-search-btn, body.selecting #list-ready-btn, body.selecting #list-menu-btn, body.selecting #gl-refresh-btn { display: none; }
   body.selecting #list-actions { margin-right: -10px; }
   body.selecting #select-cancel { display: flex; }
   body.selecting #select-count { display: block; flex: 1 1 auto; text-align: left; font-size: 17px; line-height: 36px; }
@@ -1059,6 +1070,7 @@
   <span id="select-count" class="gl-header-title" role="status"></span>
   <span id="list-actions">
     <button id="list-search-btn" class="gl-hb" type="button" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
+    <button id="list-ready-btn" class="gl-hb" type="button" aria-label="Ready only" aria-pressed="false"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></svg></span></button>
     <button id="list-menu-btn" class="gl-hb" type="button" aria-label="Menu"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><b></b></span></button>
     <button id="select-cancel" class="gl-hb" type="button" aria-label="Cancel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </span>
@@ -5530,7 +5542,7 @@
     }, true);
     el.addEventListener('click', function (e) { e.stopPropagation(); }); // Show all sits inside a header that folds on click
   }
-  ['list-search-btn', 'list-menu-btn', 'select-cancel', 'session-recent-search-clear', 'select-time'].forEach(function (id) { tipOnHold(document.getElementById(id)); });
+  ['list-search-btn', 'list-ready-btn', 'list-menu-btn', 'select-cancel', 'session-recent-search-clear', 'select-time'].forEach(function (id) { tipOnHold(document.getElementById(id)); });
   paintHideTime();
 
   function unhideSession(s) {
@@ -5888,6 +5900,20 @@
   var recentSort = localStorage.getItem(SORT_KEY) === 'launched' ? 'launched' : 'used';
   function sortAt(s) { return (recentSort === 'launched' ? s.startedAt || s.activityAt : s.activityAt || s.startedAt) || 0; }
 
+  // Ready only: leaves out the sessions still working. Kept on this phone; search still covers every session.
+  var READY_KEY = 'gl-session-ready-only-v1';
+  var readyOnly = localStorage.getItem(READY_KEY) === '1';
+  var readyBtnEl = document.getElementById('list-ready-btn');
+  function inReady(s) { return !readyOnly || !isBusyState(s.state); }
+  function paintReady() { readyBtnEl.setAttribute('aria-pressed', String(readyOnly)); }
+  readyBtnEl.addEventListener('click', function () {
+    readyOnly = !readyOnly;
+    localStorage.setItem(READY_KEY, readyOnly ? '1' : '0');
+    paintReady();
+    rerenderRecent();
+  });
+  paintReady();
+
   var listMenuEl = document.getElementById('list-menu-backdrop');
   function chips(el, items) {
     el.innerHTML = '';
@@ -5988,11 +6014,13 @@
     }
     renderSearch();
     recentListEl.innerHTML = '';
-    recentEmptyEl.classList.toggle('gl-hidden', !!sessions.length);
-    recentListEl.classList.toggle('gl-hidden', !sessions.length);
     renderRecentProjects(sessions);
-    if (!sessions.length) return [];
-    var shown = buildGroups(recentListEl, sessions.filter(inRecentProject), false, []);
+    var rows = sessions.filter(inRecentProject).filter(inReady);
+    recentEmptyEl.textContent = sessions.length ? 'No ready sessions' : 'No sessions yet.';
+    recentEmptyEl.classList.toggle('gl-hidden', !!rows.length);
+    recentListEl.classList.toggle('gl-hidden', !rows.length);
+    if (!rows.length) return [];
+    var shown = buildGroups(recentListEl, rows, false, []);
     batch = readBatch();
     var head = batch && recentListEl.querySelector('.gl-recent-group-head');
     if (head) head.insertBefore(onlyEl(batch), head.querySelector('.gl-recent-group-action'));
