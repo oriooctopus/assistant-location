@@ -4700,6 +4700,10 @@
   var HIDE_UNTIL_KEY = 'gl-session-hide-until-v1'; // sessionId -> epoch ms the hide ends; no entry = until unhidden
   var PIN_QUEUE_KEY = 'gl-session-claude-pin-queue-v1';
   var PIN_MIGRATED_KEY = 'gl-session-claude-pin-migrated-v1';
+  // Terminal sessions hidden because they have a color, so clearing the color unhides those and not hand-hidden ones.
+  var COLOR_HID_KEY = 'gl-session-color-hidden-v1';
+  function readColorHid() { return JSON.parse(localStorage.getItem(COLOR_HID_KEY) || '{}'); }
+  function writeColorHid(m) { localStorage.setItem(COLOR_HID_KEY, JSON.stringify(m)); }
   function readUntils() { return JSON.parse(localStorage.getItem(HIDE_UNTIL_KEY) || '{}'); }
   function writeUntils(m) { localStorage.setItem(HIDE_UNTIL_KEY, JSON.stringify(m)); }
   function readPinQueue() { return JSON.parse(localStorage.getItem(PIN_QUEUE_KEY) || '{}'); }
@@ -4730,7 +4734,12 @@
   /** The one entry point for a hide/unhide by the user (button, timed, expiry, Unhide all, Undo, switcher menu, phone Pin). */
   function setHidden(s, on, until) {
     applyHidden(s, on, until);
-    if (s.kind !== 'interactive') {
+    var colorHid = readColorHid();
+    var terminal = s.kind === 'interactive';
+    if (terminal && on && s.colorHidden) colorHid[rowSessionId(s)] = 1; else delete colorHid[rowSessionId(s)];
+    writeColorHid(colorHid);
+    // A colored Terminal row's unhide is sent too (the box remembers its color no longer hides it), and so is the Undo of that.
+    if (!terminal || s.colorHidden) {
       var q = readPinQueue();
       q[rowSessionId(s)] = { on: on, at: Date.now() };
       writePinQueue(q);
@@ -4816,15 +4825,23 @@
       });
     });
   }
-  /** The box is the truth for Claude Code pins: a fresh /sessions/recent read hides what it has pinned and unhides what it has not, except for sessions with a write queued or answered since the read was sent. */
+  /** The box is the truth for Claude Code pins and session colors: a fresh /sessions/recent read hides what it has pinned or colored and unhides what it has not (a Terminal row only if its color hid it), except for sessions with a write queued or answered since the read was sent. */
   function reconcileClaudePins(sessions, sentAt) {
     var q = readPinQueue();
     sessions.forEach(function (s) {
-      if (s.kind === 'pending' || s.kind === 'submission' || s.kind === 'interactive') return;
+      if (s.kind === 'pending' || s.kind === 'submission') return;
       var id = rowSessionId(s);
       if (q[id] || pinSending[id] || pinAcked[id] >= sentAt) return;
-      if (s.claudePinned === true && !isHidden(s) && !isPinned(s)) applyHidden(s, true);
-      else if (s.claudePinned === false && isHidden(s)) applyHidden(s, false);
+      var terminal = s.kind === 'interactive';
+      var colorHid = readColorHid();
+      if (terminal && isHidden(s)) { var hidden = readHidden(); hidden[id] = s; writeHidden(hidden); } // its current color, for the unhide
+      if ((s.claudePinned === true || s.colorHidden === true) && !isHidden(s) && !isPinned(s)) {
+        applyHidden(s, true);
+        if (terminal) { colorHid[id] = 1; writeColorHid(colorHid); }
+      } else if (s.claudePinned === false && !s.colorHidden && isHidden(s) && (!terminal || colorHid[id])) {
+        applyHidden(s, false);
+        if (terminal) { delete colorHid[id]; writeColorHid(colorHid); }
+      }
     });
   }
   // A session whose bell is on (any bell: composer, Started card, detail) gets pinned once;

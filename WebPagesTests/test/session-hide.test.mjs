@@ -246,6 +246,65 @@ test('reconcile: a fresh list hides claudePinned:true rows, unhides claudePinned
   await context.close();
 });
 
+test('a colored session goes to Hidden and comes back when the color is cleared, background and Terminal, nothing written back', async () => {
+  const { context, page, h } = await setup(ALL.map((s) => ({ ...s, claudePinned: false, colorHidden: false })));
+  const shown = [await groupOf(page, DONE.name), await groupOf(page, TERMINAL.name)];
+  assert.ok(!shown.includes('Hidden'));
+  const color = (on) => { h.sessions = h.sessions.map((s) => ([DONE.sessionId, TERMINAL.sessionId].includes(s.sessionId) ? { ...s, colorHidden: on } : s)); };
+  color(true);
+  await refresh(page);
+  assert.deepEqual([await groupOf(page, DONE.name), await groupOf(page, TERMINAL.name)], ['Hidden', 'Hidden']);
+  color(false);
+  await refresh(page);
+  assert.deepEqual([await groupOf(page, DONE.name), await groupOf(page, TERMINAL.name)], shown);
+  assert.deepEqual(h.pins, []);
+  await context.close();
+});
+
+test('unhiding a colored Terminal row sends on:false and holds against a stale read; a hand-hidden Terminal row is never unhidden by the box', async () => {
+  const { context, page, h } = await setup(ALL.map((s) => ({ ...s, claudePinned: false, colorHidden: s.sessionId === TERMINAL.sessionId })));
+  assert.equal(await groupOf(page, TERMINAL.name), 'Hidden');
+  await page.locator('.gl-recent-group-head', { hasText: 'Hidden' }).click();
+  h.pinStatus = 0;
+  await swipeHide(page, TERMINAL.name);
+  assert.notEqual(await groupOf(page, TERMINAL.name), 'Hidden');
+  await until(() => h.pins.length === 1);
+  assert.deepEqual(h.pins[0], { id: TERMINAL.sessionId, on: false });
+  await refresh(page);
+  assert.notEqual(await groupOf(page, TERMINAL.name), 'Hidden', 'the queued unhide wins over the stale colorHidden');
+  h.pinStatus = 200;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(async () => Object.keys(await store(page, QUEUE)).length === 0);
+  const color = (on) => { h.sessions = h.sessions.map((s) => ({ ...s, colorHidden: on && s.sessionId === TERMINAL.sessionId })); };
+  color(false);
+  await refresh(page);
+  await swipeHide(page, TERMINAL.name);
+  await refresh(page);
+  assert.equal(await groupOf(page, TERMINAL.name), 'Hidden');
+  color(true); // hidden by hand, colored later: the unhide must still reach the box, or the next read hides it again
+  await refresh(page);
+  const sent = h.pins.length;
+  await page.locator('#recent-list, body').getByText('Unhide all').first().click();
+  await until(() => h.pins.length > sent);
+  assert.deepEqual(h.pins[h.pins.length - 1], { id: TERMINAL.sessionId, on: false });
+  await context.close();
+});
+
+test('Undo of a colored Terminal row\'s unhide puts the color hide back: clearing the color still unhides it', async () => {
+  const { context, page, h } = await setup(ALL.map((s) => ({ ...s, claudePinned: false, colorHidden: s.sessionId === TERMINAL.sessionId })));
+  await page.locator('.gl-recent-group-head', { hasText: 'Hidden' }).click();
+  await swipeHide(page, TERMINAL.name);
+  await until(() => h.pins.length === 1);
+  await toast(page).getByText('Undo').click();
+  await until(() => h.pins.length === 2);
+  assert.deepEqual(h.pins.map((p) => p.on), [false, true]);
+  assert.equal(await groupOf(page, TERMINAL.name), 'Hidden');
+  h.sessions = h.sessions.map((s) => ({ ...s, colorHidden: false }));
+  await refresh(page);
+  assert.notEqual(await groupOf(page, TERMINAL.name), 'Hidden');
+  await context.close();
+});
+
 test('migration: rows hidden before the box mirrored it get on:true queued, a Terminal row does not', async () => {
   const seed = `(function () {
     if (localStorage.getItem('${HIDDEN}') !== null) return;
