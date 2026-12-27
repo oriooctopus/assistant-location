@@ -93,6 +93,37 @@ describe('therapy card under a flagged chat message (webkit)', { skip: !haveWebk
     await o.context.close();
   });
 
+  test('a topic for Rita says Added for Rita, with no session date', async () => {
+    const o = await flagged({ state: 'added', who: 'rita', brief: '2026-12-21', item: 'chat:x:1', title: 'Money rules together', session_start: '2026-12-21T19:00:00.000Z' });
+    await o.page.waitForSelector('.inslog[data-a="insto:therapy"]', { timeout: 8000 });
+    const t = await o.page.textContent('.inslog');
+    assert.match(t, /Added for Rita/); assert.match(t, /Money rules together/); assert.doesNotMatch(t, /21 Dec/);
+    await o.context.close();
+  });
+
+  test('Therapy brief: the newest brief has a For Rita section with a tickable topic; an older brief without Rita topics has none', async () => {
+    const it = (id, section, title) => ({ id, key: id, section, title, quote: '', at: '2026-11-22T15:00:00Z', chips: [], href: null, done: false, manual: false, deleted: false, history: [] });
+    const brief = (id, items) => ({ id, session: { start: id + 'T19:00:00.000Z', end: id + 'T20:00:00.000Z' }, items, notes: [], last_link: null });
+    const bs = [brief('2026-11-24', [it('i-irene-1', 'raise', 'Breakup criteria'), it('i-rita-1', 'rita', 'Money rules')]), brief('2026-11-17', [it('i-irene-0', 'raise', 'Old one')])];
+    const o = await open({ box: async (req) => {
+      if (req.method === 'GET' && req.path === '/insights/therapy') return { status: 200, body: { therapy: bs } };
+      if (req.method === 'PATCH') { bs[0].items[1].done = req.body.done; return { status: 200, body: { brief: bs[0] } }; }
+    } });
+    await o.page.setViewportSize({ width: 1000, height: 900 });
+    await o.page.evaluate(() => { location.hash = '#/therapy'; });
+    await o.page.waitForSelector('[data-it="i-rita-1"]');
+    await o.page.click('[data-a="thblk:2026-11-17"]');
+    await o.page.waitForSelector('[data-it="i-irene-0"]');
+    const labs = (id) => o.page.$$eval('[data-brief="' + id + '"] .thsec > .lab', (e) => e.map((x) => x.textContent));
+    assert.deepEqual((await labs('2026-11-24')).slice(0, 3), ['To raise', 'For Rita', 'Vents']);
+    assert.ok(!(await labs('2026-11-17')).includes('For Rita'));
+    await o.page.click('[data-it="i-rita-1"] .thtk');
+    await o.page.waitForSelector('[data-it="i-rita-1"] .thtk.on');
+    const patch = o.boxCalls.find((c) => c.method === 'PATCH');
+    assert.deepEqual([patch.path, patch.body], ['/insights/therapy/2026-11-24', { op: 'tick', item: 'i-rita-1', done: true }]);
+    await o.context.close();
+  });
+
   test('a message the classifier left out says Not added to therapy', async () => {
     const o = await flagged({ state: 'none', brief: '2026-12-21' });
     await o.page.waitForFunction(() => /Not added to therapy/.test(document.querySelector('.inslog').textContent), null, { timeout: 8000 });

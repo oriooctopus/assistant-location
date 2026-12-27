@@ -2479,8 +2479,8 @@ function insTherapyCard(m) {
   var t = m.therapy; if (!t) return '';
   if (t.state === 'pending') return '<div class="inslog up" aria-label="Adding to therapy"><i class="gl"><i class="spin"></i></i><div><span>Adding to therapy\u2026</span></div></div>';
   if (t.state === 'none') return '<div class="inslog" aria-label="Not added to therapy"><i class="gl"><b class="noted">' + ic('i-note') + '</b></i><div><span>Not added to therapy</span></div></div>';
-  var d = t.brief;
-  return '<div class="inslog up" role="button" aria-label="Added to therapy" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1] + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
+  var d = t.brief, to = t.who === 'rita' ? 'Added for Rita' : 'Added to therapy \u00b7 ' + dayName(d) + ' ' + (+d.slice(8)) + ' ' + MON[+d.slice(5, 7) - 1];
+  return '<div class="inslog up" role="button" aria-label="' + (t.who === 'rita' ? 'Added for Rita' : 'Added to therapy') + '" data-a="insto:therapy"><i class="gl"><b class="up">' + ic('tck') + '</b></i><div><span>' + to + '</span><span class="nt">' + esc(t.title) + '</span></div>' + ic('chevr', 'chv') + '</div>';
 }
 // The box builds the brief after the answer (a model call); poll the chat until the message's card resolves, so the spinner never hangs.
 function insTherapyWait(id, idx) {
@@ -3346,7 +3346,7 @@ function histRow(h) { return '<div class="row hist"><span class="grow">' + insDa
 // ---- Therapy brief: Oliver's agenda for each Therapy session (box: server/therapy.mjs, Oliver-only like all of Insights). One screen at every
 // width: B (phone, newest brief only) below 760px, G (a centred column of one collapsible block per date) above it, the difference is CSS.
 // Every edit changes the cached brief first (thApply mirrors applyOp on the box), renders, then PATCHes through insTry (Retry on failure). ----
-var TH_SECS = [['raise', 'To raise'], ['vent', 'Vents'], ['since', 'Since last session'], ['last', 'Last session']];
+var TH_SECS = [['raise', 'To raise'], ['rita', 'For Rita'], ['vent', 'Vents'], ['since', 'Since last session'], ['last', 'Last session']];
 var thPending = 0; // PATCHes in flight: a response only replaces the cache once none are pending, or it would undo a newer optimistic edit
 function thLive(b, s) { return b.items.filter(function (i) { return i.section === s && !i.deleted; }); }
 function thTime(iso) { return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz() }); }
@@ -3401,8 +3401,8 @@ function thCommentsHtml(b, it) {
     micTa('th_cm_' + it.id, 'nt', 'Reply', 'thcm:' + ref) + '<div class="save" data-a="thcm:' + ref + '"' + (val('th_cm_' + it.id).trim() ? '' : ' hidden') + '>Save</div></div>';
 }
 function thRow(b, it, secIdx, n) {
-  var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, raise = it.section === 'raise';
-  var tk = raise ? '<span class="thtk' + (it.done ? ' on' : '') + '" data-a="thtick:' + ref + '" role="checkbox" aria-checked="' + !!it.done + '" aria-label="Discussed">' + ic('tck') + '</span>' : '';
+  var open = !!(ui.thOpen && ui.thOpen[it.id]), ed = ui.thEdit === it.id, ref = b.id + '|' + it.id, tickable = it.section === 'raise' || it.section === 'rita';
+  var tk = tickable ? '<span class="thtk' + (it.done ? ' on' : '') + '" data-a="thtick:' + ref + '" role="checkbox" aria-checked="' + !!it.done + '" aria-label="Discussed">' + ic('tck') + '</span>' : '';
   var edits = it.history.filter(function (h) { return h.kind === 'edit'; });
   var body;
   if (ed) {
@@ -3420,6 +3420,7 @@ function thBlock(b, cur) {
   var open = ui.thBlk && ui.thBlk[b.id] !== undefined ? ui.thBlk[b.id] : cur, raise = thLive(b, 'raise'), done = raise.filter(function (i) { return i.done; }).length;
   var secs = TH_SECS.map(function (s) {
     var its = thLive(b, s[0]);
+    if (s[0] === 'rita' && !cur && !its.length) return ''; // the box keeps undiscussed Rita topics on the newest brief; older ones only show what was discussed
     var lk = s[0] === 'last' && b.last_link ? '<div class="thcs">' + thChip({ kind: 'gr', label: b.last_link.label, href: b.last_link.href }) + '</div>' : '';
     return '<section class="thsec"><p class="lab">' + s[1] + '</p>' + its.map(function (it, i) { return thRow(b, it, i, its.length); }).join('') + lk +
       '<div class="thadd"><input class="inp fill" data-d="th_add_' + s[0] + '" value="' + esc(val('th_add_' + s[0])) + '" placeholder="Add item" aria-label="Add item"><span class="txtbtn" data-a="thadd:' + b.id + '|' + s[0] + '">Add</span></div></section>';
