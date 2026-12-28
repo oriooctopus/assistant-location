@@ -724,7 +724,7 @@ function noteSaveSync() {
   if (ts) ts.hidden = !val('th_note').trim();
   Array.prototype.forEach.call(document.querySelectorAll('[data-a^="thcm:"]'), function (el) { el.hidden = !val('th_cm_' + el.getAttribute('data-a').split('|')[1]).trim(); });
 }
-// Drops the recording unsent: the field is going away, the person started typing, or a Save is already underway.
+// Drops the recording unsent: a Save of its own field is already underway.
 function stopRec() {
   if (!ui.rec) return Promise.resolve();
   ui.rec = null;
@@ -780,7 +780,7 @@ async function recCancel() {
 async function finishRec(submit) {
   var rec = ui.rec;
   if (!rec) return;
-  var f = rec.field, key = draftKey(), meta = { field: f, key: key, dur: rec.t0 ? Math.round((Date.now() - rec.t0) / 1000) : null };
+  var f = rec.field, key = rec.key, to = key ? rec : looseClipTarget() || rec, meta = { field: to.field, key: to.key, dur: rec.t0 ? Math.round((Date.now() - rec.t0) / 1000) : null };
   ui.rec = null; ui.busy = f; render();
   var text;
   try { text = await St.transcribe(meta); } catch (e) { await refreshClips(); throw e; } finally { ui.busy = null; render(); }
@@ -790,7 +790,8 @@ async function finishRec(submit) {
     if (here) {
       ui.d[f] = C.appendSpeech(ui.d[f] || '', text); el.value = ui.d[f];
       saveDraft(key); if (isNoteKey(f)) noteSaveSync(); render();
-    } else addToDraft(key, f, text);
+    } else if (to.key) addToDraft(to.key, to.field, text);
+    else throw new Error('Nowhere to put the words'); // the clip stays kept
   }
   // The clip goes only once its words are on disk.
   if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } }
@@ -3321,7 +3322,7 @@ function vmAfter(v) {
 async function vmListen() {
   var v = ui.vm;
   if (!v || !St.hasNative || v.busy || v.asking || v.playing || ui.rec || ui.busy || insBusy[v.id]) return;
-  v.fail = null; ui.rec = { field: 'vm', t0: Date.now() }; render();
+  v.fail = null; ui.rec = { field: 'vm', key: draftKey(), t0: Date.now() }; render();
   try { await St.native.speechStart(); } catch (e) { ui.rec = null; render(); throw e; }
 }
 // A turn ends (shell silence, or a tap on the glow): stop, keep + transcribe the clip (the spinner shows meanwhile), send what he said.
@@ -5445,8 +5446,10 @@ function render() {
   var ntl = tl && document.querySelector('.txl'); if (ntl && lastKey.split('|')[0] === name) ntl.scrollTop = tlt;
   // The day reading sheet scrolls inside .rdbody; a sync or the 15s repaint must not throw the reader back to the top.
   var nrb = rbk && document.querySelector('.rdbody'); if (nrb && nrb.getAttribute('data-k') === rbk) nrb.scrollTop = rbt;
-  // The mic only lives while its field is on screen; with the field gone there is nowhere to put the words, so the recording is dropped.
-  if (ui.rec && ui.rec.field !== 'talk' && ui.rec.field !== 'vm' && !app.querySelector('[data-d="' + ui.rec.field + '"]')) guard(stopRec)();
+  // Something else opened while a field records (a push, a shake, back): the recording ends there and its words go to the draft of
+  // the surface it began on (rec.key). Never dropped. After this render, because finishing renders again.
+  var lr = ui.rec;
+  if (lr && !lr.stopping && lr.field !== 'talk' && lr.field !== 'vm' && (lr.key !== draftKey() || !app.querySelector('[data-d="' + lr.field + '"]'))) Promise.resolve().then(guard(function () { return recStop(false); }));
   // Before scrollTop is restored below: a box still at its min height would make .scr too short and clamp it.
   app.querySelectorAll('.ta.nt textarea').forEach(fitNote);
   app.querySelectorAll('.insbar textarea').forEach(insFit);
@@ -5626,7 +5629,7 @@ app.addEventListener('input', function (e) {
   ui.d[k] = e.target.value;
   saveDraft(draftKey());
   if (ui.route === 'talkthrough') { ttStamp(); ttFieldSync(k); }
-  if (ui.rec && ui.rec.field === k) guard(stopRec)(); // typing takes over from the mic
+  if (ui.rec && ui.rec.field === k) guard(recStop)(false); // typing ends the recording; its words are appended to what was typed
   if (e.target.tagName === 'TEXTAREA') growTa(e.target);
   if (k === 'tv_note') { var qs = document.querySelector('[data-a="ttnqsend"]'); if (qs) qs.classList.toggle('dis', !e.target.value.trim()); }
   if (k === 'dotherv') doneRefresh();
@@ -6501,8 +6504,8 @@ var ACT = {
     if (ui.busy) return;
     if (ui.rec) return finishRec(true);
   var m = document.querySelector('[data-a="mic:' + field + '"]'), box = document.querySelector('[data-d="' + field + '"]');
-  if (typing()) document.activeElement.blur(); // the keyboard would sit over the recording screen, and typing drops the recording
-  var rec = ui.rec = { t0: Date.now(), field: field, orig: box ? box.value : '', go: m && m.getAttribute('data-go') };
+  if (typing()) document.activeElement.blur(); // the keyboard would sit over the recording screen, and typing ends the recording
+  var rec = ui.rec = { t0: Date.now(), field: field, key: draftKey(), orig: box ? box.value : '', go: m && m.getAttribute('data-go') };
   rec.started = St.native.speechStart().catch(function (e) { ui.rec = null; render(); throw e; });
   render();
   return rec.started;

@@ -65,11 +65,13 @@ static const NSDataWritingOptions kWriteOptions = NSDataWritingAtomic | NSDataWr
 - (void)deleteFilesForID:(NSString *)itemID {
     NSData *manifest = [NSData dataWithContentsOfURL:[self manifestURLForID:itemID]];
     id item = manifest ? [NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL] : nil;
-    if ([item isKindOfClass:[NSDictionary class]] && [item[@"kind"] hasSuffix:@"-voice"]) {
+    // A manifest that can't be read may belong to a voice item, so its body is kept as one.
+    NSString *kind = [item isKindOfClass:[NSDictionary class]] && [item[@"kind"] isKindOfClass:[NSString class]] ? item[@"kind"] : nil;
+    if (!kind || [kind hasSuffix:@"-voice"]) {
         // Kept beside this outbox's directory, which in the app is Application Support/VoiceKept. The body is
         // then gone from here (or, if the move failed, stays), so the removal below never deletes the audio.
         NSURL *kept = [[_directory URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"VoiceKept" isDirectory:YES];
-        if (![GLDurableOutbox keepAudioAtURL:[self bodyURLForID:itemID] reason:item[@"kind"] inDirectory:kept now:[NSDate date]]) {
+        if (![GLDurableOutbox keepAudioAtURL:[self bodyURLForID:itemID] reason:kind ?: @"unreadable" inDirectory:kept now:[NSDate date]]) {
             for (NSURL *url in @[[self manifestURLForID:itemID], [self resultURLForID:itemID], [self chunkURLForID:itemID]]) {
                 [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
             }

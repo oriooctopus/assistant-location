@@ -215,6 +215,16 @@
     XCTAssertEqualObjects(contents, ([NSSet setWithObjects:@"session-bytes", @"journal-bytes", nil]));
 }
 
+- (void)testRemovingAnItemWithAnUnreadableManifestKeepsItsAudio {
+    NSString *itemID = [GLVoiceRecordings enqueueJournalVoiceAtURL:[self clip:@"journal-bytes"] filename:@"j.m4a" outbox:self.outbox error:NULL];
+    NSURL *manifest = [[self.root URLByAppendingPathComponent:@"outbox" isDirectory:YES] URLByAppendingPathComponent:[itemID stringByAppendingPathExtension:@"json"]];
+    XCTAssertTrue([[NSFileManager defaultManager] fileExistsAtPath:manifest.path]);
+    XCTAssertTrue([[@"{" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:manifest atomically:YES]);
+    [self.outbox removeItemID:itemID];
+    XCTAssertEqual([self keptNames].count, 1u);
+    XCTAssertEqualObjects([self keptContents:[self keptNames].firstObject], @"journal-bytes");
+}
+
 - (void)testRemovingANonAudioItemKeepsNothing {
     NSString *itemID = [self.outbox enqueueKind:@"journal-note" path:@"/drop" headers:@{} body:[@"text" dataUsingEncoding:NSUTF8StringEncoding]
                                            meta:nil keepResult:NO acceptedStatuses:nil error:NULL];

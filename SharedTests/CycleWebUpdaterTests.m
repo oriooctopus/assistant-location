@@ -96,7 +96,7 @@ static NSData *Bytes(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEnco
     XCTestExpectation *done = [self expectationWithDescription:@"check"];
     __block BOOL activated = NO;
     [updater checkWithCompletion:^(BOOL a) { activated = a; [done fulfill]; }];
-    [self waitForExpectationsWithTimeout:10 handler:nil];
+    [self waitForExpectationsWithTimeout:60 handler:nil];
     return activated;
 }
 

@@ -322,6 +322,33 @@ test('voice mode: closing mid-recording turns the recording into a dictated draf
   await context.close();
 });
 
+test('voice mode: a push that opens another screen mid-recording leaves his words in the Ask box, not on that screen', async () => {
+  const { context, page } = await open();
+  box.said = 'half a thought';
+  await page.click('[data-a="vmopen"]');
+  await page.waitForSelector('.tkglow[data-state="listening"]');
+  await page.evaluate(() => window.cycleNative.route('today'));
+  await page.waitForSelector('.tkglow', { state: 'detached' });
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  await page.click('[data-a="tab:insights"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]')?.value === 'half a thought');
+  assert.equal(box.asks.length, 0);
+  await context.close();
+});
+
+test('voice mode: closed while the clip uploads, his words wait in the Ask box', async () => {
+  const { context, page } = await open();
+  box.said = 'the whole thought'; box.delay = 500;
+  await page.click('[data-a="vmopen"]');
+  await page.waitForSelector('.tkglow[data-state="listening"]');
+  await page.evaluate(() => document.querySelector('.tkglow').click());
+  await page.waitForSelector('.tkglow[data-state="thinking"]');
+  await page.click('[data-a="vmx"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]')?.value === 'the whole thought');
+  assert.equal(box.asks.length, 0);
+  await context.close();
+});
+
 test('voice mode: a failed speech request is shown, the text still reads, and the chat gets the message', async () => {
   const { context, page } = await open();
   box.ttsFail = true; box.answer = 'Short answer that is long enough to speak.';

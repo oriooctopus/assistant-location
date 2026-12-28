@@ -19,7 +19,7 @@ const seed = () => ({
   ['shared.' + UID]: {
     couple: { id: 'c1', tz: 'America/New_York', created_at: '2026-01-01T00:00:00Z', hold_ask_min: 60, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 },
     members: [{ user_id: UID, name: 'Mia Park', checkin_time: '21:00', hits_self: false }, { user_id: 'u-her', name: 'Jo Lee', checkin_time: '21:00', hits_self: true }],
-    rows: { items: {}, todos: {}, todo_events: {}, checkins: {}, rewards: {}, redemptions: {}, fight_markers: { fp: { id: 'fp', couple_id: 'c1', logged_by: UID, at: '2026-11-01T12:00:00Z', repaired_at: null, hit_self: null, hit_related: null } }, fight_notes: {} },
+    rows: { items: {}, todos: {}, todo_events: {}, checkins: {}, rewards: {}, redemptions: {}, fight_markers: { fp: { id: 'fp', couple_id: 'c1', logged_by: UID, at: '2026-11-01T12:00:00Z', repaired_at: null, hit_self: null, hit_related: null }, fq: { id: 'fq', couple_id: 'c1', logged_by: UID, at: '2026-10-20T12:00:00Z', repaired_at: null, hit_self: null, hit_related: null } }, fight_notes: {} },
     cursors: {}, outbox: [],
   },
   ['priv.' + UID]: { fights: [], affirmations: [], prefs: {} },
@@ -730,4 +730,73 @@ test('shell 5 sends no level: no meter, no "No sound", no Recordings, and it sti
   await page.waitForSelector('[data-a="export"]');
   assert.equal(await page.$('[data-a="go:recordings"]'), null);
   await context.close();
+});
+
+// ---- something else opens while he is talking (a push, a shake, back): the recording ends and its words wait where it began ------------
+for (const shell of [5, 6]) for (const [how, go, away] of [
+  ['another screen', () => window.cycleNative.route('today'), '[data-a="go:more"]'],
+  ['another fight, which has the same note box', () => window.cycleNative.route('fight/fq'), '[data-a="mic:more"]'],
+]) test(`shell ${shell}: a push opens ${how} mid-recording: the clip is transcribed into the first fight's box`, async () => {
+  const { context, page } = await open({ shell });
+  await openFight(page);
+  await record(page);
+  said = 'and then she left';
+  await page.evaluate(go);
+  await page.waitForSelector(away);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:priv.u-me')).drafts?.['fightdetail:fp']?.d?.more === 'We argued and then she left');
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  assert.equal(await page.$('.recv'), null, 'the recording screen is gone');
+  assert.equal(uploads, 1);
+  assert.equal(await page.evaluate(() => window.__bridge.includes('speech.cancel')), false);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cycle:priv.u-me')).drafts?.['fightdetail:fq']?.d?.more || ''), '', 'nothing in the other fight');
+  await toFight(page);
+  await moreHas(page, 'We argued and then she left');
+  await context.close();
+});
+
+test('shell 5, offline: a push mid-recording keeps the clip with Retry in the fight it began on', async () => {
+  const { context, page } = await open({ shell: 5, status: 500 });
+  await openFight(page);
+  await record(page);
+  await page.evaluate(() => window.cycleNative.route('today'));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]')[0]?.key === 'fightdetail:fp');
+  await toFight(page);
+  await page.waitForSelector('.vclip [data-a^="clipretry"]');
+  await context.close();
+});
+
+test('Restore twice adds the recording once', async () => {
+  const { context, page } = await open({ shell: 6, status: 500 });
+  await openFight(page);
+  await record(page);
+  await page.click('[data-a="reccancel"]');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mock:kept') || '[]').length === 1);
+  const n = await page.evaluate(async () => {
+    const rec = { ...JSON.parse(localStorage.getItem('mock:kept'))[0], seconds: 42 }, to = { field: 'more', key: 'fightdetail:fp' };
+    await Promise.all([CycleStore.clipRestore(rec, to), CycleStore.clipRestore(rec, to)]);
+    return JSON.parse(localStorage.getItem('cycle:voiceclips')).length;
+  });
+  assert.equal(n, 1);
+  await context.close();
+});
+
+test('shell 4: an orphan is acked (which deletes it there) only after it is saved in kv', async () => {
+  const { context, page } = await open({ shell: 4, disk: [{ id: 'd1', audio: 'QVVESU8=', mime: 'audio/mp4' }], setdelay: 300 });
+  await page.waitForFunction(() => (localStorage.getItem('mock:log') || '').includes('ack'));
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('mock:log')))[0], 'kvset');
+  await context.close();
+});
+
+test('Talk with no words heard: shell 5 is not told to delete the file, shell 6 moves it to the kept folder', async () => {
+  for (const [shell, disk, acks] of [[5, 1, 0], [6, 0, 1]]) {
+    const { context, page } = await open({ shell });
+    await page.waitForSelector('[data-a="tab:progress"]');
+    const r = await page.evaluate(async () => {
+      await CycleStore.native.speechStart();
+      const text = await CycleStore.transcribe();
+      return { text, disk: JSON.parse(localStorage.getItem('mock:disk')).length, acks: window.__bridge.filter((c) => c === 'speech.ack').length };
+    });
+    assert.deepEqual(r, { text: '', disk, acks }, 'shell ' + shell);
+    await context.close();
+  }
 });
