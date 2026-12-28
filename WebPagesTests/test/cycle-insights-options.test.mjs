@@ -118,6 +118,14 @@ describe('insights (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('a Nots bullet shows last in an options panel, whatever order the answer has', async () => {
+    const o = await open({ convs: conv([{ role: 'assistant', text: 'Hm. <options label="Cons">Why.\n- one\n- Nots\n- two</options>', mode: 'normal', model: 'opus', at: 'x' }]) });
+    await openChat(o);
+    await o.page.tap('.im.a .xchip >> text=Cons');
+    assert.deepEqual(await o.page.$$eval('.im.a .xpn.options li', (e) => e.map((x) => x.textContent)), ['one', 'two', 'Nots']);
+    await o.context.close();
+  });
+
   test('options chip streaming: cut at every character, the tag, its attribute and the bullets never show before the chip is complete', async () => {
     const o = await open({ live: true, box: async () => ({ status: 200, body: { ok: true } }) });
     await o.page.click('[data-a="tab:insights"]');

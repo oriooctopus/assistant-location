@@ -2904,6 +2904,7 @@ function insChips(html, panels, mi, key) {
 // inside a longer sentence ("There are ways to get closure and trust yourself without it" opens "Get closure"), matched
 // on word boundaries so "calm" never opens "Calm down"; an exact match wins, else the longest label found.
 function insOptLinks(html, optAt, self, mi) {
+  html = notsLast(html);
   var labels = Object.keys(optAt).sort(function (a, b) { return b.length - a.length; });
   var found = function (t) {
     if (optAt[t] != null) return optAt[t];
@@ -3481,11 +3482,15 @@ function logRow(c) {
 var REM_LIST = 'Good things about the relationship';
 function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
 function chipBullets(body) { return body.split('\n').filter(function (l) { return /^- /.test(l); }).map(function (l) { return l.slice(2).trimEnd(); }); }
+// The "Nots" bullet always shows last in its list, wherever the guide has it (items added later go after it there).
+function isNots(t) { return t.trim().toLowerCase() === 'nots'; }
+function notsLast(html) { return html.replace(/(<li>\s*nots\s*<\/li>)((?:(?!<\/ul>)[\s\S])+)(?=<\/ul>)/gi, '$2$1'); }
 // Edit view of one block (the chip itself, sid '', or one sub): a row per bullet, then the New row. A parent bullet that names a sub is the link to it: no Edit/Delete, it opens the sub's own block.
 function chipBlockHtml(cid, sid, t, links) {
   var k = cid + '|' + sid;
-  return chipBullets(t.body).map(function (b, i) {
-    var bk = k + '|' + i;
+  var rows = chipBullets(t.body).map(function (b, i) { return { b: b, i: i }; }); // i = place in the guide, which the box edits by
+  return rows.filter(function (r) { return !isNots(r.b); }).concat(rows.filter(function (r) { return isNots(r.b); })).map(function (r) {
+    var b = r.b, bk = k + '|' + r.i;
     if (ui.chipBulletEdit === bk) return '<div class="row"><input class="inp fill" data-d="chip_edit" value="' + esc(val('chip_edit', b)) + '" aria-label="Bullet"><span class="txtbtn" data-a="chipbsave:' + esc(bk) + '">Save</span></div>';
     var x = links[b.trim().toLowerCase()];
     if (x) { // the link to a sub: tapping it opens that sub's rows under it, as in the read view
@@ -3539,7 +3544,7 @@ function chipLists(all) {
     if (ui.chipEdit === id) { out.push({ id: id, name: c.label, n: chipBullets(c.body).length, edit: true, chip: c, html: chipEditHtml(id, c) }); return; }
     (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
     // A bullet whose text equals a sub-chip's label opens that sub inline, under the bullet (instant, no network).
-    var html = C.mdToHtml(c.body).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
+    var html = notsLast(C.mdToHtml(c.body)).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
       var x = subs[t.trim().toLowerCase()]; if (!x) return m;
       var key = id + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === key;
       return '<li class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';

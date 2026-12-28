@@ -177,6 +177,29 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await o.context.close();
   });
 
+  test('Nots is always the last bullet, in the read and edit views, and a row after it in the guide still edits by its guide index', async () => {
+    const CONS = { label: 'Cons', body: 'Why.\n- one\n- Nots\n- two\n- three', subs: [{ label: 'Nots', body: 'Not true.\n- x' }] };
+    const o = await open({ convs: conv(), nudges: NUDGES, box: async (r) => {
+      if (r.path !== '/insights/chips') return undefined;
+      if (r.method === 'POST') CONS.body += '\n- four'; // the box appends an add after the last bullet, so after Nots
+      return { status: 200, body: { chips: [CONS], chiphist: [] } };
+    } });
+    const p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=Cons');
+    assert.deepEqual(await p.$$eval('.chipb li', (l) => l.map((e) => e.textContent)), ['one', 'two', 'three', 'Nots \u2192']);
+    await p.click('[data-a="chipedit:cons"]');
+    const rows = () => p.$$eval('.chipb .rt, .chipb .subli .xlink', (l) => l.map((e) => e.textContent));
+    assert.deepEqual(await rows(), ['one', 'two', 'three', 'Nots \u2192']);
+    await p.fill('[data-d^="chipn:cons|"]', 'four'); await p.click('[data-a^="chipbadd:cons|"]');
+    assert.deepEqual((await rows()).slice(-2), ['four', 'Nots \u2192'], 'an added bullet goes above Nots');
+    await p.click('.chipb .row:has-text("two") >> text=Delete');
+    const del = () => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights/chips').map((c) => c.body).find((b) => b.op === 'del');
+    for (let i = 0; i < 40 && !del(); i++) await p.waitForTimeout(50);
+    assert.deepEqual(del(), { chip: 'Cons', sub: null, op: 'del', index: 2, before: 'two' });
+    await o.context.close();
+  });
+
   // A box that holds every POST /insights/chips until `release()`, so the screen is read while the write is still in flight.
   const editBox = (fail = false, hist = []) => {
     let release; const gate = new Promise((r) => { release = r; });
