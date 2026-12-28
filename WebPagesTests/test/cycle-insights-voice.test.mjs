@@ -280,6 +280,19 @@ test('voice mode: a failed upload keeps the clip with Retry, nothing is sent, an
   await context.close();
 });
 
+test('voice mode: a Retry the box hears no words in keeps the clip', async () => {
+  const { context, page } = await open();
+  box.tstatus = 503;
+  await voiceTurn(page, 'retry me');
+  await page.waitForSelector('[data-a="vmretry"]');
+  box.tstatus = 200; box.said = '';
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith('/transcribe') && r.status() === 422), page.click('[data-a="vmretry"]')]);
+  await page.waitForSelector('text=No words heard');
+  await page.waitForSelector('[data-a="vmretry"]');
+  assert.equal(await clips(page), 1);
+  await context.close();
+});
+
 test('voice mode: a question that cannot be saved into the chat (offline at send) keeps the clip with Retry', async () => {
   const { context, page } = await open();
   await page.click('[data-a="vmopen"]');

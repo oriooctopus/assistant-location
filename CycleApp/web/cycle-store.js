@@ -803,6 +803,9 @@ var CycleStore = (function () {
         var remote = JSON.parse(await g.text());
         // A local copy never stamped (saved before sync existed, e.g. a browser holding only a draft) yields to the box.
         if (S.priv.savedAt && !((remote.savedAt || 0) > S.priv.savedAt) && !privEmpty(S.priv)) return;
+        // Drafts are saved without a savedAt stamp, so a newer box copy can lack words waiting here (a recovered voice clip whose
+        // audio is already gone). They are carried over; a draft the box also has is the box's.
+        remote.drafts = Object.assign({}, S.priv.drafts, remote.drafts);
         S.priv = remote; migrateAffirmations();
         persist(); emit(); reschedule();
       } catch (e) { if (!(e instanceof TypeError)) console.error('cycle pull failed:', e); }

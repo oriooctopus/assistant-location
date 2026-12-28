@@ -3189,7 +3189,7 @@ async function vmEndTurn() {
   ui.rec = null; v.busy = true; ui.busy = 'vm'; render();
   try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await refreshClips(); throw e; } finally { ui.busy = null; v.busy = false; render(); }
   if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) { await St.persistNow(); await St.clipDone(meta.id); } return; } // closed meanwhile: his words wait in the draft
-  if (!text) { if (meta.id) await St.clipDone(meta.id); return; }
+  if (!text) { v.fail = 'clip'; await refreshClips(); throw new Error('No words heard'); }
   return vmSend(v, text, meta.id);
 }
 // Sends `text` as a message in the open chat. The clip is dropped only once the question is saved in the chat (insAsk's `saved`).
@@ -3212,7 +3212,7 @@ async function vmRetry() {
   v.fail = null; v.busy = true; ui.busy = 'vm'; render();
   var text;
   try { text = (await St.uploadClip(c)).trim(); } catch (e) { v.fail = 'clip'; throw e; } finally { ui.busy = null; v.busy = false; render(); }
-  if (!text) { await St.clipDone(c.id); await refreshClips(); return vmListen(); }
+  if (!text) { v.fail = 'clip'; render(); throw new Error('No words heard'); } // the clip stays kept with Retry, as everywhere else
   return vmSend(v, text, c.id);
 }
 function vmInterrupt(v) {

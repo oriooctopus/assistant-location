@@ -46,6 +46,14 @@ test('remote savedAt newer: local replaced', async () => {
   assert.equal(st.S.priv.savedAt, 300);
 });
 
+test('remote savedAt newer: words waiting in a local draft are kept, a draft the box also has is the box\'s', async () => {
+  const { st } = load(200, { ...EMPTY, drafts: { b: { d: { more: 'box' } } }, savedAt: 300 }, { ...EMPTY, fights: [{ at: 2 }], drafts: { a: { d: { ins_msg: 'spoken' } }, b: { d: { more: 'old' } } }, savedAt: 200 });
+  await st.pullPriv();
+  assert.equal(st.S.priv.savedAt, 300);
+  assert.equal(st.S.priv.drafts.a.d.ins_msg, 'spoken');
+  assert.equal(st.S.priv.drafts.b.d.more, 'box');
+});
+
 test('unstamped local priv (draft only) yields to an unstamped box copy, then PUTs the box content', async () => {
   const { st, calls } = load(200, { ...EMPTY, fights: [{ at: 1 }] }, { ...EMPTY, drafts: { talk: 'x' }, ownupSince: 5 });
   await st.pullPriv(); await st.backup();
