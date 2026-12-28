@@ -205,7 +205,7 @@ var CycleStore = (function () {
 
   // Me nudges live here, never in Supabase: `nudges` shaped like the shared table, `nudge_sends` like
   // nudge_sends (recipient = me) so the UI treats both tiers with one code path.
-  function emptyPriv() { return { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], paused: [], drafts: {}, vents: [], ventSeen: {}, ventFollow: {}, upsets: [], chatUpsets: {}, chatFights: {}, chatFightDone: {}, chatCkOffers: {}, checkins: {}, viewChange: {}, tt: { started: {}, at: {}, applied: {}, reqs: {} } }; }
+  function emptyPriv() { return { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], paused: [], drafts: {}, vents: [], ventSeen: {}, ventFollow: {}, upsets: [], after: {}, chatUpsets: {}, chatFights: {}, chatFightDone: {}, chatCkOffers: {}, checkins: {}, viewChange: {}, tt: { started: {}, at: {}, applied: {}, reqs: {} } }; }
 
   // ---- HTTP ------------------------------------------------------------------
   function authHeaders(extra) {
@@ -374,6 +374,7 @@ var CycleStore = (function () {
     if (!p.ventImported) p.ventImported = {};
     if (!p.nudgeImported) p.nudgeImported = {}; // box-delivered Me nudge ids already merged into nudges (St.nudgeInbox), so one he deletes is not re-added
     if (!p.fightCtx) p.fightCtx = {}; // Oliver's per-fight Context from the box (fightId -> { at, items }); never St.insert/outbox
+    if (!p.after) p.after = {}; // Oliver's after-a-fight answers and negative points, by fight id
     p.upsets.forEach(function (u) { if (!u.log) u.log = [{ at: u.created_at, kind: 'created' }]; });
     if (!p.tt) p.tt = { started: {}, at: {}, applied: {}, reqs: {} }; // a priv saved before Talk it through has no tt, and every ttX helper reads it unconditionally
     if (!p.affirmations) return;
@@ -394,7 +395,7 @@ var CycleStore = (function () {
   }
   async function signIn(email, password) {
     var j = await gotrue('/token?grant_type=password', { email: email, password: password });
-    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); pullPriv(); await persistNow(); native.permission(); await sync(); emit();
+    setSession(j); await creds.set(email, password); await loadUserData(j.user.id); pullPriv().then(fightPoints); await persistNow(); native.permission(); await sync(); emit();
   }
   // A sign-out the person did not ask for is reported to the box (POST /signout/report, which tells Oliver when it is Esme).
   // The box is a different host from Supabase, so this gets through when Supabase is refusing everyone. Queued in kv first and
@@ -861,6 +862,78 @@ var CycleStore = (function () {
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { delete checkinBusy[fightId]; }
   }
+  // ---- after a fight (Oliver only, private tier) -----------------------------------------------------------------
+  // S.priv.after[fightId] = { next, log: [{ at, ans: 'fighting'|'notwarm' }], points, doneAt, sent, opId, opPoints }.
+  function afterRec(id) { return S.priv.after[id] || (S.priv.after[id] = { next: null, log: [] }); }
+  function afterSaved() { savePriv(); reschedule(); }
+  function dueAfter() {
+    if (!C.isInsightsUser(me())) return [];
+    var now = Date.now();
+    return list('fight_markers').filter(function (mk) {
+      if (mk.deleted_at) return false;
+      var at = C.afterNext(C.ms(mk.at), S.priv.after[mk.id], now);
+      return at != null && at <= now;
+    }).sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); });
+  }
+  function answerAfter(id, ans) {
+    var a = afterRec(id), now = Date.now();
+    a.log.push({ at: now, ans: ans });
+    a.next = now + 86400000;
+    afterSaved();
+  }
+  function saveAfter(id, points) {
+    var a = afterRec(id);
+    a.points = points; a.next = null; a.doneAt = a.doneAt || Date.now();
+    afterSaved();
+    fightPoints();
+  }
+  // What the box should hold for this fight: a deleted fight counts for nothing.
+  function afterDesired(id) { return S.rows.fight_markers[id].deleted_at ? 0 : S.priv.after[id].points; }
+  function afterUnsent(id) { var a = S.priv.after[id]; return !!(a && a.doneAt && S.rows.fight_markers[id] && afterDesired(id) !== a.sent); }
+  // Level-based sync with the box's /fight-points: first take what the server already has (so the web copy and the phone agree),
+  // then send every done record whose value differs from what was last accepted. One run at a time, so a stale GET can never
+  // overwrite a value this page sent after it; a change made while a request is out is picked up by the same run.
+  var fpBusy = false;
+  async function syncFightPoints() {
+    if (!cfg.boxUrl || !S.session || !C.isInsightsUser(me()) || fpBusy || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    fpBusy = true;
+    try {
+      await ensureFresh();
+      var auth = { Authorization: 'Bearer ' + S.session.access_token };
+      var g = await netFetch(cfg.boxUrl + '/fight-points', { headers: auth });
+      if (g.status === 200) {
+        var body; try { body = await g.json(); } catch (e) { throw new Error('fight-points: unreadable body'); }
+        var changed = false;
+        body.points.forEach(function (p) {
+          var mk = S.rows.fight_markers[p.fightId], a = S.priv.after[p.fightId];
+          if ((mk && mk.deleted_at) || afterUnsent(p.fightId) || (a && a.doneAt && a.points === p.points && a.sent === p.points)) return;
+          a = afterRec(p.fightId);
+          a.points = a.sent = p.points; a.next = null; a.doneAt = a.doneAt || Date.now();
+          changed = true;
+        });
+        if (changed) afterSaved();
+      }
+      var refused = {};
+      for (;;) {
+        var id = Object.keys(S.priv.after).filter(function (k) { return afterUnsent(k) && refused[k] !== afterDesired(k); })[0];
+        var m = myMember();
+        if (!id || !m) return;
+        var a = S.priv.after[id], value = afterDesired(id), mk = S.rows.fight_markers[id];
+        if (a.opPoints !== value) { a.opPoints = value; a.opId = uuid(); savePriv(); }
+        var opId = a.opId;
+        await persistNow(); // the value and its opId are on disk before the request can be seen by the box
+        var r = await netFetch(cfg.boxUrl + '/fight-points', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, auth),
+          body: JSON.stringify({ fightId: id, date: C.localDay(C.ms(mk.at), m.tz || S.couple.tz), points: value, opId: opId }) });
+        if (!r.ok) { refused[id] = value; continue; }
+        S.priv.after[id].sent = value;
+        savePriv();
+      }
+    } catch (e) { if (!e.offline) throw e; }
+    finally { fpBusy = false; }
+  }
+  // A failure never blocks or reverts the UI: the record stays unsent and the next boot / foreground / online / save retries.
+  function fightPoints() { return syncFightPoints().catch(function (e) { console.error('cycle fight points failed:', e); }); }
+
   // GET /followups: same gates and same silence as /checkins (404 for anyone but Oliver on his tailnet: nothing is set, nothing shown). A 502 (box's to-do
   // service down) leaves the cache as is. Items are cached under S.priv.followups[fightId]; box vents merge once into S.priv.vents. Never St.insert / outbox.
   var followupBusy = {};
@@ -1262,7 +1335,15 @@ var CycleStore = (function () {
       if (!n.opened_at && !n.deleted_at && C.ms(n.deliver_at) > now)
         out.push({ id: 'nudge-' + n.id, at: C.ms(n.deliver_at), title: 'Reminder', body: n.body, route: 'nudge/' + n.id });
     });
-    (S.priv ? S.priv.fights : []).forEach(function (f) {
+    // After a fight: Oliver is asked about every fight, whoever logged it, until he has given its points; everyone else keeps the
+    // one follow-up on their own.
+    if (C.isInsightsUser(me())) {
+      if (S.priv) list('fight_markers').forEach(function (mk) {
+        if (mk.deleted_at) return;
+        var at = C.afterNext(C.ms(mk.at), S.priv.after[mk.id], now);
+        if (at > now) out.push({ id: 'fu-' + mk.id, at: at, title: 'After the fight', body: 'Still fighting?', route: 'after/' + mk.id });
+      });
+    } else (S.priv ? S.priv.fights : []).forEach(function (f) {
       var at = f.at + 24 * 3600000;
       var mk = S.rows.fight_markers[f.id];
       if (mk && !mk.deleted_at && at > now && !f.followed && !mk.repaired_at) out.push({ id: 'fu-' + f.id, at: at, title: 'Follow up', body: 'How is it now?', route: 'log-followup' });
@@ -1394,8 +1475,8 @@ var CycleStore = (function () {
     var s = JSON.parse((await kv.get('session')) || 'null');
     // The chat cache is read before the first paint: a reload on a chat's address draws that chat at once, and a paint
     // without the cache threw, which also skipped the recovery of kept voice notes.
-    if (s) { S.session = s; await loadUserData(s.user.id); await insLoad(); pullPriv(); }
-    window.addEventListener('online', function () { retryPush(); sync(); flushSignoutReports().catch(function (e) { console.error('cycle sign-out report failed:', e); }); });
+    if (s) { S.session = s; await loadUserData(s.user.id); await insLoad(); pullPriv().then(fightPoints); }
+    window.addEventListener('online', function () { retryPush(); sync(); fightPoints(); flushSignoutReports().catch(function (e) { console.error('cycle sign-out report failed:', e); }); });
     // iOS can kill a backgrounded page without any later event: flush the 50ms debounce the moment the page leaves the screen.
     function flush() { if (S.session) persistNow().catch(function () {}); }
     window.addEventListener('pagehide', flush);
@@ -1411,6 +1492,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, fightPoints: fightPoints, dueAfter: dueAfter, answerAfter: answerAfter, saveAfter: saveAfter, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
   };
 })();

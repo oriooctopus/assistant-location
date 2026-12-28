@@ -402,6 +402,40 @@ function declWord(t) { return t.type === 'response' ? 'Declined' : 'Ignored'; }
 function declUndoWord(t) { return t.type === 'response' ? 'Undo decline' : 'Undo ignore'; }
 function openTodos(list) { return list.filter(function (t) { return !closed(t) && !(pendIgnore && pendIgnore.id === t.id); }); }
 function theirTodos() { return openTodos(L('todos').filter(function (x) { return !mineTodo(x) && !x.deleted_at; })); }
+// Fights due their "Still fighting?" ask (Oliver only; dueAfter is empty for anyone else). Private: render only.
+function afterRows(cls) {
+  var due = St.dueAfter();
+  return { n: due.length, html: due.map(function (mk) {
+    var sub = 'Fight &middot; ' + dayName(C.localDay(C.ms(mk.at), tz())), a = 'data-a="aftopen:' + mk.id + '"';
+    if (cls === 'nc') return '<div class="nc upck aftdue" ' + a + '><div class="mid"><p class="s">' + sub + '</p><p class="x">Still fighting?</p></div>' + ic('chevr', 'chv') + '</div>';
+    return '<div class="td-row upck aftdue" ' + a + '><span class="om"></span><div class="tx"><p>Still fighting?</p><small>' + sub + '</small></div>' + ic('chevr', 'chv') + '</div>';
+  }).join('') };
+}
+// One question at a time; only "not fighting" and then "warm" reaches the points.
+function afterSheet() {
+  var k = ui.sheet, x = '<span class="xb" data-a="sheet:close">&#x2715;</span></div>';
+  if (k.step === 'fight') return sheet('t3 nf aft', '<div class="bsh"><h3>Still fighting?</h3>' + x + seg([['yes', 'Yes'], ['no', 'No']], '', 'aftfight'));
+  if (k.step === 'warm') return sheet('t3 nf aft', '<div class="bsh"><h3>Warm with each other?</h3>' + x + seg([['yes', 'Yes'], ['no', 'No']], '', 'aftwarm'));
+  return sheet('t3 nf aft', '<div class="bsh"><h3>Negative points</h3>' + x + '<div class="chips">' + [0, 1, 2, 3, 4, 5].map(function (n) {
+    return '<span class="lk' + (k.pts === n ? ' on' : '') + '" data-a="aftpts:' + n + '">' + n + '</span>';
+  }).join('') + '</div><div class="acts"><div class="save" data-a="aftsave">Save</div></div>');
+}
+// The fight page's section: any fight, due or not.
+function afterHtml(mk) {
+  if (!C.isInsightsUser(St.me()) || mk.deleted_at) return '';
+  var a = S.priv.after[mk.id], next = C.afterNext(C.ms(mk.at), a, now()), text = 'Still fighting?';
+  if (a && a.doneAt) text = '+' + a.points;
+  else if (a && a.log.length && next > now()) {
+    var d = C.localDay(next, tz());
+    text = (a.log[a.log.length - 1].ans === 'fighting' ? 'Still fighting' : 'Not warm') + ' &middot; asks ' + dayName(d) + ' ' + fmtTime(next).replace(' ', '');
+  }
+  return '<section class="jm aftsec"><p class="lab">After the fight</p><div class="srow" data-a="aftopen:' + mk.id + '"><span>' + text + '</span>' + ic('chevr', 'sm chv') + '</div></section>';
+}
+function openAfter(id) {
+  var a = S.priv.after[id], done = !!(a && a.doneAt);
+  ui.sheet = { type: 'after', id: id, step: done ? 'points' : 'fight', pts: done ? a.points : null };
+}
+
 // Both lists' open counts, so an empty "For you" doesn't read as nothing to do; queued asks sit in the partner's list.
 // A to-do for Both is on both lists, so it counts on each side of the header.
 // Quick upsets whose check-in is due (never before the first hour is up, nor while snoozed), oldest first. Private: render only.
@@ -466,7 +500,7 @@ function upBulkUndo() {
   ui.sheet.last = null;
   St.savePriv(); St.reschedule(); render();
 }
-function todoCount() { return 'You ' + (openTodos(myTodos()).length + upsetRows('nc').n) + ' &middot; ' + esc(pName()) + ' ' + (theirTodos().length + openTodos(myTodos()).filter(function (t) { return t.shared; }).length + S.priv.queued.length); }
+function todoCount() { return 'You ' + (openTodos(myTodos()).length + upsetRows('nc').n + St.dueAfter().length) + ' &middot; ' + esc(pName()) + ' ' + (theirTodos().length + openTodos(myTodos()).filter(function (t) { return t.shared; }).length + S.priv.queued.length); }
 function ledger() {
   return C.computeLedger({ members: S.members, items: L('items'), todos: L('todos'), todo_events: L('todo_events'), fight_markers: L('fight_markers'), fight_ratings: L('fight_ratings'), redemptions: L('redemptions'), nudge_sends: L('nudge_sends'), nudge_awards: L('nudge_awards'), todo_nudges: L('todo_nudges'), todo_nudge_opens: L('todo_nudge_opens'), challenges: L('challenges'), challenge_breaks: L('challenge_breaks'), challenge_days: L('challenge_days') },
     { tz: tz(), now: now(), since: C.localDay(C.ms(S.couple.created_at), tz()) });
@@ -879,7 +913,7 @@ SCREEN.home = function () {
     return '<div class="nc' + (d && d.state ? ' dc' : '') + '" data-sw="1" data-todo="' + x.id + '" data-a="tview:' + x.id + '"><div class="mid"><p class="s ' + (pend.length ? 'pen' : d ? d.state : '') + '">' + sub + '</p><p class="x">' + esc(x.title) + '</p></div>' + ic('chevr', 'chv') + '</div>';
   }).join('');
   // A quick upset whose check-in is due is a row at the top of the To do list, counted with it (private, never a stored to-do).
-  var ur = upsetRows('nc'), sc = schedRows(), upRows = sc.html + ur.html, nTodo = list.length + ur.n + sc.n;
+  var ar = afterRows('nc'), ur = upsetRows('nc'), sc = schedRows(), upRows = ar.html + sc.html + ur.html, nTodo = list.length + ar.n + ur.n + sc.n;
   var k = calm(), fr = fightRecs(), ph = C.phase(fr, now(), tz(), 14);
   var tiles = '<div class="tiles"><div class="tile2 big" data-a="tabroot:fights">' + (k.pips.length ? '<div class="pips">' + k.pips.map(function (f) { return '<i' + (f ? ' class="f"' : '') + '></i>'; }).join('') + '</div>' : '') + '<p class="s">Calm streak</p><span class="v">' + k.streak + ' <span class="u">' + (k.streak === 1 ? 'day' : 'days') + '</span></span></div>' +
     '<div class="tile2" data-a="tabroot:fights"><p class="s">Phase</p>' + (ph ? '<p class="v">' + ph.name + '</p><div class="bar"><i style="width:' + Math.min(100, Math.round(100 * ph.day / ph.len)) + '%"></i></div>' : '<p class="v">None</p>') + '</div>' +
@@ -946,7 +980,7 @@ function todoFight(x) { var mk = x.fight_marker_id && S.rows.fight_markers[x.fig
 var DONE_SHOWN = 10; // Done rows shown before "All": a guess at a few days' worth, short enough that Open stays the first thing seen.
 SCREEN.todo = function () {
   var rem = ui.todoSeg === 'rem';
-  var sh = ui.sheet && ui.sheet.type === 'newtodo' ? newTodoSheet() : ui.sheet && ui.sheet.type === 'note' ? noteSheet() : ui.sheet && ui.sheet.type === 'decline' ? declineSheet() : ui.sheet && ui.sheet.type === 'still' ? stillSheet() : ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : ui.sheet && ui.sheet.type === 'addpick' ? addPick() : '';
+  var sh = ui.sheet && ui.sheet.type === 'newtodo' ? newTodoSheet() : ui.sheet && ui.sheet.type === 'note' ? noteSheet() : ui.sheet && ui.sheet.type === 'decline' ? declineSheet() : ui.sheet && ui.sheet.type === 'still' ? stillSheet() : ui.sheet && ui.sheet.type === 'upbulk' ? upBulkSheet() : ui.sheet && ui.sheet.type === 'addpick' ? addPick() : ui.sheet && ui.sheet.type === 'after' ? afterSheet() : '';
   var seg2 = seg([['todo', 'To-dos'], ['rem', 'Reminders']], ui.todoSeg, 'todoseg');
   if (rem) {
     return phone('p2 nd', '<header class="hd"><div><h2>To-dos</h2></div><span class="plus" data-a="nudgenew">' + ic('plus') + '</span></header>' + seg2 + remBody(), { sheet: sh });
@@ -988,7 +1022,7 @@ SCREEN.todo = function () {
   }).join('') + paused.map(function (p) {
     return '<div class="td-row hrow2"><span class="om"></span><p class="ht">' + esc(p.f.title) + '</p><p class="hm2">Paused &middot; ' + (p.who === 'both' ? 'Both' : p.who === 'me' ? 'You' : pn()) + '</p><div class="hact"><span class="elink" data-a="schedresume:' + p.id + '">Resume</span><span class="elink" data-a="pausedcancel:' + p.id + '">Cancel</span></div></div>';
   }).join(''), 'held') : '';
-  var open = upsetRows('td-row').html + rows(mineL) + S.priv.queued.map(function (q) {
+  var open = afterRows('td-row').html + upsetRows('td-row').html + rows(mineL) + S.priv.queued.map(function (q) {
     return '<div class="td-row"><span class="om"></span><div class="tx"><p>' + esc(q.body) + '</p>' + tdDesc(q) + '<small>Queued</small><span class="tts"><span class="tt">' + (q.shared ? 'Both' : pn()) + '</span></span></div></div>';
   }).join('') + rows(theirs);
   var done = L('todos').filter(function (x) { return !x.deleted_at && closed(x); }).map(function (x) { return { at: C.ms(x.done_at || x.declined_at), todo: x }; });
@@ -1999,7 +2033,7 @@ SCREEN.fightdetail = function () {
   return phone('p2 fd', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Fight</h2><p class="dl">' + noteStamp(C.ms(mk.at)) + (mk.backfilled ? ' &middot; Logged later' : '') + '</p></div></header>' +
     intensityPicker(myRating(mk), 'fightint') + (fightEditable(mk) ? fightForm(mk) : '') +
     (chips ? '<section class="meta2"><div class="rcs">' + chips + '</div></section>' : '') + ttCard(mk) +
-    story + gapHtml + qHtml + textsHtml(mk) + fctxSection(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
+    story + gapHtml + qHtml + textsHtml(mk) + fctxSection(mk) + afterHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
     '<section><p class="lab">' + (ui.d.fq ? esc(ui.d.fq) : !me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
     // Save shows only once the note box has text: pinned to the screen bottom, it covered the summary while Oliver read it
     // (2026-11-03), and with no text it only went back. The input handler toggles `hidden` as he types (a re-render would drop the keyboard).
@@ -5420,7 +5454,7 @@ async function checkUpdate() {
   var on = !!S.session && await St.nativeUpdateAvailable();
   if (on !== ui.upd) { ui.upd = on; ui.updIn = !!on; ui.updT = Date.now(); render(); ui.updIn = false; }
 }
-function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ui.sheet.type === 'ck' ? ckSheet() : ''; }
+function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.type === 'fbs' ? fbSheet() : ui.sheet.type === 'qtip' ? strategyTipSheet() : ui.sheet.type === 'still' ? stillSheet() : ui.sheet.type === 'clipdrop' ? clipDropSheet() : ui.sheet.type === 'ck' ? ckSheet() : ui.sheet.type === 'after' ? afterSheet() : ''; }
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
@@ -6236,6 +6270,19 @@ var ACT = {
   tab: tabTap, // the tab bar's buttons
   tabroot: tab, // in-app links that open a tab at its root (Home tiles)
   sheet: function () { ui.sheet = null; ui.d = {}; render(); },
+  aftopen: function (id) { openAfter(id); render(); },
+  aftfight: function (v) {
+    if (v === 'yes') { St.answerAfter(ui.sheet.id, 'fighting'); ui.sheet = null; } else ui.sheet.step = 'warm';
+    render();
+  },
+  aftwarm: function (v) {
+    var id = ui.sheet.id;
+    if (v === 'no') { St.answerAfter(id, 'notwarm'); ui.sheet = null; }
+    else { ui.sheet.step = 'points'; ui.sheet.pts = C.fightPointsFor(C.chartValue(id, St.me(), L('fight_ratings')).value); }
+    render();
+  },
+  aftpts: function (n) { ui.sheet.pts = +n; render(); },
+  aftsave: function () { var k = ui.sheet; ui.sheet = null; St.saveAfter(k.id, k.pts); render(); },
   // ---- Talk it through (see the block before the Fights tab) ----
   // Start, or Start anyway after a skip: that one writes a reopen row, which is what lets the partner's card leave the skipped state.
   ttstart: guard(function (id) {
@@ -7650,7 +7697,7 @@ var routeQ = [];
 function routeRowExists(kind, id) {
   if (kind === 'nudge') return !!findSend(id);
   if (kind === 'challenge') return ledger().challenges.some(function (x) { return x.id === id; });
-  if (kind === 'fight') return !!S.rows.fight_markers[id];
+  if (kind === 'fight' || kind === 'after') return !!S.rows.fight_markers[id];
   return !!S.rows.todos[id];
 }
 // Cold launch from a push tap: the shell calls route() before the first sync has loaded the couple. Hold that one route (the latest
@@ -7659,7 +7706,7 @@ var pendingRoute = null;
 function applyRoute(r, synced) {
   if (!S.session || !S.couple) { pendingRoute = r; return; }
   var m = /^held\/(.+)$/.exec(r);
-  var rm = /^(nudge|challenge|fight|todo)\/(.+)$/.exec(r);
+  var rm = /^(nudge|challenge|fight|todo|after)\/(.+)$/.exec(r);
   if (rm && !routeRowExists(rm[1], rm[2])) {
     // Sync once and retry; a row that still is not here means a stale link, so land on Today instead of a screen that throws.
     if (synced) { tab('home'); return; }
@@ -7669,6 +7716,7 @@ function applyRoute(r, synced) {
   else if ((m = /^nudge\/(.+)$/.exec(r))) { ui.stack = []; ui.route = 'nudgein'; ui.sendId = m[1]; ui.d = {}; ui.sheet = null; openSend(m[1]); render(); }
   else if ((m = /^challenge\/(.+)$/.exec(r))) { ui.stack = [{ route: 'progress' }]; ui.route = 'challenge'; ui.chId = m[1]; ui.d = {}; ui.sheet = null; render(); }
   else if ((m = /^fight\/(.+)$/.exec(r))) { ui.stack = [{ route: 'fights' }]; ui.route = 'fightdetail'; ui.fightId = m[1]; ui.d = {}; ui.sheet = null; render(); }
+  else if ((m = /^after\/(.+)$/.exec(r))) { ui.stack = [{ route: 'fights' }]; ui.route = 'fightdetail'; ui.fightId = m[1]; ui.d = {}; openAfter(m[1]); render(); }
   else if ((m = /^ventfu\/(.+)$/.exec(r))) {
     var vv = ventById(m[1]), vmk = vv && S.rows.fight_markers[vv.fight_marker_id];
     if (!vmk || vmk.deleted_at) { tab('home'); return; }
@@ -7726,7 +7774,7 @@ window.cycleNative = {
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return St.native.speechCancel().then(recoverClips).catch(function (e) { St.logErr('speech error', e); }); }, // the recorder is already stopped: this only lets the kept audio be picked up
-  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
+  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv().then(St.fightPoints); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 
