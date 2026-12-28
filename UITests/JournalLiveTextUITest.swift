@@ -283,7 +283,9 @@ final class JournalLiveTextUITest: XCTestCase {
             discardDraft(app)
             app.terminate()
         }
-        XCTAssertEqual(frames[0], frames[1], "Cancel/Save/record/status (incl. the level meter) and the caption area do not move between short and long text")
+        // Rounded: the same layout reported frames 1e-13pt apart (run 52319065581).
+        let rounded = frames.map { $0.map { [$0.minX, $0.minY, $0.width, $0.height].map { ($0 * 100).rounded() } } }
+        XCTAssertEqual(rounded[0], rounded[1], "Cancel/Save/record/status (incl. the level meter) and the caption area do not move between short and long text")
         XCTAssertEqual(ptTops[0], ptTops[1], "PT starts at the same y for short and long text")
     }
 }

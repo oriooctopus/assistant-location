@@ -29,6 +29,9 @@ jobs:
       - name: Select newest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
 
+      - name: Stamp CycleApp/web/version.json
+        run: printf '{"version":%s}\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.json
+
       - name: Add SharedTests target
         run: |
           gem install xcodeproj --no-document

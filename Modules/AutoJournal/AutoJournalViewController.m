@@ -117,6 +117,7 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
 
 @implementation AutoJournalCaptionView {
     BOOL _scrolledBack;
+    CAGradientLayer *_topFade; // a half-scrolled line fades out at the top edge instead of being sliced
 }
 
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer {
@@ -128,6 +129,8 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
         self.textContainerInset = UIEdgeInsetsZero;
         self.textContainer.lineFragmentPadding = 0;
         (void)self.layoutManager; // TextKit 1: contentSize is exact, not an estimate
+        _topFade = [CAGradientLayer layer];
+        self.layer.mask = _topFade;
     }
     return self;
 }
@@ -173,6 +176,13 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
 - (void)updateScrollLabel {
     BOOL newest = self.contentOffset.y >= [self newestOffset] - self.captionLineHeight / 2;
     self.accessibilityLabel = newest ? @"Transcript, newest" : @"Transcript, earlier";
+    UIColor *top = self.contentOffset.y > 0.5 ? [UIColor clearColor] : [UIColor blackColor];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _topFade.frame = self.bounds;
+    _topFade.colors = @[(id)top.CGColor, (id)[UIColor blackColor].CGColor];
+    _topFade.locations = @[@0, @(self.captionLineHeight / MAX(self.bounds.size.height, 1))];
+    [CATransaction commit];
 }
 @end
 
