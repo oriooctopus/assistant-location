@@ -51,6 +51,8 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
         else if (cmd === 'store.keys') r = Object.keys(localStorage).filter((k) => k.startsWith('cycle:' + args.prefix)).map((k) => k.slice(6));
         else if (cmd === 'notify.status') r = 'granted';
         else if (cmd === 'lock.get') r = false;
+        else if (cmd === 'speech.start' && localStorage.getItem('mock:live')) localStorage.setItem('mock:disk', JSON.stringify([{ id: 'live', audio: 'QVVESU8=', mime: 'audio/mp4' }])); // the half-written file, listed by speech.orphans
+        else if (cmd === 'speech.stop' && localStorage.getItem('mock:live')) r = JSON.parse(localStorage.getItem('mock:disk')).find((c) => c.id === 'live') || null; // null once its file was acked away
         else if (cmd === 'speech.stop') { // base64 'AUDIO'; shell 4+ keeps the file on disk under an id until speech.ack
           r = { audio: 'QVVESU8=', mime: 'audio/mp4' };
           if (+localStorage.getItem('mock:shell') >= 4) {
@@ -382,5 +384,34 @@ test('a clip the box heard no words in is not retried by the timer, and stays ke
   assert.equal(uploads, n, 'no timer-driven upload of a 422 clip');
   assert.equal((await kept(page)).length, 1);
   assert.ok(await page.$('.vclip [data-a^="clipretry"]') && await page.$('.vclip [data-a^="clipdrop"]'));
+  await context.close();
+});
+
+test('2026-12-27: an old clip retrying on the timer never takes the recording in progress', async () => {
+  const { context, page } = await open({ shell: 4, clips: [strand], status: 502, clipRetryMs: 100 });
+  await page.evaluate(() => localStorage.setItem('mock:live', '1'));
+  await openFight(page);
+  await page.click('[data-a="mic:more"]');
+  await page.waitForFunction(() => window.__bridge.includes('speech.start'));
+  const from = uploads;
+  while (uploads < from + 2) await new Promise((r) => setTimeout(r, 50)); // two more retries of the old clip run while he speaks
+  assert.deepEqual(await disk(page), ['live'], 'the live file is still there');
+  assert.deepEqual((await kept(page)).map((c) => c.id), [strand.id], 'and was not imported');
+  status = 200; said = 'the whole message';
+  await page.click('[data-a="mic:more"]');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('the whole message')));
+  await context.close();
+});
+
+test('a stop that returns no recording says so', async () => {
+  const { context, page } = await open({ shell: 4 });
+  await page.evaluate(() => localStorage.setItem('mock:live', '1'));
+  await openFight(page);
+  await page.click('[data-a="mic:more"]');
+  await page.waitForSelector('.mic.rec[data-a="mic:more"]');
+  await page.evaluate(() => localStorage.setItem('mock:disk', '[]'));
+  await page.click('[data-a="mic:more"]');
+  await page.waitForFunction(() => document.body.textContent.includes('Recording lost'));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-recording-lost.png') });
   await context.close();
 });

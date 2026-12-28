@@ -49,7 +49,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   // suggest: handler body for POST /upset/suggest on the box, or null for no box. native: stub the iOS bridge and record notify calls.
   // stills: turn the plain "Still feeling this?" asks back on (they are off in prod); the guard test passes false.
-  async function open({ priv, suggest = null, native = false, uid, stills = true, now = null } = {}) {
+  async function open({ priv, suggest = null, native = false, uid, stills = true, now = null, inbox = null } = {}) { // inbox: the box's /nudges/inbox answer
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await context.addInitScript(({ sd, box, native, stills }) => {
       if (stills) window.CYCLE_UP_STILL_ASKS = true;
@@ -69,7 +69,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
         else if (!['ready', 'notify.schedule', 'notify.cancel', 'app.openSettings'].includes(cmd)) throw new Error('unexpected bridge cmd ' + cmd);
         setTimeout(() => window.__cycleReply(id, r, null), 0);
       } } } };
-    }, { sd: seed(priv, uid), box: !!suggest, native, stills });
+    }, { sd: seed(priv, uid), box: !!(suggest || inbox), native, stills });
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
     const sent = []; // every request that tried to leave the phone for Supabase
     await context.route('https://x.test/**', (route) => { sent.push(route.request().method() + ' ' + route.request().url() + ' ' + (route.request().postData() || '')); return route.abort(); });
@@ -80,6 +80,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       suggestCalls.push(route.request().postDataJSON());
       return suggest(route, suggestCalls.length);
     });
+    if (inbox) await context.route('https://box.test/**', (route) => (new URL(route.request().url()).pathname === '/nudges/inbox' ? route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization' }, body: JSON.stringify(inbox) }) : route.fulfill({ status: 404, body: '' })));
     if (now) await context.clock.setFixedTime(now);
     const page = await context.newPage();
     page.on('pageerror', (e) => { throw e; });
@@ -551,6 +552,20 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.locator('.upck').count(), 0, 'answered: no row');
     await page.waitForTimeout(400);
     assert.deepEqual((await stored(page)).pv.upsets.find((x) => x.id === id).checks.map((c) => c.ans), ['passed'], 'one-shot: answered');
+    await context.close();
+  });
+
+  test('a check-in scheduled from the box is added once, on open, and its notification is set for its time', async () => {
+    const now = Date.UTC(2026, 5, 15, 16, 0), at = new Date(now + 8 * HOUR).toISOString();
+    const ask = { id: 'bk-1', text: 'FAKE context', q: 'FAKE question?', short: 'FAKE', at, created_at: new Date(now).toISOString() };
+    const { context, page, sent } = await open({ native: true, now, inbox: { nudges: [], checkins: [ask] } });
+    await page.waitForFunction(() => window.__calls.some((c) => c.cmd === 'notify.schedule' && c.args.id === 'upsetchk-bk-1'));
+    const c = (await calls(page, 'notify.schedule')).find((x) => x.id === 'upsetchk-bk-1');
+    assert.equal(c.title, ask.q); assert.equal(c.at, now + 8 * HOUR);
+    await page.evaluate(() => CycleStore.nudgeInbox());
+    const ups = (await stored(page)).pv.upsets.filter((u) => u.id === 'bk-1');
+    assert.equal(ups.length, 1, 'a second fetch adds nothing'); assert.equal(ups[0].dump, ask.text);
+    assert.ok(!sent.some((x) => x.includes('FAKE')), 'nothing about it leaves for Supabase');
     await context.close();
   });
 

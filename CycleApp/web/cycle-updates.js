@@ -1,6 +1,8 @@
 // What's new entries, newest first. Add one for every user-visible change: a short plain line anyone can read.
 // `more` is optional: one to three plain sentences shown when the line is tapped (an entry without it is not tappable).
 window.CYCLE_UPDATES = [
+  { at: '2026-12-28T03:00:00Z', text: 'A voice note is no longer cut off by an older one retrying',
+    more: 'While an older voice note was being retried, the app could take the one still being recorded and lose the rest. Retries now leave a running recording alone, and a lost recording shows an error.' },
   { at: '2026-12-23T19:00:00Z', text: 'A voice note that fails to transcribe retries by itself',
     more: 'If the box is down when a voice note is sent, the note is kept and tried again in the background every so often while the app is open. Retry and Discard still work as before.' },
   { at: '2026-12-21T22:00:00Z', text: 'Esme\u2019s therapist chats are readable under Chats',

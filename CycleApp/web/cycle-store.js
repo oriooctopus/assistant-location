@@ -65,9 +65,9 @@ var CycleStore = (function () {
     // Face ID app lock flag (native only; the browser has no lock).
     // Voice input: start resolves once recording runs (rejects 'Mic off' when denied). stop resolves the clip as {audio: base64, mime}
     // (null when nothing was recorded) for St.transcribe to upload; cancel discards it. cycleNative.speechSilence fires while recording.
-    speechStart: function () { return bridge('speech.start'); },
+    speechStart: function () { recLive = true; return bridge('speech.start').catch(function (e) { recLive = false; throw e; }); },
     speechStop: function () { return bridge('speech.stop'); },
-    speechCancel: function () { return bridge('speech.cancel'); },
+    speechCancel: function () { return bridge('speech.cancel').finally(function () { recLive = false; }); },
     // Shell 4+: speech.stop also returns the clip's id and the shell keeps the file until speechAck(id) deletes it;
     // speechOrphans lists kept clips nobody acked, as [{id, audio, mime}]. Old shells reject both.
     speechAck: function (id) { return bridge('speech.ack', { id: id }); },
@@ -899,7 +899,15 @@ var CycleStore = (function () {
         S.priv.nudges.push({ id: n.id, body: n.body, pinned: false, sort_order: S.priv.nudges.reduce(function (m, x) { return Math.max(m, x.sort_order); }, -1) + 1,
           archived_at: null, created_at: n.created_at, updated_at: n.created_at, deleted_at: null });
       });
+      // Check-ins scheduled from the box ({id, text, q, short, at, created_at}): each becomes a custom check-in once, asked at `at`.
+      var asks = (body.checkins || []).filter(function (c) { return !S.priv.chatUpsets[c.id]; });
+      asks.forEach(function (c) {
+        S.priv.chatUpsets[c.id] = true; changed = true;
+        S.priv.upsets.push({ id: c.id, created_at: c.created_at, updated_at: c.created_at, step: 'dump', dump: c.text, short: c.short, q: c.q, firstAt: c.at, her: '', need: '', done_at: c.created_at, quick: true, checks: [], from: 'home',
+          routed: { fightId: null, todoIds: [], issueId: null, talk: false }, follow: { at: null, hours: 0, done: null }, sug: null, log: [{ at: c.created_at, kind: 'created' }, { at: c.created_at, kind: 'done' }] });
+      });
       if (changed) savePriv();
+      if (asks.length) reschedule();
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { nudgeInboxBusy = false; }
   }
@@ -1124,11 +1132,14 @@ var CycleStore = (function () {
   // ends; the shell then deletes its own file (speechAck) only after that write. The caller calls clipDone(meta.id) once the
   // words sit in a field or draft; a failed upload leaves it there for recoverClips(). Without `meta` (Talk) the shell's file
   // is acked once the upload answered, and a failed upload leaves it for importOrphans().
-  var clipsKey = 'voiceclips', clipsInflight = {}, nativeHeld = {};
+  // recLive: a recording is running or being stopped. speech.orphans can list its half-written file, and importing + acking that
+  // deletes the recording under the speaker (2026-12-27: a retry timer fired mid-message), so importOrphans() stays away meanwhile.
+  var clipsKey = 'voiceclips', clipsInflight = {}, nativeHeld = {}, recLive = false;
   async function clipsGet() { return JSON.parse((await kv.get(clipsKey)) || '[]'); }
   async function transcribe(meta) {
-    var rec = await native.speechStop();
-    if (!rec) return '';
+    var rec;
+    try { rec = await native.speechStop(); } finally { recLive = false; }
+    if (!rec) throw new Error('Recording lost'); // never silent: the person just spoke
     if (rec.id) nativeHeld[rec.id] = true; // before any await: the orphan sweep must not take this file as its own
     try {
       if (meta) {
@@ -1155,10 +1166,11 @@ var CycleStore = (function () {
   // their words go to `target` ({field, key}: the caller picks the latest fight's note draft; null leaves them on disk). Only shells that know speech.orphans (4+) are asked.
   var shellNum = null;
   async function importOrphans(target) {
-    if (!hasNative || !target) return;
+    if (!hasNative || !target || recLive) return;
     if (shellNum === null) { try { var info = await bridge('app.info'); shellNum = info ? +info.shell : 0; } catch (e) { shellNum = 0; } }
     if (shellNum < 4) return;
     var orphans = await native.speechOrphans();
+    if (recLive) return; // a recording began while the list was fetched and may be in it
     for (var i = 0; i < orphans.length; i++) {
       var o = orphans[i];
       if (nativeHeld[o.id]) continue;
