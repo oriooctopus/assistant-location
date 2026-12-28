@@ -160,7 +160,7 @@ test('a clip the box hears no words in is kept: "No words heard", Retry/Discard 
   said = 'at dinner';
   await page.click('[data-a^="clipretry:"]');
   await page.waitForFunction(() => document.querySelector('[data-d="more"]').value === 'We argued at dinner');
-  assert.equal(await page.evaluate(() => localStorage.getItem('cycle:voiceclips')), '[]');
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]'); // removed just after the words are saved
   await context.close();
 });
 
@@ -400,6 +400,13 @@ test('2026-12-27: an old clip retrying on the timer never takes the recording in
   status = 200; said = 'the whole message';
   await page.click('[data-a="mic:more"]');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('the whole message')));
+  await context.close();
+});
+
+test('two changes to the saved clips at once both hold: neither writes back a stale list', async () => {
+  const { context, page } = await open({ shell: 4, clips: ['a', 'b', 'c'].map((id) => ({ ...strand, id })), status: 502 });
+  await page.evaluate(() => Promise.all([CycleStore.clipDone('a'), CycleStore.clipDone('b')]));
+  assert.deepEqual((await kept(page)).map((c) => c.id), ['c']);
   await context.close();
 });
 

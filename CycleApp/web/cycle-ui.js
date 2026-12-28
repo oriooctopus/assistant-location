@@ -7720,7 +7720,7 @@ window.cycleNative = {
   speechSilence: function () { if (ui.rec && ui.rec.field === 'talk') guard(talkEndTurn)(); else if (ui.rec && ui.rec.field === 'vm') guard(vmEndTurn)(); },
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
-  speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); },
+  speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return St.native.speechCancel().then(recoverClips).catch(function (e) { St.logErr('speech error', e); }); }, // the recorder is already stopped: this only lets the kept audio be picked up
   foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv(); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });

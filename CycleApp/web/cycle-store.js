@@ -1136,6 +1136,13 @@ var CycleStore = (function () {
   // deletes the recording under the speaker (2026-12-27: a retry timer fired mid-message), so importOrphans() stays away meanwhile.
   var clipsKey = 'voiceclips', clipsInflight = {}, nativeHeld = {}, recLive = false;
   async function clipsGet() { return JSON.parse((await kv.get(clipsKey)) || '[]'); }
+  // Every change to the clip list goes through here, one at a time: two overlapping read-then-write calls would drop a clip.
+  var clipsTail = Promise.resolve();
+  function clipsChange(fn) {
+    var run = clipsTail.then(async function () { await kv.set(clipsKey, JSON.stringify(fn(await clipsGet()))); });
+    clipsTail = run.catch(function () {}); // the caller gets the error; the next change still runs
+    return run;
+  }
   async function transcribe(meta) {
     var rec;
     try { rec = await native.speechStop(); } finally { recLive = false; }
@@ -1144,9 +1151,7 @@ var CycleStore = (function () {
     try {
       if (meta) {
         meta.id = Date.now() + '-' + Math.random().toString(36).slice(2);
-        var q = await clipsGet();
-        q.push({ id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur });
-        await kv.set(clipsKey, JSON.stringify(q));
+        await clipsChange(function (q) { return q.concat({ id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur }); });
         clipsInflight[meta.id] = true;
         if (rec.id) await ackNative(rec.id);
       }
@@ -1174,11 +1179,10 @@ var CycleStore = (function () {
     for (var i = 0; i < orphans.length; i++) {
       var o = orphans[i];
       if (nativeHeld[o.id]) continue;
-      var q = await clipsGet();
-      if (!q.some(function (c) { return c.nid === o.id; })) {
-        q.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2), nid: o.id, audio: o.audio, mime: o.mime, field: target.field, key: target.key });
-        await kv.set(clipsKey, JSON.stringify(q));
-      }
+      await clipsChange(function (q) {
+        if (q.some(function (c) { return c.nid === o.id; })) return q;
+        return q.concat({ id: Date.now() + '-' + Math.random().toString(36).slice(2), nid: o.id, audio: o.audio, mime: o.mime, field: target.field, key: target.key });
+      });
       await native.speechAck(o.id);
     }
   }
@@ -1199,7 +1203,7 @@ var CycleStore = (function () {
     if (!r.ok) throw new Error('Transcription failed');
     return (await r.json()).text;
   }
-  async function clipDone(id) { await kv.set(clipsKey, JSON.stringify((await clipsGet()).filter(function (c) { return c.id !== id; }))); }
+  function clipDone(id) { return clipsChange(function (q) { return q.filter(function (c) { return c.id !== id; }); }); }
   // Saved clips whose upload is not running in this page: left by a page that died, or by a failed upload.
   async function strandedClips() { return (await clipsGet()).filter(function (c) { return !clipsInflight[c.id]; }); }
   // ---- local notifications -----------------------------------------------------------------

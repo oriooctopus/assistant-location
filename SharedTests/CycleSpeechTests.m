@@ -79,6 +79,36 @@
     [NSFileManager.defaultManager removeItemAtURL:outside error:NULL];
 }
 
+// 2026-12-27: the folder listing spelled the live file's path differently from the recorder's own url, so the "still recording"
+// check missed it and the page deleted a message mid-sentence. The recorder needs a mic, so its url and id are set directly.
+- (void)testTheRecordingInProgressIsNeverListedOrDeleted {
+    NSURL *live = [self drop:@"cycle-voice-LIVE.m4a" bytes:@"half"];
+    NSURL *justStarted = [self drop:@"cycle-voice-NEW.m4a" bytes:@""];
+    [self drop:@"cycle-voice-OLD.m4a" bytes:@"old"];
+    NSURL *otherSpelling = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    XCTAssertTrue([NSFileManager.defaultManager createSymbolicLinkAtURL:otherSpelling withDestinationURL:self.dir error:NULL]);
+    [self.speech setValue:[otherSpelling URLByAppendingPathComponent:@"cycle-voice-LIVE.m4a"] forKey:@"url"];
+    [self.speech setValue:@"LIVE" forKey:@"clipID"];
+    XCTAssertEqualObjects([[self.speech orphanClips] valueForKey:@"id"], @[@"OLD"]);
+    XCTAssertFalse([self.speech ackClip:@"LIVE"], @"an ack never deletes the live file");
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:live.path]);
+    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:justStarted.path], @"an empty file nobody is recording is removed");
+    [self drop:@"cycle-voice-NEW.m4a" bytes:@""];
+    [self.speech setValue:@"NEW" forKey:@"clipID"];
+    [self.speech orphanClips];
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:justStarted.path], @"a recording with no bytes yet is not removed");
+    XCTAssertEqualObjects([self.speech finishClip][@"audio"], [@"half" dataUsingEncoding:NSUTF8StringEncoding], @"stop still returns it");
+    [NSFileManager.defaultManager removeItemAtURL:otherSpelling error:NULL];
+}
+
+- (void)testStartingAgainKeepsARecordingThatWasNeverStopped {
+    NSURL *left = [self drop:@"cycle-voice-LEFT.m4a" bytes:@"left"];
+    [self.speech setValue:left forKey:@"url"];
+    [self.speech setValue:@"LEFT" forKey:@"clipID"];
+    [self.speech performSelector:@selector(audioRecorderEncodeErrorDidOccur:error:) withObject:nil withObject:nil];
+    XCTAssertEqualObjects([[self.speech orphanClips] valueForKey:@"id"], @[@"LEFT"], @"a recorder error keeps the audio");
+}
+
 - (void)testIdleFinishAndCancelTouchNothing {
     NSURL *a = [self drop:@"cycle-voice-AAA.m4a" bytes:@"one"];
     XCTAssertNil([self.speech finishClip]);

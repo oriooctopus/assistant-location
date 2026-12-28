@@ -36,7 +36,7 @@ static NSString *const kClipSuffix = @".m4a";
 }
 
 - (void)startWithCompletion:(void (^)(NSString *))done {
-    [self cancel];
+    [self finishClip]; // a recording still running here belongs to a page that died: its file is kept for -orphanClips, not deleted
     NSUInteger gen = self.generation;
     [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -102,7 +102,7 @@ static NSString *const kClipSuffix = @".m4a";
 - (void)audioRecorderEncodeErrorDidOccur:(AVAudioRecorder *)recorder error:(NSError *)error {
     NSLog(@"[Cycle] recorder error: %@", error);
     if (recorder != self.recorder) return;
-    [self cancel];
+    [self finishClip]; // what was recorded so far stays on disk for -orphanClips
     if (self.onError) self.onError(@"Mic busy");
 }
 
@@ -135,6 +135,7 @@ static NSString *const kClipSuffix = @".m4a";
 
 - (BOOL)ackClip:(NSString *)clipID {
     if (!clipID.length || ![clipID isEqualToString:clipID.lastPathComponent] || [clipID hasPrefix:@"."]) return NO;
+    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused to delete clip %@: still recording", clipID); return NO; }
     NSURL *url = [self urlForClipID:clipID];
     if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) return YES; // acked twice
     return [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
@@ -146,10 +147,12 @@ static NSString *const kClipSuffix = @".m4a";
     for (NSURL *file in files) {
         NSString *name = file.lastPathComponent;
         if (![name hasPrefix:kClipPrefix] || ![name hasSuffix:kClipSuffix]) continue;
-        if (self.url && [file.path isEqualToString:self.url.path]) continue; // still recording
+        NSString *clipID = [name substringWithRange:NSMakeRange(kClipPrefix.length, name.length - kClipPrefix.length - kClipSuffix.length)];
+        // Still recording. By id, never by path: the listing can spell the folder /private/var where self.url says /var, so a path
+        // compare missed the live file and the page took it mid-sentence (2026-12-17 and 2026-12-27).
+        if ([clipID isEqualToString:self.clipID]) continue;
         NSData *audio = [NSData dataWithContentsOfURL:file];
         if (!audio.length) { [NSFileManager.defaultManager removeItemAtURL:file error:NULL]; continue; }
-        NSString *clipID = [name substringWithRange:NSMakeRange(kClipPrefix.length, name.length - kClipPrefix.length - kClipSuffix.length)];
         [out addObject:@{ @"id": clipID, @"audio": audio }];
     }
     return out;
