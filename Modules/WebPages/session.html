@@ -698,7 +698,7 @@
   .gl-tool-run.open .gl-tool-line:first-child { margin-top: 0; }
   .gl-tool-run.open .gl-tool-line:last-child { margin-bottom: 0; }
   /* Session switcher: session cells, Skip, docked above the reply row. */
-  #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -16px 4px 0; }
+  #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -16px 4px -16px; }
   body.queue-on #detail-switch { margin-right: 0; }
   /* Queue toggle: right end of the tab row, its ink ending on the 16px gutter. */
   #sw-toggle {
@@ -710,9 +710,12 @@
   body:not(.queue-on) #sw-count, body:not(.queue-on) #sw-skip { display: none; }
   #sw-skip { flex: 0 0 auto; min-height: 44px; border: 0; background: none; color: var(--gl-text-dim); font-size: 15px; font-weight: 400; padding: 0 0 0 10px; }
   .caught-up #sw-skip { display: none; }
-  #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-right: 16px; }
+  #sw-cells { position: relative; display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding: 0 16px; }
   body.queue-on #sw-cells { padding-right: 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
   #sw-cells::-webkit-scrollbar { display: none; }
+  /* Room after the last cell (one 56px cell + its 2px gap short of a full row), so it too can scroll to the first slot. */
+  #sw-cells.over { padding-right: 0; }
+  #sw-cells.over::after { content: ''; flex: 0 0 calc(100% - 58px); }
   /* Project filter on the Sessions list: the switcher's cells, one per project. 8px + the cell's own 8px puts the first avatar on the 16px gutter. */
   #recent-projects { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 0 8px 0; padding: 0 8px; }
   #recent-projects::-webkit-scrollbar { display: none; }
@@ -7027,6 +7030,8 @@
   var caughtUp = false; // the "All caught up" view is showing and no session is open
   var repliedAt = {}; // sessionId -> activityAt when replied: the row shows it working until the box says otherwise
   var swSig = ''; // what the row last painted, so a poll that changes nothing leaves the cells (and a press on one) alone
+  var swTap = { id: null, at: 0, x: 0 }; // the last tap that switched session
+  var swSpot = ''; // place and id of the open session's cell at the last paint
   var swSentTimer = null, swPollTimer = null, swMenuOpenedAt = 0, swRenameId = null;
   var swArmedId = null, swArmTimer = null, swDragging = false;
 
@@ -7168,6 +7173,10 @@
     swCellsEl.innerHTML = '';
     model.cells.forEach(function (c) { swCellsEl.appendChild(switcherCellEl(c)); });
     swCellsEl.scrollLeft = left;
+    // Only when the open session or its place in the row changed: a poll must not undo a scroll by hand.
+    var curAt = model.cells.map(function (c) { return c.cur; }).indexOf(true);
+    var spot = curAt === -1 ? '' : curAt + ':' + model.cells[curAt].id;
+    if (spot !== swSpot) { swSpot = spot; scrollSwitcherToCurrent(); }
   }
 
   function switcherCellEl(c) {
@@ -7243,13 +7252,16 @@
     ['pointerup', 'pointercancel'].forEach(function (t) { b.addEventListener(t, function () { stop(); endDrag(); }); });
     b.addEventListener('pointerleave', stop);
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    b.addEventListener('click', function () {
+    b.addEventListener('click', function (e) {
       if (held) { held = false; return; }
+      // A switch scrolls the row under the finger: the second tap of a double tap would open whatever slid there.
+      if (c.id !== swTap.id && Date.now() - swTap.at < 350 && Math.abs(e.clientX - swTap.x) < 20) return;
       if (c.cur) {
         if (swArmedId === c.id) closeFromSwitcher(c); else armClose(c.id, b);
         return;
       }
       if (queueMode) clearIfDone(switcherModel().cells.filter(function (x) { return x.cur; })[0]);
+      swTap = { id: c.id, at: Date.now(), x: e.clientX };
       switchTo(c.s);
     });
     return b;
@@ -7276,13 +7288,16 @@
     if (next) switchTo(next.s); else closeDetail();
   }
 
-  /** Keeps the current cell fully visible without moving the row when it already is. */
+  /** Scrolls the row so the open session's cell sits in the first slot, the one before it peeking into the 16px gutter. A row that fits whole does not scroll. */
   function scrollSwitcherToCurrent() {
+    var last = swCellsEl.lastElementChild;
+    if (!last) return;
+    swCellsEl.classList.toggle('over', last.offsetLeft + last.offsetWidth + (queueMode ? 0 : 16) > swCellsEl.clientWidth);
     var cell = swCellsEl.querySelector('.gl-sw-cell.cur');
-    if (!cell) return;
-    if (cell.offsetLeft < swCellsEl.scrollLeft) swCellsEl.scrollLeft = cell.offsetLeft;
-    else if (cell.offsetLeft + cell.offsetWidth > swCellsEl.scrollLeft + swCellsEl.clientWidth) swCellsEl.scrollLeft = cell.offsetLeft + cell.offsetWidth - swCellsEl.clientWidth;
+    if (cell) swCellsEl.scrollLeft = swCellsEl.classList.contains('over') ? cell.offsetLeft - 16 : 0;
   }
+  // The row has no geometry while the chat is hidden, and its width changes with the queue toggle and the window.
+  new ResizeObserver(scrollSwitcherToCurrent).observe(swCellsEl);
 
   function leaveDetail() {
     if (!detail) return;
@@ -7297,7 +7312,6 @@
     clearError('transcript');
     clearError('reply');
     openDetail(s);
-    scrollSwitcherToCurrent();
   }
 
   function hideSentBar() { clearTimeout(swSentTimer); swSentEl.classList.add('gl-hidden'); }

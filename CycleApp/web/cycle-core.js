@@ -799,6 +799,17 @@ var CycleCore = (function () {
   // Only an agreed, future time on an open to-do notifies (a proposal never does, and a past time has nothing to wake).
   function timeNotify(t, now) { return timeState(t, '') === 'agreed' && ms(t.time_at) > now && timeOpen(t); }
 
+  // ---- after a fight: Oliver's negative points -------------------------------------------------------------------
+  var FIGHT_POINTS = [0, 0, 1, 2, 3, 5]; // index = fight size 1-5
+  function fightPointsFor(size) { return FIGHT_POINTS[size]; }
+  // a: S.priv.after[fightId] (undefined before the first answer). ms of the next "Still fighting?" ask (past = due now), or null.
+  // A fight never answered stops asking after 7 days, so old fights do not all pop up at once.
+  function afterNext(atMs, a, now) {
+    if (a && a.doneAt) return null;
+    if (a && a.log.length) return a.next;
+    return now > atMs + 7 * 86400000 ? null : atMs + 86400000;
+  }
+
   // ---- Insights (Oliver's private chat) ----
   // The tab exists for this one account. The box enforces the same id (403 for anyone else), so this only decides what renders:
   // Esme must never see even an empty tab. A wrong/missing uid hides it.
@@ -963,7 +974,7 @@ var CycleCore = (function () {
     RULES: { STREAK_CAP: STREAK_CAP, STREAK_WEEK_OLD: STREAK_WEEK_OLD, STREAK_MONTH: STREAK_MONTH, REBAL_DAY: REBAL_DAY, CALM_PAY: CALM_PAY, FREE_WEEK_STEP: FREE_WEEK_STEP, FREE_WEEK_CAP: FREE_WEEK_CAP, MONTH_MISS: MONTH_MISS, FIGHT_COST: FIGHT_COST, HIT_FIRST: HIT_FIRST, HIT_LATER: HIT_LATER },
     addMonths: addMonths, splitPayout: splitPayout, awardStatus: awardStatus,
     earnPts: earnPts, missPts: missPts, periodOf: periodOf, habitCount: habitCount, habitMisses: habitMisses, requireNote: requireNote, isEdited: isEdited,
-    pingPenalties: pingPenalties, computeLedger: computeLedger, hitText: hitText, groupWeek: groupWeek, phase: phase, phaseLabel: phaseLabel, needsYou: needsYou, homeList: homeList, updatesCount: updatesCount, calmStats: calmStats, breaksStreak: breaksStreak, inEditWindow: inEditWindow, monthGrid: monthGrid, chartValue: chartValue, dailyTotals: dailyTotals, rollingAvg: rollingAvg, niceAxis: niceAxis, fightActions: fightActions, fightGap: fightGap,
+    pingPenalties: pingPenalties, computeLedger: computeLedger, hitText: hitText, groupWeek: groupWeek, phase: phase, phaseLabel: phaseLabel, needsYou: needsYou, homeList: homeList, updatesCount: updatesCount, calmStats: calmStats, breaksStreak: breaksStreak, inEditWindow: inEditWindow, monthGrid: monthGrid, chartValue: chartValue, fightPointsFor: fightPointsFor, afterNext: afterNext, dailyTotals: dailyTotals, rollingAvg: rollingAvg, niceAxis: niceAxis, fightActions: fightActions, fightGap: fightGap,
     // Only a still-held item may offer Send / Edit / Drop; a stale notification can point at a delivered or dropped one.
     ttState: ttState,
     linkFights: linkFights, isInsightsUser: isInsightsUser, tabIds: tabIds, mdToHtml: mdToHtml, INSIGHTS_UID: INSIGHTS_UID,

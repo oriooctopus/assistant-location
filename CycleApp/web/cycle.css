@@ -1821,3 +1821,14 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .recrow .spin,.rcwait .spin{display:inline-block;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .recrow .kc.on .spin{border-top-color:#0a0a0a}
 .rcwait{text-align:center}
+
+/* After a fight: the question sheet (it opens over Home, To-dos and the fight page, so its styles sit on the sheet) and the fight page row. */
+.sheetlayer .bs.aft .seg{display:flex;flex:none;height:52px;gap:10px;border:0;padding:0;margin:6px 0 16px}
+.sheetlayer .bs.aft .seg span{flex:1;border:2px solid #5e5e5e;display:flex;align-items:center;justify-content:center;border-radius:26px;font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:#fff;cursor:pointer}
+.sheetlayer .bs.aft .chips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:6px 0 20px}
+.sheetlayer .bs.aft .lk{height:44px;border-radius:22px;justify-content:center;padding:0;font-size:16px}
+.sheetlayer .bs.aft .acts .save{margin:0 0 10px!important}
+.sheetlayer .bs.aft .bsh{gap:12px}
+.sheetlayer .bs.aft h3{font-size:17px;min-width:0}
+/* The sheet also opens from To-dos and the fight page, where the .pts-scoped close button style doesn't reach. */
+.sheetlayer .bs.aft .xb{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid #5e5e5e;display:flex;align-items:center;justify-content:center;font-weight:700}

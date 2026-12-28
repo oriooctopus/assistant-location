@@ -40,7 +40,7 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
     window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => {
       window.__bridge.push(cmd);
       // mock:setdelay holds the voiceclips kv write back (its reply too), so the order of that write and speech.ack is observable
-      const hold = cmd === 'store.set' && args.key === 'voiceclips' ? +localStorage.getItem('mock:setdelay') || 0 : cmd === 'speech.start' ? +localStorage.getItem('mock:startdelay') || 0 : 0;
+      const hold = cmd === 'store.set' && args.key === 'voiceclips' ? +localStorage.getItem('mock:setdelay') || 0 : cmd === 'speech.start' ? +localStorage.getItem('mock:startdelay') || 0 : cmd === 'speech.keptRead' ? 300 : 0;
       setTimeout(() => {
         let r = null;
         // Shell 6 like the real one: the file exists from speech.start, and ack and cancel MOVE it to the kept folder.
@@ -591,10 +591,14 @@ test('Cancel leaves the box alone and uploads nothing; Recordings plays it and R
   await openRecordings(page);
   await page.waitForSelector('.recrow');
   assert.match(await page.textContent('.recrow'), /0:42.*Canceled/);
+  // The silent clip that unlocks iOS audio ends before the recording has been read: the recording must still play.
+  await page.evaluate(() => { window.__plays = []; HTMLMediaElement.prototype.play = function () { window.__plays.push(this.src); window.__au = this; if (this.src.startsWith('data:audio/wav')) setTimeout(() => this.dispatchEvent(new Event('ended')), 20); return Promise.resolve(); }; });
   await page.click('[data-a^="recplay:"]');
+  await page.waitForFunction(() => window.__plays.includes('data:audio/mp4;base64,QVVESU8='), null, { timeout: 5000 });
   assert.equal(await page.textContent('[data-a^="recplay:"]'), 'Stop');
-  await page.waitForFunction(() => window.__bridge.includes('speech.keptRead'));
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-recordings.png') });
+  await page.evaluate(() => window.__au.dispatchEvent(new Event('ended')));
+  assert.equal(await page.textContent('[data-a^="recplay:"]'), 'Play');
   said = 'the restored words';
   await page.click('[data-a^="recrestore:"]');
   await page.click('[data-a="openfight:fp"]');
