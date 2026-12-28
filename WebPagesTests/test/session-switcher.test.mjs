@@ -886,7 +886,7 @@ test('the row scrolls so the open session sits in the first slot, wherever it is
   const { context, page, h } = await setup(many);
   const slot = () => page.evaluate(() => {
     const row = document.getElementById('sw-cells');
-    return Math.round(row.querySelector('.cur').getBoundingClientRect().left - row.getBoundingClientRect().left);
+    return Math.round(row.querySelector('.cur').getBoundingClientRect().left - row.getBoundingClientRect().left) - 16; // the page gutter
   });
   const order = many.map((s) => s.sessionId);
   await openRow(page, 'listen - topic6');
@@ -927,5 +927,31 @@ test('a row that fits whole does not scroll', async () => {
   await openRow(page, 'picnic - did we actually delete the photos');
   const r = await page.$eval('#sw-cells', (e) => [e.scrollLeft, e.scrollWidth - e.clientWidth]);
   assert.deepEqual(r, [0, 0]);
+  await context.close();
+});
+
+test('a double tap on a cell opens that session, not the one that slid under the finger', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => S('m-' + i, `listen - topic${i}`, 'done', 60 - i));
+  const { context, page } = await setup(many);
+  await openRow(page, 'listen - topic2');
+  const box = await cell(page, 'm-5').boundingBox();
+  await page.mouse.dblclick(box.x + 28, box.y + 25);
+  assert.equal(await curId(page), 'm-5');
+  await page.waitForTimeout(400);
+  await page.mouse.click(box.x + 28, box.y + 25);
+  assert.equal(await curId(page), 'm-8', 'a later tap there works');
+  await context.close();
+});
+
+test('a row that only just fits stays put: no shift, no scroll', async () => {
+  const { context, page } = await setup(Array.from({ length: 7 }, (_, i) => S('m-' + i, `listen - topic${i}`, 'done', 60 - i)));
+  for (const width of [414, 430, 440, 460]) {
+    await page.setViewportSize({ width, height: 844 });
+    if (width === 414) await openRow(page, 'listen - topic4');
+    await page.waitForTimeout(100);
+    const r = await page.$eval('#sw-cells', (e) => ({ over: e.classList.contains('over'), left: e.scrollLeft, spare: e.scrollWidth - e.clientWidth, cur: e.querySelector('.cur').getBoundingClientRect().left }));
+    if (r.over) assert.equal(r.cur, 16, 'scrolls: first slot at ' + width);
+    else assert.deepEqual([r.left, r.spare], [0, 0], 'fits: no scroll at ' + width);
+  }
   await context.close();
 });
