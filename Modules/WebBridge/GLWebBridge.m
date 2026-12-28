@@ -738,8 +738,9 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     }
 
     NSData *audio = [NSData dataWithContentsOfURL:url];
-    if (audio.length == 0) {
-        [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+    // An unreadable file (nil) falls through to the enqueue below, which errors and leaves it on disk.
+    if (audio && audio.length == 0) {
+        [GLDurableOutbox keepAudioAtURL:url reason:@"empty"]; // zero-byte: removed
         reply(@{@"code": @"empty_transcript"}, nil);
         return;
     }
@@ -801,14 +802,14 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     }];
 }
 
-// `voiceCancel {}` -> `{}`: stops the recording and deletes it, uploading nothing.
+// `voiceCancel {}` -> `{}`: stops the recording and uploads nothing; the audio moves to VoiceKept.
 - (void)voiceCancelWithReply:(GLWebBridgeReplyBlock)reply {
     if (!self.voiceRecorder || !self.voiceRecordingURL) {
         reply(nil, @"no recording in progress");
         return;
     }
     [self.voiceRecorder stop];
-    [[NSFileManager defaultManager] removeItemAtURL:self.voiceRecordingURL error:NULL];
+    [GLDurableOutbox keepAudioAtURL:self.voiceRecordingURL reason:@"cancelled"];
     self.voiceRecorder = nil;
     self.voiceRecordingURL = nil;
     self.voiceRecordingInFlight = NO;

@@ -783,4 +783,30 @@ static NSData *GLDurableBigBody(NSUInteger length) {
     XCTAssertEqual(reqs.count, 5u);
 }
 
+#pragma mark - Delivered voice audio is kept, other payloads are not
+
+- (void)testAcceptanceKeepsVoiceAudioAndDeletesOtherBodies {
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.protocolClasses = @[[GLDurableStubProtocol class]];
+    // The outbox one level down, so VoiceKept lands inside this test's own directory.
+    NSURL *directory = [self.dir URLByAppendingPathComponent:@"outbox" isDirectory:YES];
+    GLDurableOutbox *outbox = [[GLDurableOutbox alloc] initWithDirectory:directory
+        urlBuilder:^NSURL *(NSString *path) { return [NSURL URLWithString:[@"http://box.invalid:8302" stringByAppendingString:path]]; }
+             token:@"tok-123"
+        sessionConfiguration:config];
+    outbox.retryInterval = 3600;
+    [self enqueueNote:outbox text:@"voice-bytes" kind:@"journal-voice"];
+    [self enqueueNote:outbox text:@"note-bytes" kind:@"journal-note"];
+    [GLDurableStubProtocol scriptStatus:200];
+    [GLDurableStubProtocol scriptStatus:200];
+    [self flush:outbox];
+    XCTAssertEqual(outbox.items.count, 0u);
+    XCTAssertEqualObjects([files contentsOfDirectoryAtPath:directory.path error:NULL], @[]);
+    NSURL *kept = [self.dir URLByAppendingPathComponent:@"VoiceKept" isDirectory:YES];
+    NSArray<NSString *> *names = [files contentsOfDirectoryAtPath:kept.path error:NULL];
+    XCTAssertEqual(names.count, 1u);
+    XCTAssertEqualObjects([NSString stringWithContentsOfURL:[kept URLByAppendingPathComponent:names.firstObject] encoding:NSUTF8StringEncoding error:NULL], @"voice-bytes");
+}
+
 @end

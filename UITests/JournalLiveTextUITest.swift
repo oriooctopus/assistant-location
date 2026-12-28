@@ -5,8 +5,8 @@ import XCTest
 // the display shows that text while the real AVAudioEngine + SFSpeechRecognizer path still starts next to the
 // AVAudioRecorder and logs whether it coexists ("live transcript probe" lines in app.log).
 //
-// Proves the layout: the live line and the PT line show while recording, the Cancel / Save row and the attach
-// row stay below them, and a 1-line preview leaves everything exactly where a 2-line one does. Screenshots land
+// Proves the layout: the English and PT captions fill the space above Cancel / Save, stay on the newest words,
+// scroll back to the start, and short text leaves everything exactly where long text does. Screenshots land
 // in /tmp/journal-live-shots for the workflow to upload.
 final class JournalLiveTextUITest: XCTestCase {
 
@@ -26,13 +26,15 @@ final class JournalLiveTextUITest: XCTestCase {
 
     // Launches with the injected text, taps the header (which triggers the permission monitor and the
     // autostart), and waits until recording is under way.
-    private func launchRecording(en: String, pt: String) -> XCUIApplication {
+    private func launchRecording(en: String, pt: String?) -> XCUIApplication {
         let app = XCUIApplication()
         // Skips the launcher's full-photo-library alert, which otherwise covers the header (see GLWebBridge withPhotoLibraryAccess).
         app.launchArguments += ["-UITestSkipPhotoPrompt", "YES"]
         app.launchEnvironment["UITEST_JOURNAL_AUTOSTART"] = "1"
         app.launchEnvironment["UITEST_JOURNAL_LIVE_TEXT"] = en
-        app.launchEnvironment["UITEST_JOURNAL_LIVE_PT"] = pt
+        if let pt { app.launchEnvironment["UITEST_JOURNAL_LIVE_PT"] = pt }
+        // The toggle's saved state would otherwise leak between tests when no PT is injected.
+        app.launchArguments += ["-AutoJournalLivePT", "NO"]
         // The sim mic is silent; this looped dB list drives the level meter (see -sampleLevel).
         app.launchEnvironment["UITEST_JOURNAL_LEVELS"] = "-50,-38,-25,-12,-6,-20,-34,-45,-15,-8,-30,-42"
 
@@ -74,25 +76,15 @@ final class JournalLiveTextUITest: XCTestCase {
         defer { discardDraft(app) }
         let statusLabel = app.staticTexts["AutoJournalStatusLabel"]
 
-        let live = app.staticTexts["AutoJournalLiveLabel"]
-        XCTAssertTrue(live.waitForExistence(timeout: 5), "live transcript line should show while recording")
-        XCTAssertTrue(live.label.contains("tomatoes") || live.label.contains("sister"), "live line shows the tail of the text: \(live.label)")
-
-        let pt = app.staticTexts["AutoJournalLivePTLabel"]
-        XCTAssertTrue(pt.waitForExistence(timeout: 5), "PT line should show under the live line")
-        XCTAssertTrue(pt.label.contains("irmã") || pt.label.contains("viagem"), "PT line shows the translation: \(pt.label)")
-        // The injected PT is longer than two lines. It must arrive already cut to its tail: a multi-line UILabel
-        // head-truncates only its last line, which drew "…mercado e …almoço" mid-text (sim screenshot, 2026-11-21).
-        XCTAssertTrue(pt.label.hasPrefix("…") && pt.label.components(separatedBy: "…").count == 2,
-                      "PT line is the tail with one leading ellipsis: \(pt.label)")
-
-        // The captions are fitted to 2 lines by measurement: the rendered label must not be taller than 2 lines
-        // (a third line would mean UIKit clipped or head-truncated it) and each carries exactly one leading "…".
-        // The label accessibility text alone proves nothing about rendering, so check the frame as well.
-        XCTAssertLessThanOrEqual(live.frame.height, 2 * 17 * 1.3 + 2, "EN caption is at most 2 lines: \(live.frame.height)")
-        XCTAssertLessThanOrEqual(pt.frame.height, 2 * 16 * 1.3 + 2, "PT caption is at most 2 lines: \(pt.frame.height)")
-        XCTAssertEqual(live.label.components(separatedBy: "…").count, 2, "EN caption has one leading ellipsis: \(live.label)")
-        XCTAssertTrue(live.label.hasPrefix("…"), "EN caption starts with the ellipsis: \(live.label)")
+        let live = app.textViews["AutoJournalLiveLabel"]
+        XCTAssertTrue(live.waitForExistence(timeout: 5), "live transcript should show while recording")
+        let pt = app.textViews["AutoJournalLivePTLabel"]
+        XCTAssertTrue(pt.waitForExistence(timeout: 5), "PT should show under the English")
+        // The whole text is in the views, not a tail, and each half has room for several lines.
+        XCTAssertEqual(live.value as? String, longEN)
+        XCTAssertEqual(pt.value as? String, longPT)
+        XCTAssertGreaterThanOrEqual(live.frame.height, 4 * 22, "EN half shows several lines: \(live.frame.height)")
+        XCTAssertGreaterThanOrEqual(pt.frame.height, 4 * 21, "PT half shows several lines: \(pt.frame.height)")
 
         // Option E layout: record button centred, photo icon left and PT chip right of it, captions below,
         // Cancel / Save pinned at the bottom above the tab bar. Shots are taken BEFORE the assertions so a
@@ -191,6 +183,34 @@ final class JournalLiveTextUITest: XCTestCase {
         XCTAssertLessThanOrEqual(summary.frame.width, app.windows.firstMatch.frame.width - 40 + 1, "long summary stays inside the margins")
     }
 
+    // Enough words to overflow the caption area many times over.
+    private var veryLongEN: String {
+        "first words of the entry " + Array(repeating: longEN, count: 12).joined(separator: " ") + " last words of the entry"
+    }
+
+    func testLongTextFillsTheScreenAndScrollsBackToTheStart() throws {
+        let app = launchRecording(en: veryLongEN, pt: nil)
+        defer { discardDraft(app) }
+        let live = app.textViews["AutoJournalLiveLabel"]
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textViews["AutoJournalLivePTLabel"].exists, "no PT half when PT is off")
+        XCTAssertGreaterThanOrEqual(live.frame.height, 8 * 22, "at least 8 English lines: \(live.frame.height)")
+        XCTAssertLessThanOrEqual(live.frame.maxY, app.buttons["AutoJournalCancelButton"].frame.minY, "text stays above Cancel / Save")
+        XCTAssertEqual(live.label, "Transcript, newest", "a long transcript opens on its newest words")
+        try shot("journal-live-long-newest")
+
+        live.swipeDown()
+        sleep(2)
+        XCTAssertEqual(live.label, "Transcript, earlier", "swiping back reaches earlier text")
+        for _ in 0..<8 { live.swipeDown(velocity: .fast) }
+        sleep(2)
+        try shot("journal-live-long-start")
+
+        for _ in 0..<10 { live.swipeUp(velocity: .fast) }
+        sleep(2)
+        XCTAssertEqual(live.label, "Transcript, newest", "back at the bottom it follows the newest words again")
+    }
+
     // Idle screen of Option E: title field + both switches as before, the 96pt record button with the photo
     // icon and PT chip beside it, no Cancel / Save.
     func testIdleShot() throws {
@@ -241,17 +261,18 @@ final class JournalLiveTextUITest: XCTestCase {
         toggle.tap()
         sleep(1)
         XCTAssertEqual(toggle.value as? String, "off")
-        XCTAssertFalse(app.staticTexts["AutoJournalLivePTLabel"].isHittable, "PT line hidden when PT is off")
-        XCTAssertTrue(app.staticTexts["AutoJournalLiveLabel"].exists)
+        XCTAssertFalse(app.textViews["AutoJournalLivePTLabel"].exists, "PT hidden when PT is off")
+        XCTAssertTrue(app.textViews["AutoJournalLiveLabel"].exists)
+        XCTAssertGreaterThanOrEqual(app.textViews["AutoJournalLiveLabel"].frame.height, 8 * 22, "English takes the whole area")
         try shot("journal-live-ptoff")
     }
 
-    // Stability: a 1-line and a 2-line preview leave Cancel / Save / the record button / the status line and
+    // Stability: a short and a long preview leave Cancel / Save / the record button / the status line and
     // the top of the PT line exactly where they are (the PT label's own height legitimately differs).
     func testShortAndLongTextLeaveLayoutIdentical() throws {
         var frames: [[CGRect]] = []
         var ptTops: [CGFloat] = []
-        for (en, pt) in [("so this morning", "então esta manhã"), (longEN, longPT)] {
+        for (en, pt) in [("so this morning", "então esta manhã"), (veryLongEN, longPT)] {
             let app = launchRecording(en: en, pt: pt)
             frames.append([app.buttons["AutoJournalCancelButton"].frame,
                            app.buttons["AutoJournalSaveButton"].frame,
@@ -259,13 +280,14 @@ final class JournalLiveTextUITest: XCTestCase {
                            app.staticTexts["AutoJournalStatusLabel"].frame,
                            app.buttons["AutoJournalPhotoButton"].frame,
                            app.buttons["AutoJournalPTToggle"].frame,
-                           app.descendants(matching: .any)["AutoJournalLevelMeter"].frame])
-            ptTops.append(app.staticTexts["AutoJournalLivePTLabel"].frame.minY)
+                           app.descendants(matching: .any)["AutoJournalLevelMeter"].frame,
+                           app.textViews["AutoJournalLiveLabel"].frame])
+            ptTops.append(app.textViews["AutoJournalLivePTLabel"].frame.minY)
             try shot(frames.count == 1 ? "journal-live-short" : "journal-live-long")
             discardDraft(app)
             app.terminate()
         }
-        XCTAssertEqual(frames[0], frames[1], "Cancel/Save/record/status (incl. the level meter) do not move between 1-line and 2-line text")
-        XCTAssertEqual(ptTops[0], ptTops[1], "PT line starts at the same y for 1-line and 2-line text")
+        XCTAssertEqual(frames[0], frames[1], "Cancel/Save/record/status (incl. the level meter) and the caption area do not move between short and long text")
+        XCTAssertEqual(ptTops[0], ptTops[1], "PT starts at the same y for short and long text")
     }
 }

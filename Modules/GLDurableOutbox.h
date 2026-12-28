@@ -92,10 +92,20 @@ extern NSString *const GLDurableOutboxStateCompleted;
 - (nullable NSData *)bodyDataForItemID:(NSString *)itemID;
 /// Response body of a completed keepResult item.
 - (nullable NSData *)resultDataForItemID:(NSString *)itemID;
-/// Deletes an item and its files (acknowledge a result, or discard a rejection).
+/// Deletes an item and its files (acknowledge a result, or discard a rejection). The body of a voice item
+/// (kind ending "-voice") is not deleted but kept, see +keepAudioAtURL:reason:.
 - (void)removeItemID:(NSString *)itemID;
 /// Puts a rejected item back to pending. Call -flushWithCompletion: after.
 - (void)retryRejectedItemID:(NSString *)itemID;
+
+/// Recorded audio is never deleted: this moves the file at `url` into Application Support/VoiceKept under a
+/// timestamped unique name, and drops only entries kept more than 30 days ago. An empty (zero-byte) file is
+/// removed; a missing one is nothing to do. NO when the move failed, and then the file stays where it was.
++ (BOOL)keepAudioAtURL:(NSURL *)url reason:(NSString *)reason;
+/// As above into `directory` as of `now`; for tests.
++ (BOOL)keepAudioAtURL:(NSURL *)url reason:(NSString *)reason inDirectory:(NSURL *)directory now:(NSDate *)now;
+/// Application Support/VoiceKept.
++ (NSURL *)keptAudioDirectory;
 
 @end
 

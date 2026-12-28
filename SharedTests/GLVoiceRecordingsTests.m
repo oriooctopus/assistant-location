@@ -151,4 +151,83 @@
     XCTAssertEqual(self.outbox.items.count, 0u);
 }
 
+#pragma mark - Kept audio
+
+- (NSURL *)kept {
+    return [self.root URLByAppendingPathComponent:@"VoiceKept" isDirectory:YES];
+}
+
+- (NSArray<NSString *> *)keptNames {
+    return [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self kept].path error:NULL] ?: @[];
+}
+
+- (NSString *)keptContents:(NSString *)name {
+    return [NSString stringWithContentsOfURL:[[self kept] URLByAppendingPathComponent:name] encoding:NSUTF8StringEncoding error:NULL];
+}
+
+- (void)testKeepMovesTheFileUnderANameDatedAtKeepTime {
+    NSURL *url = [self clip:@"audio-bytes"];
+    XCTAssertTrue([GLDurableOutbox keepAudioAtURL:url reason:@"cancelled" inDirectory:[self kept] now:[NSDate dateWithTimeIntervalSince1970:2000000000]]);
+    XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:url.path]);
+    XCTAssertEqual([self keptNames].count, 1u);
+    NSString *name = [self keptNames].firstObject;
+    XCTAssertTrue([name hasPrefix:@"2000000000-cancelled-"] && [name hasSuffix:@".m4a"], @"%@", name);
+    XCTAssertEqualObjects([self keptContents:name], @"audio-bytes");
+}
+
+- (void)testKeepPrunesOnlyWhatWasKeptMoreThanThirtyDaysAgo {
+    NSTimeInterval day = 24 * 60 * 60;
+    NSDate *now = [NSDate dateWithTimeIntervalSince1970:2000000000];
+    [GLDurableOutbox keepAudioAtURL:[self clip:@"31-days"] reason:@"a" inDirectory:[self kept] now:[now dateByAddingTimeInterval:-31 * day]];
+    [GLDurableOutbox keepAudioAtURL:[self clip:@"29-days"] reason:@"b" inDirectory:[self kept] now:[now dateByAddingTimeInterval:-29 * day]];
+    // An old recording kept today: its mtime must not matter.
+    NSURL *old = [self clip:@"old-recording"];
+    XCTAssertTrue([[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:0]} ofItemAtPath:old.path error:NULL]);
+    [GLDurableOutbox keepAudioAtURL:old reason:@"c" inDirectory:[self kept] now:now];
+    NSMutableSet *contents = [NSMutableSet set];
+    for (NSString *name in [self keptNames]) [contents addObject:[self keptContents:name]];
+    XCTAssertEqualObjects(contents, ([NSSet setWithObjects:@"29-days", @"old-recording", nil]));
+}
+
+- (void)testKeepLeavesTheOriginalWhenTheMoveFails {
+    NSURL *url = [self clip:@"audio-bytes"];
+    // A plain file where the kept directory should be: it can't be created, so the move can't happen.
+    XCTAssertTrue([@"x" writeToURL:[self kept] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
+    XCTAssertFalse([GLDurableOutbox keepAudioAtURL:url reason:@"cancelled" inDirectory:[self kept] now:[NSDate date]]);
+    XCTAssertEqualObjects([NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL], @"audio-bytes");
+}
+
+- (void)testKeepRemovesAnEmptyFile {
+    NSURL *url = [self clip:@""];
+    XCTAssertTrue([GLDurableOutbox keepAudioAtURL:url reason:@"empty" inDirectory:[self kept] now:[NSDate date]]);
+    XCTAssertFalse([[NSFileManager defaultManager] fileExistsAtPath:url.path]);
+    XCTAssertEqual([self keptNames].count, 0u);
+}
+
+- (void)testRemovingAVoiceItemKeepsItsAudio {
+    NSString *session = [GLVoiceRecordings enqueueRecordingAtURL:[self clip:@"session-bytes"] outbox:self.outbox lang:nil launchId:@"L1" recovered:NO error:NULL];
+    NSString *journal = [GLVoiceRecordings enqueueJournalVoiceAtURL:[self clip:@"journal-bytes"] filename:@"j.m4a" outbox:self.outbox error:NULL];
+    [self.outbox removeItemID:session];
+    [self.outbox removeItemID:journal];
+    XCTAssertEqual(self.outbox.items.count, 0u);
+    NSMutableSet *contents = [NSMutableSet set];
+    for (NSString *name in [self keptNames]) [contents addObject:[self keptContents:name]];
+    XCTAssertEqualObjects(contents, ([NSSet setWithObjects:@"session-bytes", @"journal-bytes", nil]));
+}
+
+- (void)testRemovingANonAudioItemKeepsNothing {
+    NSString *itemID = [self.outbox enqueueKind:@"journal-note" path:@"/drop" headers:@{} body:[@"text" dataUsingEncoding:NSUTF8StringEncoding]
+                                           meta:nil keepResult:NO acceptedStatuses:nil error:NULL];
+    [self.outbox removeItemID:itemID];
+    XCTAssertNil([self.outbox bodyDataForItemID:itemID]);
+    XCTAssertEqual([self keptNames].count, 0u);
+}
+
+- (void)testKeptRecordingsAreNotRecoveredAgain {
+    [GLDurableOutbox keepAudioAtURL:[self clip:@"audio-bytes"] reason:@"cancelled" inDirectory:[self kept] now:[NSDate date]];
+    XCTAssertEqual([GLVoiceRecordings recoverRecordingsInDirectory:self.recordings outbox:self.outbox], 0u);
+    XCTAssertEqual([GLVoiceRecordings recoverRecordingsInDirectory:[self kept] outbox:self.outbox], 0u);
+    XCTAssertEqual(self.outbox.items.count, 0u);
+}
+
 @end

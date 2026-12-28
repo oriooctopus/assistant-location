@@ -13,6 +13,7 @@ NSString *const GLDurableOutboxStateCompleted = @"completed";
 // /drop bodies larger than the threshold go to /drop/chunk in kGLDurableChunkSize pieces.
 static const unsigned long long kGLDurableChunkThreshold = 2 * 1024 * 1024;
 static const unsigned long long kGLDurableChunkSize = 1024 * 1024;
+static const NSTimeInterval kGLKeptAudioSeconds = 30 * 24 * 60 * 60;
 
 @implementation GLDurableOutbox {
     NSURL *_directory;
@@ -62,6 +63,19 @@ static const NSDataWritingOptions kWriteOptions = NSDataWritingAtomic | NSDataWr
 }
 
 - (void)deleteFilesForID:(NSString *)itemID {
+    NSData *manifest = [NSData dataWithContentsOfURL:[self manifestURLForID:itemID]];
+    id item = manifest ? [NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL] : nil;
+    if ([item isKindOfClass:[NSDictionary class]] && [item[@"kind"] hasSuffix:@"-voice"]) {
+        // Kept beside this outbox's directory, which in the app is Application Support/VoiceKept. The body is
+        // then gone from here (or, if the move failed, stays), so the removal below never deletes the audio.
+        NSURL *kept = [[_directory URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"VoiceKept" isDirectory:YES];
+        if (![GLDurableOutbox keepAudioAtURL:[self bodyURLForID:itemID] reason:item[@"kind"] inDirectory:kept now:[NSDate date]]) {
+            for (NSURL *url in @[[self manifestURLForID:itemID], [self resultURLForID:itemID], [self chunkURLForID:itemID]]) {
+                [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+            }
+            return;
+        }
+    }
     for (NSURL *url in @[[self manifestURLForID:itemID], [self bodyURLForID:itemID], [self resultURLForID:itemID], [self chunkURLForID:itemID]]) {
         [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
     }
@@ -144,6 +158,41 @@ static BOOL GLDurableManifestIsValid(id item) {
 }
 
 #pragma mark - Public
+
++ (NSURL *)keptAudioDirectory {
+    return [[[self defaultDirectory] URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"VoiceKept" isDirectory:YES];
+}
+
++ (BOOL)keepAudioAtURL:(NSURL *)url reason:(NSString *)reason {
+    return [self keepAudioAtURL:url reason:reason inDirectory:[self keptAudioDirectory] now:[NSDate date]];
+}
+
++ (BOOL)keepAudioAtURL:(NSURL *)url reason:(NSString *)reason inDirectory:(NSURL *)directory now:(NSDate *)now {
+    NSFileManager *files = [NSFileManager defaultManager];
+    if (![files fileExistsAtPath:url.path]) return YES;
+    NSDictionary *attributes = [files attributesOfItemAtPath:url.path error:NULL];
+    if (attributes && [attributes[NSFileSize] unsignedLongLongValue] == 0) {
+        [files removeItemAtURL:url error:NULL];
+        return YES;
+    }
+    // The keep time lives in the name: a move preserves the file's mtime, which says when it was recorded.
+    NSString *extension = [url.pathExtension isEqualToString:@"body"] ? @"m4a" : url.pathExtension;
+    NSString *name = [NSString stringWithFormat:@"%lld-%@-%@.%@", (long long)now.timeIntervalSince1970, reason,
+                                                NSUUID.UUID.UUIDString, extension];
+    NSError *error = nil;
+    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&error]
+        || ![files moveItemAtURL:url toURL:[directory URLByAppendingPathComponent:name] error:&error]) {
+        GLLog(@"could not keep %@ (%@), left in place: %@", url.lastPathComponent, reason, error);
+        return NO;
+    }
+    for (NSString *entry in [files contentsOfDirectoryAtPath:directory.path error:NULL]) {
+        long long keptAt = entry.longLongValue; // 0 for anything not named by this method: leave it alone
+        if (keptAt > 0 && now.timeIntervalSince1970 - keptAt > kGLKeptAudioSeconds) {
+            [files removeItemAtURL:[directory URLByAppendingPathComponent:entry] error:NULL];
+        }
+    }
+    return YES;
+}
 
 + (NSURL *)defaultDirectory {
     NSError *error = nil;

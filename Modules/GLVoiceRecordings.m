@@ -61,6 +61,7 @@ static NSString *const kErrorDomain = @"GLVoiceRecordings";
                             retryTransient:YES
                                      error:error];
     if (!itemID) return nil;
+    // A plain delete: the outbox body is a byte-for-byte copy, and it is kept when the item is removed.
     [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
     return itemID;
 }
@@ -85,6 +86,7 @@ static NSString *const kErrorDomain = @"GLVoiceRecordings";
                             retryTransient:YES
                                      error:error];
     if (!itemID) return nil;
+    // A plain delete: the outbox body is a byte-for-byte copy, and it is kept when the item is removed.
     [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
     return itemID;
 }
@@ -99,7 +101,7 @@ static NSString *const kErrorDomain = @"GLVoiceRecordings";
         if ([self enqueueRecordingAtURL:file outbox:outbox lang:nil launchId:nil recovered:YES error:&error]) {
             queued++;
         } else if ([error.domain isEqualToString:kErrorDomain]) {
-            [[NSFileManager defaultManager] removeItemAtURL:file error:NULL]; // an empty recording has nothing to keep
+            [GLDurableOutbox keepAudioAtURL:file reason:@"empty"]; // zero-byte: nothing to keep, so it is removed
         } else {
             NSLog(@"GLVoiceRecordings: could not queue %@, leaving it for the next launch: %@", name, error.localizedDescription);
         }

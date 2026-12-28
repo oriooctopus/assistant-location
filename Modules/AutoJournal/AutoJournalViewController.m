@@ -28,9 +28,9 @@ static const CGFloat kAttachThumbnailSize = 60;
 
 // Live transcript preview (never saved): the tail shown under the status line, and the PT toggle's persisted state.
 static NSString *const kLivePTDefaultsKey = @"AutoJournalLivePT";
-static const NSUInteger kLiveTailCharacters = 100;
-// Option E ("Calm Center"): captions are 17pt English over 16pt Portuguese, two lines each, reserved from the
-// record tap. Line heights are the mockup's (font + 5).
+static const NSUInteger kLiveTailCharacters = 300; // fills the PT half; re-translated every pause, and Azure bills per character
+// Captions are 17pt English over 16pt Portuguese. They fill the space between the status line and the Cancel /
+// Save row (split in half when PT is on) and scroll back to the start. Line heights are the mockup's (font + 5).
 static const CGFloat kLiveENLine = 22;
 static const CGFloat kLivePTLine = 21;
 static const CGFloat kLivePTGap = 8;    // English -> PT preview
@@ -102,6 +102,77 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
     [super setText:text];
     BOOL stateOnly = [@[@"Tap to record", @"Recording…", @"Recording tweet…", @"Paused"] containsObject:text];
     self.textColor = stateOnly ? [UIColor clearColor] : [GLTheme textSecondaryColor];
+}
+@end
+
+// One live caption: a read-only scrolling text view that stays on the newest words unless the user has scrolled
+// back, and resumes following when he returns to the bottom. Its accessibility label says which of the two it is
+// (XCUITest can't read the scroll position). The owner forwards -scrollViewDidScroll: to -noteScroll.
+@interface AutoJournalCaptionView : UITextView
+@property(nonatomic, strong) UIFont *captionFont; // kept here: UITextView forgets .font when its text goes empty
+@property(nonatomic, assign) CGFloat captionLineHeight;
+- (void)setCaption:(NSString *)caption color:(UIColor *)color;
+- (void)noteScroll;
+@end
+
+@implementation AutoJournalCaptionView {
+    BOOL _scrolledBack;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer {
+    if ((self = [super initWithFrame:frame textContainer:textContainer])) {
+        self.editable = NO;
+        self.selectable = NO;
+        self.scrollsToTop = NO;
+        self.backgroundColor = [UIColor clearColor];
+        self.textContainerInset = UIEdgeInsetsZero;
+        self.textContainer.lineFragmentPadding = 0;
+        (void)self.layoutManager; // TextKit 1: contentSize is exact, not an estimate
+    }
+    return self;
+}
+
+- (CGFloat)newestOffset { return MAX(0, self.contentSize.height - self.bounds.size.height); }
+
+- (void)setCaption:(NSString *)caption color:(UIColor *)color {
+    if (caption.length == 0) _scrolledBack = NO;
+    CGPoint offset = self.contentOffset;
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.alignment = NSTextAlignmentCenter;
+    style.minimumLineHeight = self.captionLineHeight;
+    style.maximumLineHeight = self.captionLineHeight;
+    self.attributedText = [[NSAttributedString alloc] initWithString:caption attributes:@{
+        NSFontAttributeName: self.captionFont, NSForegroundColorAttributeName: color, NSParagraphStyleAttributeName: style,
+    }];
+    [self.layoutManager ensureLayoutForTextContainer:self.textContainer];
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+    if (_scrolledBack) self.contentOffset = CGPointMake(0, MIN(offset.y, [self newestOffset]));
+    [self followNewest];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [self followNewest];
+}
+
+- (void)followNewest {
+    if (!_scrolledBack && !self.isTracking && fabs(self.contentOffset.y - [self newestOffset]) > 0.5) {
+        self.contentOffset = CGPointMake(0, [self newestOffset]);
+    }
+    [self updateScrollLabel];
+}
+
+- (void)noteScroll {
+    if (self.isDragging || self.isDecelerating) {
+        _scrolledBack = self.contentOffset.y < [self newestOffset] - self.captionLineHeight / 2;
+    }
+    [self updateScrollLabel];
+}
+
+- (void)updateScrollLabel {
+    BOOL newest = self.contentOffset.y >= [self newestOffset] - self.captionLineHeight / 2;
+    self.accessibilityLabel = newest ? @"Transcript, newest" : @"Transcript, earlier";
 }
 @end
 
@@ -320,14 +391,15 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 @property(nonatomic, strong) AutoJournalLiveTranscriber *liveTranscriber;
 @property(nonatomic, strong) AutoJournalLiveTranslator *liveTranslator;
 @property(nonatomic, strong) UIView *liveContainer;
-@property(nonatomic, assign) CGFloat lastLiveWidth; // width the captions were last fitted to; a change re-fits (rotation, split view)
-@property(nonatomic, strong) UILabel *liveLabel;
-@property(nonatomic, strong) UILabel *livePTLabel;
+@property(nonatomic, strong) NSLayoutConstraint *liveBottomConstraint; // above the attach row, or above Retry
+@property(nonatomic, strong) NSLayoutConstraint *liveFullConstraint;  // English fills the container (PT off)
+@property(nonatomic, strong) NSLayoutConstraint *liveSplitConstraint; // English is the top half (PT on)
+@property(nonatomic, strong) AutoJournalCaptionView *liveCaption;
+@property(nonatomic, strong) AutoJournalCaptionView *livePTCaption;
 @property(nonatomic, strong) UIActivityIndicatorView *livePTSpinner;
 @property(nonatomic, strong) UIButton *ptToggle;
 @property(nonatomic, strong) UIView *ptChip;
 @property(nonatomic, strong) UILabel *ptChipLabel;
-@property(nonatomic, strong) NSLayoutConstraint *liveHeightConstraint;
 @property(nonatomic, strong) NSLayoutConstraint *recordCenterYConstraint;
 @property(nonatomic, strong) NSLayoutConstraint *recordSizeConstraint;
 // Level meter (between the record button and the timer). Its height and the two gaps around it are toggled
@@ -423,14 +495,6 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 }
 
 #pragma mark - Layout
-
-// The captions are fitted to the guide width; the first render can run before layout has a width, and a
-// rotation changes it, so re-fit whenever it differs from what they were last fitted to.
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    CGFloat w = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32 - 2;
-    if (w > 0 && fabs(w - self.lastLiveWidth) > 0.5) [self renderLiveTranscript];
-}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -860,9 +924,6 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
         [self.liveContainer.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:6],
         [self.liveContainer.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
         [self.liveContainer.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
-        self.liveHeightConstraint,
-
-        [self.retryButton.topAnchor constraintEqualToAnchor:self.liveContainer.bottomAnchor constant:6],
         [self.retryButton.centerXAnchor constraintEqualToAnchor:guide.centerXAnchor],
         [self.retryButton.heightAnchor constraintEqualToConstant:44],
 
@@ -949,7 +1010,7 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     for (UIView *view in self.voiceModeViews) view.hidden = !isVoice;
     for (UIView *view in self.textModeViews) view.hidden = isVoice;
     [self setDraftBannerHidden:!(isVoice && self.restoredFromDraft)];
-    if (isVoice) [self updateRetryButton]; else self.retryButton.hidden = YES;
+    if (isVoice) [self updateRetryButton]; else [self setRetryHidden:YES];
 
     // The attach row (Option B) is one shared view pinned in a different
     // slot per mode -- swap which constraint set is live rather than
@@ -1315,7 +1376,7 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     if (flag) return; // Segment finalized fine; pause/save flow tracks it -- no auto-upload here anymore.
     NSString *failedPath = recorder.url.path;
     [self.segmentPaths removeObject:failedPath];
-    [[NSFileManager defaultManager] removeItemAtPath:failedPath error:nil];
+    [GLDurableOutbox keepAudioAtURL:recorder.url reason:@"failed-segment"];
     [self persistDraftMetadata];
     self.statusLabel.text = @"Recording failed before it could be saved.";
 }
@@ -1353,11 +1414,11 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
             strongSelf.saveButton.enabled = YES;
             return;
         }
-        // The segments are merged into mergedPath now, so the raw pieces can
-        // go; keeping only the merged file means a killed-mid-retry app
-        // still has exactly one durable file to resume from.
+        // The segments are merged into mergedPath now, so the raw pieces leave
+        // the draft; keeping only the merged file there means a killed-mid-retry
+        // app still has exactly one durable file to resume from.
         for (NSString *segPath in strongSelf.segmentPaths) {
-            [[NSFileManager defaultManager] removeItemAtPath:segPath error:nil];
+            [GLDurableOutbox keepAudioAtURL:[NSURL fileURLWithPath:segPath] reason:@"merged-segment"];
         }
         strongSelf.segmentPaths = [NSMutableArray arrayWithObject:mergedPath];
         [strongSelf persistDraftMetadata];
@@ -1456,7 +1517,6 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 
     NSString *mergedPath = [[self draftsDirectoryURL] URLByAppendingPathComponent:
         [NSString stringWithFormat:@"merged-%@.m4a", [[NSUUID UUID] UUIDString]]].path;
-    [[NSFileManager defaultManager] removeItemAtPath:mergedPath error:nil];
 
     AVAssetExportSession *export = [[AVAssetExportSession alloc] initWithAsset:composition
                                                                      presetName:AVAssetExportPresetAppleM4A];
@@ -1596,7 +1656,13 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 
 /// Retry shows exactly while the box has refused a journal item.
 - (void)updateRetryButton {
-    self.retryButton.hidden = [self rejectedJournalItemIDs].count == 0;
+    [self setRetryHidden:[self rejectedJournalItemIDs].count == 0];
+}
+
+/// The captions end above Retry while it shows, and take its room back when it does not.
+- (void)setRetryHidden:(BOOL)hidden {
+    self.retryButton.hidden = hidden;
+    self.liveBottomConstraint.constant = hidden ? -8 : -52; // 52: 2 under the button, its 44, 6 over it
 }
 
 #pragma mark - Title slug
@@ -1747,7 +1813,7 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 
 - (void)deleteAllSegmentsAndDraftMetadata {
     for (NSString *path in self.segmentPaths) {
-        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+        [GLDurableOutbox keepAudioAtURL:[NSURL fileURLWithPath:path] reason:@"cancelled"];
     }
     [[NSFileManager defaultManager] removeItemAtURL:[self draftMetadataURL] error:nil];
     self.restoredFromDraft = NO;
@@ -1803,7 +1869,7 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     for (NSString *itemID in [self rejectedJournalItemIDs]) {
         [[GLDurableOutbox shared] retryRejectedItemID:itemID];
     }
-    self.retryButton.hidden = YES;
+    [self setRetryHidden:YES];
     self.statusLabel.text = @"Retrying upload…";
     [self flushJournalOutbox];
 }
@@ -1832,7 +1898,8 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     self.liveTranslator.onUpdate = ^(NSString *translated, NSString *error, BOOL loading) {
         AutoJournalViewController *s = weakSelf;
         if (s.liveInjected) return;
-        s.livePTText = translated;
+        // While the next translation is on its way the previous one stays on screen (and scrollable).
+        if (!loading) s.livePTText = translated;
         s.livePTError = error;
         s.livePTLoading = loading;
         [s renderLiveTranscript];
@@ -1844,25 +1911,21 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     self.liveContainer.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.liveContainer];
 
-    self.liveLabel = [[UILabel alloc] init];
-    self.liveLabel.font = [UIFont systemFontOfSize:17];
-    self.liveLabel.textColor = [GLTheme textPrimaryColor];
-    self.liveLabel.textAlignment = NSTextAlignmentCenter;
-    self.liveLabel.numberOfLines = 0; // unlimited on purpose: the text is pre-fitted to 2 lines, and if that ever failed the taller frame shows it (UITest) instead of UIKit silently truncating
-    self.liveLabel.lineBreakMode = NSLineBreakByWordWrapping; // the text is pre-fitted to 2 lines (-fittedLiveText...), so UIKit never adds its own "…"
-    self.liveLabel.accessibilityIdentifier = @"AutoJournalLiveLabel";
-    self.liveLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.liveContainer addSubview:self.liveLabel];
+    self.liveCaption = [[AutoJournalCaptionView alloc] init];
+    self.liveCaption.captionFont = [UIFont systemFontOfSize:17];
+    self.liveCaption.captionLineHeight = kLiveENLine;
+    self.liveCaption.delegate = self;
+    self.liveCaption.accessibilityIdentifier = @"AutoJournalLiveLabel";
+    self.liveCaption.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.liveContainer addSubview:self.liveCaption];
 
-    self.livePTLabel = [[UILabel alloc] init];
-    self.livePTLabel.font = [UIFont systemFontOfSize:16];
-    self.livePTLabel.textColor = [GLTheme textSecondaryColor];
-    self.livePTLabel.textAlignment = NSTextAlignmentCenter;
-    self.livePTLabel.numberOfLines = 0; // see liveLabel
-    self.livePTLabel.lineBreakMode = NSLineBreakByWordWrapping; // pre-fitted like liveLabel
-    self.livePTLabel.accessibilityIdentifier = @"AutoJournalLivePTLabel";
-    self.livePTLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.liveContainer addSubview:self.livePTLabel];
+    self.livePTCaption = [[AutoJournalCaptionView alloc] init];
+    self.livePTCaption.captionFont = [UIFont systemFontOfSize:16];
+    self.livePTCaption.captionLineHeight = kLivePTLine;
+    self.livePTCaption.delegate = self;
+    self.livePTCaption.accessibilityIdentifier = @"AutoJournalLivePTLabel";
+    self.livePTCaption.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.liveContainer addSubview:self.livePTCaption];
 
     self.livePTSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
     self.livePTSpinner.hidesWhenStopped = YES;
@@ -1913,19 +1976,25 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     NSString *levelsEnv = [[NSProcessInfo processInfo] environment][@"UITEST_JOURNAL_LEVELS"];
     if (levelsEnv) self.injectedLevels = [AutoJournalLiveText decibelListFromString:levelsEnv];
 
-    self.liveHeightConstraint = [self.liveContainer.heightAnchor constraintEqualToConstant:0];
+    // PT is always the bottom half (hidden when off); English ends at the container's bottom or above PT.
+    self.liveFullConstraint = [self.liveCaption.bottomAnchor constraintEqualToAnchor:self.liveContainer.bottomAnchor];
+    self.liveSplitConstraint = [self.liveCaption.bottomAnchor constraintEqualToAnchor:self.livePTCaption.topAnchor constant:-kLivePTGap];
     [NSLayoutConstraint activateConstraints:@[
-        [self.liveLabel.topAnchor constraintEqualToAnchor:self.liveContainer.topAnchor],
-        [self.liveLabel.leadingAnchor constraintEqualToAnchor:self.liveContainer.leadingAnchor],
-        [self.liveLabel.trailingAnchor constraintEqualToAnchor:self.liveContainer.trailingAnchor],
-        // Fixed offset (not liveLabel.bottom) so a 1-line English preview does not pull the PT line up.
-        [self.livePTLabel.topAnchor constraintEqualToAnchor:self.liveContainer.topAnchor
-                                                   constant:2 * kLiveENLine + kLivePTGap],
-        [self.livePTLabel.leadingAnchor constraintEqualToAnchor:self.liveContainer.leadingAnchor],
-        [self.livePTLabel.trailingAnchor constraintEqualToAnchor:self.liveContainer.trailingAnchor],
+        [self.liveCaption.topAnchor constraintEqualToAnchor:self.liveContainer.topAnchor],
+        [self.liveCaption.leadingAnchor constraintEqualToAnchor:self.liveContainer.leadingAnchor],
+        [self.liveCaption.trailingAnchor constraintEqualToAnchor:self.liveContainer.trailingAnchor],
+        self.liveFullConstraint,
+        [self.livePTCaption.heightAnchor constraintEqualToAnchor:self.liveContainer.heightAnchor multiplier:0.5 constant:-kLivePTGap / 2],
+        [self.livePTCaption.bottomAnchor constraintEqualToAnchor:self.liveContainer.bottomAnchor],
+        [self.livePTCaption.leadingAnchor constraintEqualToAnchor:self.liveContainer.leadingAnchor],
+        [self.livePTCaption.trailingAnchor constraintEqualToAnchor:self.liveContainer.trailingAnchor],
         [self.livePTSpinner.centerXAnchor constraintEqualToAnchor:self.liveContainer.centerXAnchor],
-        [self.livePTSpinner.centerYAnchor constraintEqualToAnchor:self.livePTLabel.topAnchor constant:kLivePTLine / 2],
+        [self.livePTSpinner.centerYAnchor constraintEqualToAnchor:self.livePTCaption.topAnchor constant:kLivePTLine / 2],
     ]];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    if ([scrollView isKindOfClass:[AutoJournalCaptionView class]]) [(AutoJournalCaptionView *)scrollView noteScroll];
 }
 
 - (void)styleLivePTToggle {
@@ -1997,36 +2066,28 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
 - (void)renderLiveTranscript {
     BOOL isVoice = self.modeControl.selectedSegmentIndex == 0;
     BOOL active = self.recordingState != AutoJournalRecordingStateIdle;
-    // Fitted by measurement to the real label width (same guide the label constraints use), so each caption is
-    // exactly its newest words in <= 2 lines with a single leading "…".
-    CGFloat liveWidth = self.view.safeAreaLayoutGuide.layoutFrame.size.width - 32 - 2;
-    self.lastLiveWidth = liveWidth;
-    NSString *tail = self.liveError ?: [AutoJournalLiveText tailOfText:self.liveFullText fittingLines:2 width:liveWidth font:self.liveLabel.font];
-    BOOL showPT = self.livePTOn && (self.livePTText.length > 0 || self.livePTError.length > 0 || self.livePTLoading);
-    // The block and the shrunken record button are reserved from the tap that starts recording, so nothing
-    // below moves when words arrive or a line wraps: always 2 English lines, plus 2 PT lines when PT is on.
+    // The container's height comes from constraints alone, so nothing moves as words arrive.
     BOOL visible = isVoice && active;
+    NSString *english = self.liveError ?: self.liveFullText;
+    NSString *portuguese = self.livePTError ?: (self.livePTText ?: @"");
 
-    self.liveLabel.text = tail;
-    self.liveLabel.textColor = self.liveError ? [GLTheme textSecondaryColor] : [GLTheme textPrimaryColor];
-    // The translation of the 100-char English tail runs longer than it, and a multi-line UILabel applies
-    // TruncatingHead to its LAST line only, which showed "…mercado e …almoço" mid-text in the sim
-    // screenshot. Cutting the PT text to the same tail keeps it within the two lines, newest words kept.
-    self.livePTLabel.text = self.livePTError
-        ?: (self.livePTText ? [AutoJournalLiveText tailOfText:self.livePTText fittingLines:2 width:liveWidth font:self.livePTLabel.font] : nil);
-    self.livePTLabel.hidden = !showPT;
-    if (self.livePTLoading) [self.livePTSpinner startAnimating]; else [self.livePTSpinner stopAnimating];
-
-    CGFloat height = 0;
-    if (visible) {
-        height = 2 * kLiveENLine;
-        if (self.livePTOn) height += kLivePTGap + 2 * kLivePTLine;
-    }
     self.liveContainer.hidden = !visible;
-    self.liveHeightConstraint.constant = height;
+    // Deactivate before activating: both pin the English bottom.
+    if (self.livePTOn) {
+        self.liveFullConstraint.active = NO;
+        self.liveSplitConstraint.active = YES;
+    } else {
+        self.liveSplitConstraint.active = NO;
+        self.liveFullConstraint.active = YES;
+    }
+    self.livePTCaption.hidden = !self.livePTOn;
+    [self.view layoutIfNeeded]; // the captions need their size before they can follow the newest words
+    [self.liveCaption setCaption:english color:self.liveError ? [GLTheme textSecondaryColor] : [GLTheme textPrimaryColor]];
+    [self.livePTCaption setCaption:portuguese color:[GLTheme textSecondaryColor]];
+    if (self.livePTOn && self.livePTLoading && portuguese.length == 0) [self.livePTSpinner startAnimating];
+    else [self.livePTSpinner stopAnimating];
 
-    // Option E: the same 96pt record button idle and active; it only rides up when recording starts so the
-    // captions fit under it. Reserved from the record tap, so nothing moves when words arrive or a line wraps.
+    // Option E: the same 96pt record button at the same place idle and active.
     self.recordCenterYConstraint.constant = visible ? kRecordActiveOffset : kRecordIdleOffset;
 
     // The title field and both switches collapse into the one quiet summary line while recording/paused. They are
@@ -2196,8 +2257,12 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
     // Each set anchors the row from ONE fixed neighbor (cancelButton.top
     // for voice, saveNoteButton.top for text) and lets attachRowHeightConstraint
     // determine the other edge, so toggling the height never fights these.
+    // Voice only: the captions fill from the status line down to the strip (or to Retry, just above the strip).
+    self.liveBottomConstraint = [self.liveContainer.bottomAnchor constraintEqualToAnchor:self.attachRow.topAnchor constant:-8];
     self.attachRowVoiceConstraints = @[
         [self.attachRow.bottomAnchor constraintEqualToAnchor:self.cancelButton.topAnchor constant:-8],
+        self.liveBottomConstraint,
+        [self.retryButton.bottomAnchor constraintEqualToAnchor:self.attachRow.topAnchor constant:-2],
     ];
     self.attachRowTextConstraints = @[
         [self.attachRow.bottomAnchor constraintEqualToAnchor:self.saveNoteButton.topAnchor constant:-16],
