@@ -96,7 +96,7 @@ static NSData *Bytes(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEnco
     XCTestExpectation *done = [self expectationWithDescription:@"check"];
     __block BOOL activated = NO;
     [updater checkWithCompletion:^(BOOL a) { activated = a; [done fulfill]; }];
-    [self waitForExpectationsWithTimeout:60 handler:nil];
+    [self waitForExpectationsWithTimeout:300 handler:nil]; // a just-booted CI simulator took 67 s over the first utility-queue fetch
     return activated;
 }
 
