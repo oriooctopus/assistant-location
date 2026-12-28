@@ -1795,9 +1795,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .im.u .thwho{display:block;font-size:12px;font-weight:700;opacity:.65;margin-bottom:2px}
 
 /* After a fight: the question sheet (it opens over Home, To-dos and the fight page, so its styles sit on the sheet) and the fight page row. */
-.sheetlayer .bs.aft .seg{display:flex;flex:none;height:52px;border:2px solid #5e5e5e;border-radius:26px;padding:2px;margin:6px 0 16px}
-.sheetlayer .bs.aft .seg span{flex:1;display:flex;align-items:center;justify-content:center;border-radius:22px;font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:#bdbdbd;cursor:pointer}
+.sheetlayer .bs.aft .seg{display:flex;flex:none;height:52px;gap:10px;border:0;padding:0;margin:6px 0 16px}
+.sheetlayer .bs.aft .seg span{flex:1;border:2px solid #5e5e5e;display:flex;align-items:center;justify-content:center;border-radius:26px;font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:#fff;cursor:pointer}
 .sheetlayer .bs.aft .chips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:6px 0 20px}
 .sheetlayer .bs.aft .lk{height:44px;border-radius:22px;justify-content:center;padding:0;font-size:16px}
 .sheetlayer .bs.aft .acts .save{margin:0 0 10px!important}
-.sheetlayer .bs.aft h3{font-size:19px}
+.sheetlayer .bs.aft .bsh{gap:12px}
+.sheetlayer .bs.aft h3{font-size:17px;min-width:0}
+/* The sheet also opens from To-dos and the fight page, where the .pts-scoped close button style doesn't reach. */
+.sheetlayer .bs.aft .xb{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid #5e5e5e;display:flex;align-items:center;justify-content:center;font-weight:700}

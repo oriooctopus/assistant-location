@@ -406,7 +406,7 @@ function theirTodos() { return openTodos(L('todos').filter(function (x) { return
 function afterRows(cls) {
   var due = St.dueAfter();
   return { n: due.length, html: due.map(function (mk) {
-    var sub = 'Fight &middot; ' + dayName(C.localDay(C.ms(mk.at), tz())), a = 'data-a="aftopen:' + mk.id + '"';
+    var sub = 'Fight &middot; ' + dayName(C.localDay(C.ms(mk.at), tz())) + ' ' + fmtTime(C.ms(mk.at)).replace(' ', ''), a = 'data-a="aftopen:' + mk.id + '"';
     if (cls === 'nc') return '<div class="nc upck aftdue" ' + a + '><div class="mid"><p class="s">' + sub + '</p><p class="x">Still fighting?</p></div>' + ic('chevr', 'chv') + '</div>';
     return '<div class="td-row upck aftdue" ' + a + '><span class="om"></span><div class="tx"><p>Still fighting?</p><small>' + sub + '</small></div>' + ic('chevr', 'chv') + '</div>';
   }).join('') };
@@ -427,7 +427,7 @@ function afterHtml(mk) {
   if (a && a.doneAt) text = a.points + ' negative point' + (a.points === 1 ? '' : 's');
   else if (a && a.log.length && next > now()) {
     var d = C.localDay(next, tz());
-    text = (a.log[a.log.length - 1].ans === 'fighting' ? 'Still fighting' : 'Not warm') + ' &middot; asks ' + dayName(d) + ' ' + fmtTime(next).replace(' ', '');
+    text = (a.log[a.log.length - 1].ans === 'fighting' ? 'Still fighting' : 'Not warm') + ' &middot; again ' + dayName(d) + ' ' + fmtTime(next).replace(' ', '');
   }
   return '<section class="jm aftsec"><p class="lab">After the fight</p><div class="srow" data-a="aftopen:' + mk.id + '"><span>' + text + '</span>' + ic('chevr', 'sm chv') + '</div></section>';
 }

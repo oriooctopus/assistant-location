@@ -110,7 +110,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   test('Home row, No, Yes, suggested points, Save, POST; then the fight page shows +3 and an edit resends', async () => {
     const { context, page, api, sent } = await open();
-    assert.match(await page.textContent('.aftdue'), /Fight · \w{3}.*Still fighting\?/);
+    assert.match(await page.textContent('.aftdue'), /Fight · \w{3} \d+:\d\d[ap]m.*Still fighting\?/);
     assert.match(await page.textContent('.nd .lab'), /To do · 1/);
     await page.click('.aftdue');
     assert.equal(await title(page), 'Still fighting?');
@@ -161,7 +161,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       const n = (await scheduled(page)).filter((x) => x.id === 'fu-f1').pop();
       assert.deepEqual([n.title, n.body, n.route], ['After the fight', 'Still fighting?', 'after/f1']);
       await openFight(page);
-      assert.match((await page.textContent('.aftsec .srow')).trim(), new RegExp('^' + label + ' · asks \\w{3} \\d+:\\d\\d[ap]m$'));
+      assert.match((await page.textContent('.aftsec .srow')).trim(), new RegExp('^' + label + ' · again \\w{3} \\d+:\\d\\d[ap]m$'));
       assert.equal(api.posts.length, 0);
       await context.close();
     });
@@ -233,6 +233,8 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.locator('.aftdue').count(), 1);
     await page.click('[data-a="tab:todo"]');
     await page.click('.td-row.aftdue');
+    const x = await page.locator('.bs.aft .xb').boundingBox();
+    assert.deepEqual([x.width, x.height], [44, 44], 'the close button keeps its size outside Home');
     assert.equal(await title(page), 'Still fighting?');
     await page.click('[data-a="aftfight:no"]');
     await page.click('[data-a="aftwarm:yes"]');
