@@ -7707,6 +7707,7 @@ function applyRoute(r, synced) {
   if (!S.session || !S.couple) { pendingRoute = r; return; }
   var m = /^held\/(.+)$/.exec(r);
   var rm = /^(nudge|challenge|fight|todo|after)\/(.+)$/.exec(r);
+  if (rm && rm[1] === 'after' && !C.isInsightsUser(St.me())) { tab('home'); return; } // Oliver only
   if (rm && !routeRowExists(rm[1], rm[2])) {
     // Sync once and retry; a row that still is not here means a stale link, so land on Today instead of a screen that throws.
     if (synced) { tab('home'); return; }

@@ -247,6 +247,18 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
+  test('Esme: a fight that is due shows no row, and the after/ route opens nothing', async () => {
+    const { context, page, api } = await open({ me: ESME, markers: [marker('f1', 26)] });
+    await page.waitForSelector('.nd');
+    assert.equal(await page.locator('.aftdue').count(), 0);
+    await page.evaluate(() => window.cycleNative.route('after/f1'));
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('.bs.aft').count(), 0);
+    assert.equal(await page.locator('.aftsec').count(), 0);
+    assert.equal(api.requests, 0);
+    await context.close();
+  });
+
   test('Esme: no row, no section, the old follow-up notification, and no /fight-points request', async () => {
     const f = marker('f1', 2, { logged_by: ESME });
     const { context, page, api } = await open({ me: ESME, markers: [f], priv: { fights: [{ id: 'f1', at: Date.parse(f.at), followed: false }] } });
