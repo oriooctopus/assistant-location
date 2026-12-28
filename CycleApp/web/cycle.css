@@ -681,7 +681,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .p2.tk,.p2.tk .scr{background:#000}
 .p2.tk main{padding:14px 22px 24px;gap:0}
 /* Text scrolled under the clock fades out instead of being cut by the flat strip. */
-.p2.tk.sc::before,.sc .p2.tk::before{height:calc(var(--st) + 26px);background:linear-gradient(#000 var(--st),rgba(0,0,0,0))}
+.p2.tk.sc::before,.sc .p2.tk::before{height:calc(var(--st) + 40px);background:linear-gradient(#000 var(--st),rgba(0,0,0,0))}
 .tkrep{margin:0;font-size:30px;font-weight:300;line-height:1.25;letter-spacing:-.01em;color:#e6e6e6;white-space:pre-wrap;overflow-wrap:anywhere}
 .tkrep.fresh{animation:tkin .5s ease-out both}
 @keyframes tkin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -1792,9 +1792,9 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 /* Recording screen: covers the app while a field records. The column is capped so it reads on a wide window. */
 .recv{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;background:#000;color:#fff;padding-top:max(env(safe-area-inset-top),14px)}
 .recv>*{width:100%;max-width:640px;box-sizing:border-box}
-.rvh{flex:none;padding:10px 22px 6px}
+.rvh{flex:none;padding:10px 22px 0}
 .rvt{font-size:15px;font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;color:var(--pk)}
-.rvbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:22px 22px 16px;-webkit-mask-image:linear-gradient(transparent,#000 22px);mask-image:linear-gradient(transparent,#000 22px);white-space:pre-wrap;overflow-wrap:anywhere}
+.rvbody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:36px 22px 16px;-webkit-mask-image:linear-gradient(transparent,#000 36px);mask-image:linear-gradient(transparent,#000 36px);white-space:pre-wrap;overflow-wrap:anywhere}
 .recv .rvtyped{margin:0 0 14px;font-size:18px;font-weight:300;line-height:1.4;color:#8c8c8c}
 .recv .rvlive{margin:0;font-size:26px;font-weight:300;line-height:1.35;color:#f0f0f0}
 .rvfoot{flex:none;display:flex;flex-direction:column;gap:12px;padding:10px 16px max(env(safe-area-inset-bottom),14px)}
@@ -1804,7 +1804,7 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .rvb.main{flex:1.6;background:var(--pk);color:#0a0a0a}
 .rvb .spin{width:22px;height:22px;border-radius:50%;border:2.5px solid rgba(10,10,10,.25);border-top-color:#0a0a0a;animation:micspin .7s linear infinite}
 /* Level bars and "No sound" share one fixed row, so nothing moves when either shows. */
-.meter{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.meter{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px}
 .meter:has([data-lvl]:not([hidden])){min-height:66px}
 .lvl{display:flex;align-items:center;justify-content:center;gap:3px;height:40px}
 .lvl i{width:4px;height:4px;border-radius:2px;background:#ff2e88}
@@ -1814,10 +1814,12 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .reclist{display:flex;flex-direction:column}
 .recrow{display:flex;align-items:center;gap:8px;min-height:68px;border-bottom:2px solid #2a2a2a}
 .rcm{flex:1;min-width:0}
-.rcm p,.rcm small{white-space:nowrap}
+.rcm p{white-space:nowrap}
+.recrow .ibtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer}
+.recrow .ibtn svg{width:24px;height:24px}
 .rcm p{margin:0;font-size:15px;font-weight:700}
 .rcm small{display:block;margin-top:3px;font-size:13px;color:#bdbdbd}
-.p2 .recrow .kc{flex:none;justify-content:center;min-width:62px;padding:0 11px;box-sizing:border-box;cursor:pointer}
+.p2 .recrow .kc{flex:none;justify-content:center;min-width:92px;padding:0 11px;box-sizing:border-box;cursor:pointer}
 .recrow .spin,.rcwait .spin{display:inline-block;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
 .recrow .kc.on .spin{border-top-color:#0a0a0a}
 .rcwait{text-align:center}

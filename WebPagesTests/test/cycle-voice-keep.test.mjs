@@ -595,10 +595,10 @@ test('Cancel leaves the box alone and uploads nothing; Recordings plays it and R
   await page.evaluate(() => { window.__plays = []; HTMLMediaElement.prototype.play = function () { window.__plays.push(this.src); window.__au = this; if (this.src.startsWith('data:audio/wav')) setTimeout(() => this.dispatchEvent(new Event('ended')), 20); return Promise.resolve(); }; });
   await page.click('[data-a^="recplay:"]');
   await page.waitForFunction(() => window.__plays.includes('data:audio/mp4;base64,QVVESU8='), null, { timeout: 5000 });
-  assert.equal(await page.textContent('[data-a^="recplay:"]'), 'Stop');
+  assert.equal(await page.getAttribute('[data-a^="recplay:"]', 'aria-label'), 'Stop');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-recordings.png') });
   await page.evaluate(() => window.__au.dispatchEvent(new Event('ended')));
-  assert.equal(await page.textContent('[data-a^="recplay:"]'), 'Play');
+  assert.equal(await page.getAttribute('[data-a^="recplay:"]', 'aria-label'), 'Play');
   said = 'the restored words';
   await page.click('[data-a^="recrestore:"]');
   await page.click('[data-a="openfight:fp"]');

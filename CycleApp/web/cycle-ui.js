@@ -1460,8 +1460,8 @@ function durText(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' 
 SCREEN.recordings = function () {
   var list = !ui.kept ? '<p class="rcwait" role="progressbar" aria-label="Loading"><span class="spin"></span></p>' : !ui.kept.length ? '<p class="empty">None</p>' : ui.kept.map(function (k) {
     var done = ui.restored[k.id];
-    return '<div class="recrow"><div class="rcm"><p>' + esc(fmtDay(C.localDay(k.at, tz()))) + '</p><small>' + fmtTime(k.at) + (k.seconds == null ? '' : ' &middot; ' + durText(k.seconds)) + (k.why === 'canceled' ? ' &middot; Canceled' : '') + '</small></div>' +
-      '<span class="kc" data-a="recplay:' + esc(k.id) + '">' + (ui.playing === k.id ? 'Stop' : 'Play') + '</span>' +
+    return '<div class="recrow"><div class="rcm"><p>' + fmtTime(k.at) + (k.seconds == null ? '' : ' &middot; ' + durText(k.seconds)) + '</p><small>' + esc(fmtDay(C.localDay(k.at, tz()))) + (k.why === 'canceled' ? ' &middot; Canceled' : '') + '</small></div>' +
+      ibtn('recplay:' + esc(k.id), ui.playing === k.id ? 'i-stop' : 'i-play', ui.playing === k.id ? 'Stop' : 'Play') +
       (done === 'busy' ? '<span class="kc"><span class="spin"></span></span>' : done ? '<span class="kc on" data-a="openfight:' + esc(done) + '">Open</span>' : '<span class="kc" data-a="recrestore:' + esc(k.id) + '">Restore</span>') + '</div>';
   }).join('');
   return phone('p2 dl', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Recordings</h2></div></header><div class="reclist">' + list + '</div>');

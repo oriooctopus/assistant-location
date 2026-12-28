@@ -111,6 +111,7 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
 @interface AutoJournalCaptionView : UITextView
 @property(nonatomic, strong) UIFont *captionFont; // kept here: UITextView forgets .font when its text goes empty
 @property(nonatomic, assign) CGFloat captionLineHeight;
+@property(nonatomic, assign) BOOL sitsAtBottom; // a caption shorter than the view sits at its bottom edge, next to what is below it
 - (void)setCaption:(NSString *)caption color:(UIColor *)color;
 - (void)noteScroll;
 @end
@@ -154,7 +155,15 @@ static const NSTimeInterval kLevelInterval = 0.05; // 20 Hz: smooth enough to re
     [self followNewest];
 }
 
+- (void)setSitsAtBottom:(BOOL)sitsAtBottom {
+    _sitsAtBottom = sitsAtBottom;
+    [self setNeedsLayout];
+}
+
 - (void)layoutSubviews {
+    CGFloat text = ceil([self.layoutManager usedRectForTextContainer:self.textContainer].size.height);
+    CGFloat top = self.sitsAtBottom ? MAX(0, floor(self.bounds.size.height) - text) : 0;
+    if (self.textContainerInset.top != top) self.textContainerInset = UIEdgeInsetsMake(top, 0, 0, 0);
     [super layoutSubviews];
     [self followNewest];
 }
@@ -2091,6 +2100,7 @@ typedef NS_ENUM(NSInteger, AutoJournalRecordingState) {
         self.liveFullConstraint.active = YES;
     }
     self.livePTCaption.hidden = !self.livePTOn;
+    self.liveCaption.sitsAtBottom = self.livePTOn; // a short line stays next to its translation
     [self.view layoutIfNeeded]; // the captions need their size before they can follow the newest words
     [self.liveCaption setCaption:english color:self.liveError ? [GLTheme textSecondaryColor] : [GLTheme textPrimaryColor]];
     [self.livePTCaption setCaption:portuguese color:[GLTheme textSecondaryColor]];
