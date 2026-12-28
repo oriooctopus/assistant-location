@@ -72,6 +72,9 @@ var CycleStore = (function () {
     // speechOrphans lists kept clips nobody acked, as [{id, audio, mime}]. Old shells reject both.
     speechAck: function (id) { return bridge('speech.ack', { id: id }); },
     speechOrphans: function () { return bridge('speech.orphans'); },
+    // Shell 6+: ack and cancel keep the audio for 30 days. speechKept lists it (newest first, no audio), speechKeptRead returns one.
+    speechKept: function () { return bridge('speech.kept'); },
+    speechKeptRead: function (id) { return bridge('speech.keptRead', { id: id }); },
     lockGet: function () { return hasNative ? bridge('lock.get') : Promise.resolve(false); },
     lockSet: function (on) { return hasNative ? bridge('lock.set', { on: on }) : Promise.resolve(); }
   };
@@ -1159,11 +1162,12 @@ var CycleStore = (function () {
         if (rec.id) await ackNative(rec.id);
       }
       var text;
-      try { text = await uploadClip(rec); } finally { if (meta) delete clipsInflight[meta.id]; }
+      try { text = await uploadClip(rec); } catch (e) { if (meta) clipRelease(meta.id); throw e; }
       // An empty transcript is a failure, never a reason to drop the clip: it stays kept with Retry / Discard (2026-12-17 a
       // 422 'no speech' auto-deleted a whole voice message).
-      if (meta && !text) throw new Error('No words heard');
-      if (!meta && rec.id) await ackNative(rec.id);
+      if (meta && !text) { clipRelease(meta.id); throw new Error('No words heard'); }
+      // Talk with nothing heard: shell 6 keeps the acked file 30 days; an older one would delete it, so there it stays un-acked.
+      if (!meta && rec.id && (text || await shellVersion() >= 6)) await ackNative(rec.id);
       return text;
     } finally { if (rec.id) delete nativeHeld[rec.id]; }
   }
@@ -1172,11 +1176,24 @@ var CycleStore = (function () {
   // Clips the shell kept that this page never saved or acked (the page died between stop and the kv write, or Talk's upload
   // failed): saved in kv like a dictated clip and acked, so recoverClips() transcribes them. They belong to no surface, so
   // their words go to `target` ({field, key}: the caller picks the latest fight's note draft; null leaves them on disk). Only shells that know speech.orphans (4+) are asked.
-  var shellNum = null;
+  // This build's CycleShellVersion, 0 in a browser. Apps too old for app.info reject it and read as 0.
+  var shellP = null;
+  function shellVersion() {
+    if (!hasNative) return Promise.resolve(0);
+    return shellP || (shellP = bridge('app.info').then(function (info) { return info ? +info.shell : 0; }, function () { return 0; }));
+  }
+  // Puts a kept recording back as a saved clip for {field, key}. No nid: the shell's copy stays where it is, so nothing is acked.
+  // The id starts with the time it was recorded (for the label); `kept` stops a second Restore from adding it twice.
+  async function clipRestore(rec, target) {
+    var got = await native.speechKeptRead(rec.id);
+    await clipsChange(function (q) {
+      if (q.some(function (c) { return c.kept === rec.id; })) return q;
+      return q.concat({ id: rec.at + '-' + Math.random().toString(36).slice(2), kept: rec.id, audio: got.audio, mime: got.mime, field: target.field, key: target.key, dur: rec.seconds == null ? null : Math.round(rec.seconds) });
+    });
+  }
   async function importOrphans(target) {
     if (!hasNative || !target || recLive) return;
-    if (shellNum === null) { try { var info = await bridge('app.info'); shellNum = info ? +info.shell : 0; } catch (e) { shellNum = 0; } }
-    if (shellNum < 4) return;
+    if (await shellVersion() < 4) return;
     var orphans = await native.speechOrphans();
     if (recLive) return; // a recording began while the list was fetched and may be in it
     for (var i = 0; i < orphans.length; i++) {
@@ -1206,7 +1223,10 @@ var CycleStore = (function () {
     if (!r.ok) throw new Error('Transcription failed');
     return (await r.json()).text;
   }
-  function clipDone(id) { return clipsChange(function (q) { return q.filter(function (c) { return c.id !== id; }); }); }
+  function clipDone(id) { return clipsChange(function (q) { return q.filter(function (c) { return c.id !== id; }); }).finally(function () { clipRelease(id); }); }
+  // A transcribed clip stays in clipsInflight until its words are saved (clipDone) or the caller gives up on it: a foreground or
+  // `online` in between would otherwise transcribe it again and add the words twice.
+  function clipRelease(id) { delete clipsInflight[id]; }
   // Saved clips whose upload is not running in this page: left by a page that died, or by a failed upload.
   async function strandedClips() { return (await clipsGet()).filter(function (c) { return !clipsInflight[c.id]; }); }
   // ---- local notifications -----------------------------------------------------------------
@@ -1411,6 +1431,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, clipRelease: clipRelease, importOrphans: importOrphans, strandedClips: strandedClips, clipRestore: clipRestore, shellVersion: shellVersion, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken,
   };
 })();

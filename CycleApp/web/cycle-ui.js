@@ -554,7 +554,7 @@ function tabbar(active) {
 // Which tab lights up for a route. Sub-screens light the tab they were reached from; More and its children belong to Home (gear).
 var TAB_OF = { todo: 'todo', tododetail: 'todo', nudge: 'todo', nudgein: 'todo', fights: 'fights', fightdetail: 'fights', talkthrough: 'fights', progress: 'progress', insights: 'insights', inslist: 'insights', therlist: 'insights', therthread: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', gemedit: 'insights', learned: 'insights', techs: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'insights', myrules: 'insights', reflect: 'insights', evaldetail: 'insights', viewpage: 'insights', techdetail: 'insights', techedit: 'insights', points: 'progress', strategy: 'progress', shop: 'progress', challenge: 'progress', newch: 'progress' };
 function tabFor(r) { return TAB_OF[r] || 'home'; }
-var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', therlist: 'Therapist', therthread: 'Therapist', gems: 'Gems', hot: 'Hot', chips: 'Chips', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
+var BACK = { home: 'Home', upset: 'Check in', insights: 'Chat', inslist: 'Chats', therlist: 'Therapist', therthread: 'Therapist', gems: 'Gems', hot: 'Hot', chips: 'Chips', gemedit: 'Gem', learned: 'Learned', techs: 'Techniques', views: 'Views', therapy: 'Therapy', evals: 'Evals', sims: 'Sim', simdetail: 'Sim', myrules: 'Rules', reflect: 'Reflect', evaldetail: 'Eval', viewpage: 'View', techdetail: 'Technique', techedit: 'Edit', uppast: 'Past', upsetdetail: 'I\u2019m upset', todo: 'To-dos', fights: 'Fights', fightdetail: 'Fight', progress: 'Progress', more: 'More', cycle: 'Cycle', points: 'Points', strategy: 'How points get earned', shop: 'Shop', settings: 'Settings', nudge: 'Reminder', nudgedone: 'Done', recordings: 'Recordings', issues: 'Raise issue', issuenew: 'Raise issue', dropped: 'Dropped', updates: 'What\u2019s new' };
 function backLabel() { var p = ui.stack[ui.stack.length - 1]; return BACK[p && p.route] || 'Home'; }
 // Back returns to the scroll position the screen was left at (go() saves it on the stack entry).
 function back(n) { // n screens up (default 1)
@@ -612,7 +612,7 @@ var URL_KEYS = { fightdetail: { f: 'fightId' }, talkthrough: { f: 'fightId' }, t
 // What go() resets besides the id when it opens these (so a restored screen starts like a tapped one). upSug is kept: back from a to-do form returns to the same Where it goes state (Retry).
 var URL_RESET = { techedit: { techTags: null }, gemedit: { gemIcon: null, gemModel: undefined }, nudgenew: { nfor: 'esme' } };
 var URL_PARENT = { updates: 'settings', dropped: 'more', settings: 'more', techdetail: 'techs', techedit: 'techs', gemedit: 'gems', viewpage: 'views', learned: 'insights', techs: 'insights', gems: 'insights', hot: 'insights', chips: 'insights', views: 'insights', therapy: 'insights', evals: 'insights', sims: 'insights', simdetail: 'sims', myrules: 'insights', reflect: 'insights', evaldetail: 'evals', inslist: 'insights', therlist: 'inslist', therthread: 'therlist',
-  talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
+  talkthrough: 'fightdetail', nudgenew: 'nudge', nudgedone: 'nudge', uppast: 'upset', upsetdetail: 'uppast', issuenew: 'issues', deadletters: 'settings', recordings: 'settings', strategy: 'progress', points: 'progress', shop: 'progress', week: 'progress' };
 var urlPush = true, urlN = 0;
 function routeHash() {
   var q = [], m = URL_KEYS[ui.route] || {};
@@ -657,7 +657,7 @@ function seg(items, cur, act, cls) {
 // ---- voice input (bridge speech.start records; speech.stop hands back the clip and St.transcribe sends it to the box) ----
 // A single-line field with a mic at its right end (only where a native shell can listen).
 // `go` (optional) is the data-a of the field's submit button: tapping the mic to stop fills the box and then runs it, the
-// auto-submit every app's dictation follows. Holding the mic for Insert (VoiceHold below) fills the box without submitting.
+// auto-submit every app's dictation follows. Insert on the recording screen fills the box without submitting.
 // Left out on multi-field forms, where the dictated text is one part of what gets saved.
 function micField(k, ph, go) {
   var f = inp(k, ph).replace('class="inp"', 'class="inp fill"');
@@ -696,7 +696,48 @@ function stopRec() {
   ui.rec = null;
   return St.native.speechCancel();
 }
-// Ends a field's recording and appends the transcript to it (the mic tap, VoiceHold Insert, backgrounding). The mic shows .busy
+// While a field records, the whole screen is the recording: what was already typed, the full live transcript, the level and
+// Cancel / Insert / Done (Insert only where Done would also submit). Voice mode and Talk have their own screens.
+function recScreen() {
+  var r = ui.rec;
+  if (!r || r.field === 'talk' || r.field === 'vm') return '';
+  function btn(a, cls, label) { return '<span class="rvb ' + cls + '" data-a="' + a + '" role="button">' + label + '</span>'; }
+  return '<div class="recv" role="dialog" aria-label="Recording"><div class="rvh"><span class="rvt" data-rtime></span></div>' +
+    '<div class="rvbody">' + (r.orig.trim() ? '<p class="rvtyped">' + esc(r.orig) + '</p>' : '') + '<p class="rvlive" data-live="' + r.field + '"' + (r.live ? '' : ' hidden') + '>' + esc(r.live || '') + '</p></div>' +
+    '<div class="rvfoot">' + meterHtml() + '<div class="rvbar">' + btn('reccancel', 'ghost2', 'Cancel') + (r.go ? btn('recins', 'ghost2', 'Insert') : '') +
+    btn('recdone', 'main', r.stopping ? '<span class="spin"></span>' : 'Done') + '</div></div></div>';
+}
+// The level bars and the "No sound" words. Both stay hidden until the shell sends a level (shell 6+): never a made-up one.
+var LVL_BARS = 32, SOUND_DB = -45, QUIET_MS = 3000; // both guesses in dB (0 = full scale) and ms, not measured on his phone
+function meterHtml() {
+  return '<div class="meter"><span class="lvl" data-lvl hidden>' + new Array(LVL_BARS + 1).join('<i></i>') + '</span><span class="nosound" data-nosound hidden>No sound</span></div>';
+}
+// Every level the shell polls while recording: 0..1 over the last LVL_BARS polls, and when sound was last heard.
+function hearLevel(db) {
+  var r = ui.rec; if (!r) return;
+  if (!r.hist) { r.hist = []; r.soundAt = Date.now(); }
+  if (db > SOUND_DB) r.soundAt = Date.now();
+  r.hist.push(Math.max(0, Math.min(1, (db - SOUND_DB) / -SOUND_DB * 1.5)));
+  if (r.hist.length > LVL_BARS) r.hist.shift();
+  livePaint();
+}
+// Done / Insert. A tap before the recorder has started waits for it (stopping it then would find nothing to stop).
+async function recStop(submit) {
+  var r = ui.rec; if (!r) return;
+  r.stopping = true; render();
+  await r.started;
+  if (ui.rec === r) await finishRec(submit);
+}
+// Cancel: the field goes back to what it held before the mic. The shell (6+) keeps the audio 30 days.
+async function recCancel() {
+  var r = ui.rec; if (!r) return;
+  var f = r.field, el = document.querySelector('[data-d="' + f + '"]');
+  ui.d[f] = r.orig; if (el) el.value = r.orig; saveDraft(draftKey()); if (isNoteKey(f)) noteSaveSync();
+  ui.rec = null; render();
+  await r.started;
+  if (!ui.rec) await St.native.speechCancel();
+}
+// Ends a field's recording and appends the transcript to it (Done, Insert, backgrounding). The mic shows .busy
 // meanwhile. Appends to what the field holds NOW, so anything typed while the clip uploaded is kept. If the surface the mic
 // belonged to left the screen meanwhile, the words go into that surface's saved draft instead (and are not submitted), so
 // they are in its box when the person returns. The clip is also kept in kv until its words are placed (St.transcribe), so a
@@ -718,7 +759,7 @@ async function finishRec(submit) {
     } else addToDraft(key, f, text);
   }
   // The clip goes only once its words are on disk.
-  if (meta.id) { await St.persistNow(); await St.clipDone(meta.id); }
+  if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } }
   var b = text && here && submit && rec.go && document.querySelector('[data-a="' + rec.go + '"]');
   if (b) b.click();
 }
@@ -744,14 +785,16 @@ function clipRetryArm() {
   clipRetryTimer = setTimeout(function () { clipRetryTimer = null; guard(recoverClips)(true); }, base * Math.min(Math.pow(2, clipRetryN), 20));
   clipRetryN++;
 }
+// Where the words of a recording with no surface of its own go (a shell orphan, a restored one): the newest fight's note.
+function newestFight() { var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }); return marks[marks.length - 1]; }
+function looseClipTarget() { var last = newestFight(); return last ? { field: 'more', key: 'fightdetail:' + last.id } : null; }
 async function recoverClips(auto) {
   if (recovering || ui.busy || !S.session) { if (auto) clipRetryArm(); return; }
   recovering = true;
   var thrown = false;
   try {
     // A clip the shell kept with no surface (the page died before saving it) goes to the newest fight's note draft.
-    var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }), last = marks[marks.length - 1];
-    await St.importOrphans(last ? { field: 'more', key: 'fightdetail:' + last.id } : null);
+    await St.importOrphans(looseClipTarget());
     var clips = await St.strandedClips();
     ui.clips = clips; render(); // shown as pending at once, not only when the upload gives up
     for (var i = 0; i < clips.length; i++) {
@@ -1349,6 +1392,46 @@ SCREEN.deadletters = function () {
     }).join('') + '</div><div class="save" data-a="dlexport">Export</div>');
 };
 function fmtStamp(iso) { return new Date(iso).toLocaleString(); }
+// Every recording the shell kept in the last 30 days, newest first. Read from the shell each time the screen opens and held only
+// in memory: this list stays on this phone.
+async function keptLoad() {
+  try { ui.kept = await St.native.speechKept(); } catch (e) { ui.kept = []; throw e; } finally { render(); }
+}
+var recAudio = null;
+function recPlayStop() { if (recAudio) recAudio.pause(); ui.playing = null; }
+async function recPlay(id) {
+  var was = ui.playing;
+  recPlayStop();
+  if (was === id) return render();
+  // Started inside the tap so iOS lets it play once the bytes arrive (same trick as voice mode).
+  if (!recAudio) { recAudio = new Audio(); recAudio.onended = function () { ui.playing = null; render(); }; }
+  recAudio.src = VM_SILENT; recAudio.play().catch(function (e) { St.logErr('recording unlock', e); });
+  ui.playing = id; render();
+  try {
+    var got = await St.native.speechKeptRead(id);
+    if (ui.playing !== id) return;
+    recAudio.src = 'data:' + got.mime + ';base64,' + got.audio;
+    await recAudio.play();
+  } catch (e) { if (ui.playing === id) { ui.playing = null; render(); } throw e; }
+}
+async function recRestore(id) {
+  var target = looseClipTarget(), rec = ui.kept.filter(function (k) { return k.id === id; })[0];
+  if (!target) throw new Error('No fight yet');
+  ui.restored[id] = 'busy'; render();
+  try { await St.clipRestore(rec, target); } catch (e) { delete ui.restored[id]; render(); throw e; }
+  ui.restored[id] = newestFight().id; render();
+  guard(recoverClips)(); // transcribes it into that note; a failure leaves it there with Retry / Discard
+}
+function durText(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+SCREEN.recordings = function () {
+  var list = !ui.kept ? '<p class="rcwait" role="progressbar" aria-label="Loading"><span class="spin"></span></p>' : !ui.kept.length ? '<p class="empty">None</p>' : ui.kept.map(function (k) {
+    var done = ui.restored[k.id];
+    return '<div class="recrow"><div class="rcm"><p>' + esc(fmtDay(C.localDay(k.at, tz()))) + '</p><small>' + fmtTime(k.at) + (k.seconds == null ? '' : ' &middot; ' + durText(k.seconds)) + (k.why === 'canceled' ? ' &middot; Canceled' : '') + '</small></div>' +
+      '<span class="kc" data-a="recplay:' + esc(k.id) + '">' + (ui.playing === k.id ? 'Stop' : 'Play') + '</span>' +
+      (done === 'busy' ? '<span class="kc"><span class="spin"></span></span>' : done ? '<span class="kc on" data-a="openfight:' + esc(done) + '">Open</span>' : '<span class="kc" data-a="recrestore:' + esc(k.id) + '">Restore</span>') + '</div>';
+  }).join('');
+  return phone('p2 dl', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Recordings</h2></div></header><div class="reclist">' + list + '</div>');
+};
 // A fight's shared facts as chips: what the logger answered about a hit, and whether it was repaired. `editable` drops the hit
 // chip because the fight page then shows that answer as its own live control (fightForm).
 function fightChips(mk, editable) {
@@ -2787,16 +2870,41 @@ async function jrnlDrain() {
     var j = jrnl(); await St.ins.setX('jrnl', { saved: j.saved, q: j.q.filter(function (x) { return x.key !== e.key; }) });
   }
 }
-// Live dictation text (cycleNative.speechText sends the WHOLE transcript so far, many times a second): shown by patching one element in place,
-// never render() (a full render per token would drop the keyboard/caret and thrash layout, see insPaint). Display only; the transcript still comes from St.transcribe.
-function liveHtml(field) { return ui.rec && ui.rec.field === field ? '<div class="inslive" data-live="' + field + '"' + (ui.rec.live ? '' : ' hidden') + '>' + esc(ui.rec.live || '') + '</div>' : ''; }
+// Live dictation text (cycleNative.speechText sends the WHOLE transcript so far, many times a second), the level and the timer:
+// shown by patching elements in place, never render() (a full render per token would drop the keyboard/caret and thrash layout,
+// see insPaint). Display only; the transcript still comes from St.transcribe.
 function livePaint() {
   var r = ui.rec; if (!r) return;
-  var el = document.querySelector('[data-live="' + r.field + '"]'); if (!el) return;
-  el.textContent = r.live || ''; el.hidden = !r.live;
-  // The strip is capped at ~8 lines; keep the newest words in view as he keeps talking.
-  el.scrollTop = el.scrollHeight;
+  readScroll();
+  var text = r.live || '';
+  app.querySelectorAll('[data-live="' + r.field + '"]').forEach(function (el) { if (el.textContent !== text) el.textContent = text; el.hidden = !text; });
+  var t = app.querySelector('[data-rtime]');
+  if (t) { var s = Math.floor((Date.now() - r.t0) / 1000); t.textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  if (r.hist) {
+    app.querySelectorAll('[data-lvl]').forEach(function (m) {
+      m.hidden = false;
+      var off = LVL_BARS - r.hist.length;
+      for (var i = 0; i < LVL_BARS; i++) m.children[i].style.height = 4 + Math.round((r.hist[i - off] || 0) * 36) + 'px';
+    });
+    var quiet = Date.now() - r.soundAt >= QUIET_MS;
+    app.querySelectorAll('[data-nosound]').forEach(function (n) { n.hidden = !quiet; });
+    app.querySelectorAll('.mic.rec,.tkmic.rec').forEach(function (m) { m.style.setProperty('--lvl', r.hist[r.hist.length - 1]); });
+  }
+  // Keep the newest words in view, unless he scrolled up to read (readScroll). Only when the words or the room for them changed.
+  var sc = recScroller();
+  if (!sc) return;
+  if (!r.unpinned && (sc !== r.sc || text !== r.scText || sc.clientHeight !== r.scH)) sc.scrollTop = sc.scrollHeight;
+  r.sc = sc; r.scText = text; r.scH = sc.clientHeight;
 }
+function recScroller() { return app.querySelector('.rvbody') || (ui.rec.live && app.querySelector('.scr')); }
+// Where he has scrolled to, read before anything moves the text (a scroll event can come too late, after the text was moved back).
+function readScroll() {
+  var r = ui.rec, e = r && r.sc;
+  if (!e || !e.isConnected || e.clientHeight !== r.scH) return;
+  r.unpinned = e.scrollHeight - e.scrollTop - e.clientHeight > 8; r.top = e.scrollTop;
+}
+// The timer and "No sound" move on even when the shell says nothing.
+setInterval(function () { if (ui.rec) livePaint(); }, 250);
 // Icon button under a message. data-tip is the long-press label (see the tip block); aria-label is the name.
 function ibtn(act, icon, label, on, tip) { return '<span class="ibtn' + (on ? ' on' : '') + '" data-a="' + act + '" data-tip="' + (tip || label) + '" role="button" aria-label="' + label + '">' + ic(icon) + '</span>'; }
 // Photos on a sent message: thumbs (tap opens the full photo).
@@ -3067,7 +3175,7 @@ SCREEN.insights = function () {
   // Reached by go() (an upset's From / Talk about it), not the tab: a Back pill pinned to the top, since the header scrolls away and
   return phone('p2 insp', '<header class="hd"><div><h2>' + esc(gem && !pick ? gem.name : 'Chat') + '</h2></div><span class="mdl" data-a="insmenu" role="button" aria-label="Model">' + insName(mdl) + '</span><span class="insib" data-a="insto:views" role="button" aria-label="Views">' + ic('i-views') + '</span><span class="insib" data-a="insto:gems" role="button" aria-label="Gems">' + ic('grip') + '</span><span class="insib" data-a="go:inslist" role="button" aria-label="Chats">' + ic('i-hist') + '</span><span class="insib" data-a="insnew" role="button" aria-label="New chat">' + ic('plus') + '</span></header>' + menu + insRedoHtml() + body +
     // A feedback note gets the whole screen above the keyboard: the Ask bar and the tab bar stacked over it hid its Send (2026-11-25).
-    clipsHtml() + ('<div class="insbar">' + liveHtml('ins_msg') + insDraftThumbs() + '<div class="insta"><textarea data-d="ins_msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(val('ins_msg')) + '</textarea><span class="insxb" data-a="insexpand" role="button" aria-label="Expand">' + ic('i-expand') + '</span></div><span class="insph-b" data-a="inspick" role="button" aria-label="Add photo">' + ic('i-photo') + '</span>' + insTextsBtn(busy) + (St.hasNative ? micBtn('ins_msg') : '') +
+    clipsHtml() + ('<div class="insbar">' + insDraftThumbs() + '<div class="insta"><textarea data-d="ins_msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(val('ins_msg')) + '</textarea><span class="insxb" data-a="insexpand" role="button" aria-label="Expand">' + ic('i-expand') + '</span></div><span class="insph-b" data-a="inspick" role="button" aria-label="Add photo">' + ic('i-photo') + '</span>' + insTextsBtn(busy) + (St.hasNative ? micBtn('ins_msg') : '') +
     (busy ? '<span class="insgo" data-a="insstop" role="button" aria-label="Stop"><svg class="ic" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" style="fill:#0a0a0a;stroke:none"/></svg></span><span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>'
       : (St.hasNative ? '<span class="insgo vm" data-a="vmopen" role="button" aria-label="Voice mode">' + ic('wave') + '</span>' : '') + '<span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>') + '</div>'));
 };
@@ -3188,7 +3296,7 @@ async function vmEndTurn() {
   var meta = { field: 'ins_msg', key: draftKey(), dur: ui.rec.t0 ? Math.round((Date.now() - ui.rec.t0) / 1000) : null }, text;
   ui.rec = null; v.busy = true; ui.busy = 'vm'; render();
   try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await refreshClips(); throw e; } finally { ui.busy = null; v.busy = false; render(); }
-  if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) { await St.persistNow(); await St.clipDone(meta.id); } return; } // closed meanwhile: his words wait in the draft
+  if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } } return; } // closed meanwhile: his words wait in the draft
   if (!text) { v.fail = 'clip'; await refreshClips(); throw new Error('No words heard'); }
   return vmSend(v, text, meta.id);
 }
@@ -3199,6 +3307,7 @@ async function vmSend(v, text, clipId) {
   try {
     await insAsk(text, false, false, { vm: true, saved: function () { saved = true; return clipId ? St.clipDone(clipId) : null; } });
   } finally {
+    if (clipId) St.clipRelease(clipId);
     v.asking = false; v.streamDone = true;
     if (ui.vm === v) { v.fail = !saved ? 'clip' : insFail[v.id] ? 'ask' : null; if (!saved) await refreshClips(); render(); vmAfter(v); }
   }
@@ -3224,7 +3333,7 @@ async function vmClose() {
   var v = ui.vm; if (!v) return;
   vmStopAudio(v); ui.vm = null;
   var rec = ui.rec && ui.rec.field === 'vm';
-  if (rec) ui.rec.field = 'ins_msg';
+  if (rec) { ui.rec.field = 'ins_msg'; ui.rec.orig = ''; } // finishRec below ends it in this same tick
   render();
   if (rec) await finishRec(false);
 }
@@ -3232,13 +3341,15 @@ function vmScreen() {
   var v = ui.vm, listening = ui.rec && ui.rec.field === 'vm', think = !v.fail && !v.speaking && !listening && (v.busy || v.asking);
   var st = v.speaking ? 'speaking' : think ? 'thinking' : listening ? 'listening' : 'idle';
   var reply = vmProse(v.shown);
-  var body = (listening ? '<p class="vmu" data-live="vm"' + (ui.rec.live ? '' : ' hidden') + '>' + esc(ui.rec.live || '') + '</p>' : '') + (v.user ? '<p class="vmu">' + esc(v.user) + '</p>' : '') + '<p class="tkrep">' + esc(reply) + '</p>' + (v.err ? '<p class="vmu">Couldn’t speak</p>' : '');
+  var body = (v.user ? '<p class="vmu">' + esc(v.user) + '</p>' : '') + '<p class="tkrep">' + esc(reply) + '</p>' + (v.err ? '<p class="vmu">Couldn’t speak</p>' : '') + (listening ? talkLive('vm') : '');
   var x = '<span class="tkb" data-a="vmx" role="button" aria-label="End"><svg class="ic"><path d="M6 6l12 12M18 6L6 18"/></svg></span>';
   var bar = v.fail ? '<div class="tkact"><span class="save" data-a="vmretry">Retry</span>' + x + '</div>'
     : '<div class="tkrow">' + (think ? '<span class="tkb tkmic busy" role="progressbar" aria-label="Thinking"><span class="spin"></span></span>' : '<span class="tksp"></span>') +
       '<span class="tkglow" data-a="vmglow" data-state="' + st + '" role="button" aria-label="Talk"></span>' + x + '</div>';
-  return phone('p2 tk', body, { band: false, tab: false, pin: '<div class="tkbar">' + bar + '</div>' });
+  return phone('p2 tk', body, { band: false, tab: false, pin: '<div class="tkbar">' + (listening ? meterHtml() : '') + bar + '</div>' });
 }
+// The words of the turn being spoken, at the end of the screen so the newest stay in view (livePaint).
+function talkLive(field) { return '<p class="vmu live" data-live="' + field + '"' + (ui.rec.live ? '' : ' hidden') + '>' + esc(ui.rec.live || '') + '</p>'; }
 // ---- Insights Batch A: gems (preset chats), what the box has learned, and technique experiments. All Oliver-only like the chat
 // (insBoot throws for anyone else). Every edit changes the cached list first; the box call follows through insTry with a Retry. ----
 var GEM_ICONS = ['i-fight', 'i-moon', 'msg', 'hg', 'bolt', 'pin', 'cupid', 'tlk', 'tck', 'pen', 'mic', 'cog', 'us', 'i-hist'];
@@ -4504,6 +4615,7 @@ SCREEN.settings = function () {
     '<section class="grp"><p class="lab">Holds<span class="tag">Shared</span></p>' + hold('truth') + hold('ask') + '</section>' +
     (St.hasNative ? '<div class="srow" data-a="facelock"><span>Face ID</span><span class="val">' + (ui.lockOn ? 'On' : 'Off') + '</span></div>' : '') +
     '<div class="srow" data-a="go:updates"><span>What&rsquo;s new</span>' + (upd ? '<span class="val">' + upd + '</span>' : ic('chevr', 'sm')) + '</div>' +
+    (ui.shell >= 6 ? '<div class="srow" data-a="go:recordings"><span>Recordings</span>' + ic('chevr', 'sm') + '</div>' : '') +
     '<div class="srow" data-a="export"><span>Export</span>' + ic('chevr', 'sm') + '</div>' +
     '<div class="srow" data-a="errlog"><span>Errors</span><span class="val">' + S.errLog.length + '</span></div>' +
     (ui.errOpen ? '<pre class="errlog" data-a="errcopy">' + (esc(St.errLogText()) || 'None') + '</pre>' : '') +
@@ -5276,6 +5388,7 @@ function render() {
     if (ui.notif && S.session) html = html.replace(/<\/div>$/, notifSheet() + '</div>');
     if (ui.gripe) html = html.replace(/<\/div>$/, gripeSheet() + '</div>');
     if (!ui.talk && ui.sheet && name !== 'todo' && name !== 'tododetail' && name !== 'shop' && name !== 'challenge') html = html.replace(/<\/div>$/, sheetFor() + '</div>');
+    if (ui.rec) html = html.replace(/<\/div>$/, function () { return recScreen() + '</div>'; }); // a function: the transcript may hold "$"
   } catch (e) {
     // A screen that cannot draw (e.g. a row it expects is missing) must not blank the app or poison every later render.
     console.error('cycle screen failed:', name, e);
@@ -5286,10 +5399,10 @@ function render() {
   // The open texts list scrolls inside .txl; the 15s repaint and every sync rebuild it, which threw the reader back to the first message.
   var tl = document.querySelector('.txl'), tlt = tl ? tl.scrollTop : 0;
   var ecv = document.querySelector('.evconv'), ecvk = ecv && ecv.getAttribute('data-k'), ecvt = ecv ? ecv.scrollTop : 0;
+  readScroll();
   app.innerHTML = html;
   // The Conversation panel opens on its last turn (the scenario's message); a repaint of the same loaded panel keeps wherever he scrolled to.
   var necv = document.querySelector('.evconv'); if (necv) necv.scrollTop = necv.getAttribute('data-k') === ecvk ? ecvt : necv.scrollHeight;
-  livePaint(); // the strip was rebuilt at scrollTop 0: pin it back to the newest words (no speech event may come during a pause)
   var ntl = tl && document.querySelector('.txl'); if (ntl && lastKey.split('|')[0] === name) ntl.scrollTop = tlt;
   // The day reading sheet scrolls inside .rdbody; a sync or the 15s repaint must not throw the reader back to the top.
   var nrb = rbk && document.querySelector('.rdbody'); if (nrb && nrb.getAttribute('data-k') === rbk) nrb.scrollTop = rbt;
@@ -5318,6 +5431,11 @@ function render() {
   var gb = ui.evFocusGood && name === 'evaldetail' && document.querySelector('.evp textarea[aria-label="Good answer"]');
   if (gb) { ui.evFocusGood = false; gb.scrollIntoView({ block: 'center' }); gb.focus({ preventScroll: true }); }
   if (name !== 'evaldetail') ui.evFocusGood = false;
+  // After the scroll restores above: the rebuilt transcript goes back to its newest words, or to where he had scrolled.
+  var rv = ui.rec && ui.rec.unpinned && app.querySelector('.rvbody'); if (rv) rv.scrollTop = ui.rec.top;
+  livePaint();
+  if (currentScreen() !== 'recordings') { ui.keptFor = false; recPlayStop(); }
+  else if (!ui.keptFor) { ui.keptFor = true; ui.kept = null; ui.restored = {}; guard(keptLoad)(); }
   ckInit();
   markScrolled();
   updObserve();
@@ -5528,7 +5646,8 @@ function talkScreen() {
   // the reply lands). A negative animation-delay equal to the time already elapsed lets the rebuilt element carry on.
   if (reply !== t.shown) { t.shown = reply; t.shownAt = Date.now(); t.resetScroll = true; }
   var age = Date.now() - t.shownAt, fade = reply && age < TALK_FADE_MS ? ' fresh" style="animation-delay:-' + age + 'ms' : '';
-  var body = '<p class="tkrep' + fade + '">' + esc(reply) + '</p>' + (t.draft ? '<div class="tkd"><p>' + esc(t.draft) + '</p></div>' : '');
+  var listening = ui.rec && ui.rec.field === 'talk';
+  var body = '<p class="tkrep' + fade + '">' + esc(reply) + '</p>' + (t.draft ? '<div class="tkd"><p>' + esc(t.draft) + '</p></div>' : '') + (listening ? talkLive('talk') : '');
   var x = '<span class="tkb" data-a="tkx" role="button" aria-label="End"><svg class="ic"><path d="M6 6l12 12M18 6L6 18"/></svg></span>';
   var bar;
   if (t.draft || fail) {
@@ -5538,11 +5657,11 @@ function talkScreen() {
     var ph = talkLast(t, 'user'); // the last sent turn until the next one starts
     var mic = St.hasNative ? '<span class="tkb tkmic' + (t.listen ? ' rec' : '') + (t.muted ? ' off' : '') + (t.pending ? ' busy' : '') + '" data-a="tkmic" role="button" aria-label="' + (t.pending ? 'Thinking' : 'Mute') + '">' + (t.pending ? '<span class="spin"></span>' : ic('mic')) + '</span>' : '<span class="tksp"></span>';
     bar = '<div class="tkpill' + (t.text.trim() ? ' has' : '') + '"><span class="tkph">' + esc(ph) + '</span>' +
-      '<input class="tkin" data-t="tk" aria-label="Message" autocomplete="off" autocapitalize="sentences" value="' + esc(t.text) + '">' +
+      '<input class="tkin" data-t="tk" aria-label="Message" autocomplete="off" autocapitalize="sentences" placeholder="' + (ph ? '' : 'Message') + '" value="' + esc(t.text) + '">' +
       '<span class="tksend" data-a="tksend" role="button" aria-label="Send"><svg class="ic"><path d="M12 19V6M6 12l6-6 6 6"/></svg></span></div>' +
       '<div class="tkrow">' + mic + '<span class="tkglow" data-a="tkglow" data-state="' + st + '" role="button" aria-label="Talk"></span>' + x + '</div>';
   }
-  return phone('p2 tk', body, { band: false, tab: false, pin: '<div class="tkbar">' + bar + '</div>' });
+  return phone('p2 tk', body, { band: false, tab: false, pin: '<div class="tkbar">' + (listening ? meterHtml() : '') + bar + '</div>' });
 }
 // Best installed English voice: the Premium/Enhanced downloads sound far more natural than the default compact voice.
 function talkPickVoice(list) {
@@ -6321,12 +6440,20 @@ var ACT = {
     ttEvent(mk, 'requests_done');
     draftSent(k); ui.d = {}; render();
   }),
+  recdone: guard(function () { return recStop(true); }),
+  recins: guard(function () { return recStop(false); }),
+  reccancel: guard(recCancel),
+  recplay: guard(recPlay),
+  recrestore: guard(recRestore),
   mic: guard(function (field) {
     if (ui.busy) return;
     if (ui.rec) return finishRec(true);
-    var m = document.querySelector('[data-a="mic:' + field + '"]');
-    ui.rec = { t0: Date.now(), field: field, orig: ui.d[field] || '', go: m && m.getAttribute('data-go') }; render();
-    return St.native.speechStart().catch(function (e) { ui.rec = null; throw e; });
+  var m = document.querySelector('[data-a="mic:' + field + '"]'), box = document.querySelector('[data-d="' + field + '"]');
+  if (typing()) document.activeElement.blur(); // the keyboard would sit over the recording screen, and typing drops the recording
+  var rec = ui.rec = { t0: Date.now(), field: field, orig: box ? box.value : '', go: m && m.getAttribute('data-go') };
+  rec.started = St.native.speechStart().catch(function (e) { ui.rec = null; render(); throw e; });
+  render();
+  return rec.started;
   }),
   clipretry: guard(async function (id) {
     if (ui.clipRetry) return;
@@ -7683,28 +7810,6 @@ function applyRoute(r, synced) {
   else if (r === 'acks') tab('home');
   else throw new Error('unknown route ' + r);
 }
-// Hold menu on a recording dictation mic (voice-hold.js, the one gesture every app's mics share): holding the mic while it
-// listens pops Cancel / Insert. Insert stops and transcribes into the box without submitting; a tap does the same and then
-// runs the field's submit (its data-go, see micField). Cancel discards the recording and puts the box back to what it held before the mic started
-// (ui.rec.orig), so a dictation that came out wrong costs nothing. The Talk screen's mic (.tkmic) is a turn-taking control, not
-// dictation, and is not matched by '.mic.rec'.
-VoiceHold.init({
-  mic: '.mic.rec',
-  key: function (el) { return el.getAttribute('data-a'); },
-  actions: function (a) {
-    var f = a.slice(4); // 'mic:<field>'
-    // Asked again at release: a recording that already ended (final transcript, field gone) has nothing to cancel.
-    if (!ui.rec || ui.rec.field !== f) return null;
-    return {
-      insert: guard(function () { return finishRec(false); }),
-      cancel: guard(function () {
-        var base = ui.rec.orig, el = document.querySelector('[data-d="' + f + '"]');
-        ui.d[f] = base; if (el) el.value = base; saveDraft(draftKey()); if (isNoteKey(f)) noteSaveSync();
-        return stopRec().then(render);
-      })
-    };
-  }
-});
 // Native calls in through evaluateJavaScript, and WebKit reports a throw from that script to window 'error' only as
 // "Script error." with no detail, so each entry point catches its own throw and logs the real one.
 function nativeEntry(fn) {
@@ -7718,6 +7823,7 @@ window.cycleNative = {
   // The shell heard speech and then silence (also sent when the app is backgrounded mid-recording; the clip is kept for the
   // stop). Only Talk acts on it; a dictated field waits for its mic tap.
   speechSilence: function () { if (ui.rec && ui.rec.field === 'talk') guard(talkEndTurn)(); else if (ui.rec && ui.rec.field === 'vm') guard(vmEndTurn)(); },
+  speechLevel: hearLevel, // the mic's level in dB while recording (shell 6+; older shells never call it)
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return St.native.speechCancel().then(recoverClips).catch(function (e) { St.logErr('speech error', e); }); }, // the recorder is already stopped: this only lets the kept audio be picked up
@@ -7726,7 +7832,7 @@ window.cycleNative = {
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 
 // ---- boot --------------------------------------------------------------------------------------------------------------
-St.boot().then(function () { return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); guard(St.flushComplaints)(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)();
+St.boot().then(function () { St.shellVersion().then(function (n) { ui.shell = n; if (ui.ready) render(); }); return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); guard(St.flushComplaints)(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)();
   // No realtime channel: poll while visible (cursor-based, so a quiet poll is 9 tiny GETs), plus the
   // 15s repaint that moves countdowns and promotes a held item to "ready".
   setInterval(function () { if (document.visibilityState === 'visible' && S.session) St.sync(); }, 5000);

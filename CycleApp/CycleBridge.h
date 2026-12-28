@@ -4,12 +4,12 @@
 
 /// Native side of the page <-> shell contract (handler name `cycle`).
 /// JS -> native: {id, cmd, args}. Native answers with window.__cycleReply(id, result, error).
-/// Commands: store.get/set/keys, notify.permission/status/schedule/cancel, app.openSettings, app.info, app.openURL, speech.start/speech.stop/speech.cancel, haptic, share, share.text, clipboard.set, lock.get/set,
+/// Commands: store.get/set/keys, notify.permission/status/schedule/cancel, app.openSettings, app.info, app.openURL, speech.start/speech.stop/speech.cancel/speech.ack/speech.orphans/speech.kept/speech.keptRead, haptic, share, share.text, clipboard.set, lock.get/set,
 /// creds.set/get/clear (Keychain), ready. notify.schedule also takes optional `category` (a registered category id such as `upsetcheck`),
 /// `upsetId` and `next` (a payload the shell uses to schedule the following check-in when a button is tapped with the page not running);
 /// older shells ignore all three.
 /// Native -> JS: window.cycleNative.route(route) (queued until the page sends `ready`) and
-/// window.cycleNative.foreground() (only once the page is ready), window.cycleNative.pushToken(hex) (on `ready` and when a token arrives),
+/// window.cycleNative.speechLevel(db) (only if the page has it), window.cycleNative.foreground() (only once the page is ready), window.cycleNative.pushToken(hex) (on `ready` and when a token arrives),
 /// window.cycleNative.speechSilence() and window.cycleNative.speechError(message) while speech.start is recording.
 /// Everything runs on the main thread; script evaluation goes through `evaluateJS` so the bridge
 /// has no WebKit dependency.
@@ -40,11 +40,15 @@
 /// Stops recording and returns {id, audio: NSData}, nil when nothing was recorded (the `speech.stop` command, which replies
 /// `{id, audio: base64, mime}` or null). The file is kept until `speechAck`. Wired by the view controller.
 @property (nonatomic, copy) NSDictionary *(^speechStop)(void);
-/// Deletes a kept clip (the `speech.ack {id}` command); NO when the id is not a clip id. Wired by the view controller.
+/// Moves a saved clip to the kept folder (the `speech.ack {id}` command); NO when the id is not a clip id or the move failed. Wired by the view controller.
 @property (nonatomic, copy) BOOL (^speechAck)(NSString *clipID);
 /// Kept clips nobody acked, as {id, audio: NSData} (the `speech.orphans` command, which replies [{id, audio: base64, mime}]).
 @property (nonatomic, copy) NSArray<NSDictionary *> *(^speechOrphans)(void);
-/// Stops recording and discards it (the `speech.cancel` command). Wired by the view controller.
+/// Kept recordings without their audio (the `speech.kept` command). Wired by the view controller.
+@property (nonatomic, copy) NSArray<NSDictionary *> *(^speechKept)(void);
+/// One kept recording {id, audio: NSData}, nil when there is none (the `speech.keptRead {id}` command). Wired by the view controller.
+@property (nonatomic, copy) NSDictionary *(^speechKeptRead)(NSString *clipID);
+/// Stops recording and moves it to the kept folder (the `speech.cancel` command). Wired by the view controller.
 @property (nonatomic, copy) void (^speechCancel)(void);
 /// The app went to the background (see -speechInterrupted). Wired by the view controller.
 @property (nonatomic, copy) void (^speechInterrupt)(void);
@@ -70,6 +74,8 @@
 - (void)deliverPushToken:(NSString *)hex;
 /// Speech then silence heard while recording -> window.cycleNative.speechSilence().
 - (void)deliverSpeechSilence;
+/// The microphone level in dB while recording -> window.cycleNative.speechLevel(db). A no-op on a page without it.
+- (void)deliverSpeechLevel:(float)db;
 /// The phone was shaken -> window.cycleNative.shake(png): base64 PNG of the screen, or null when the snapshot failed.
 - (void)deliverShake:(NSString *)png;
 /// A running recording failed -> window.cycleNative.speechError(message).

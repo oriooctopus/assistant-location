@@ -1,5 +1,5 @@
-// The kept-clip file lifecycle of CycleSpeech (orphan sweep, ack). The recorder itself needs a mic and is not started here:
-// clips are files dropped into an injected voice folder, which is all the sweep and the ack look at.
+// The clip file lifecycle of CycleSpeech (orphan sweep, ack, cancel, the 30-day kept folder) and the level callback. The recorder
+// itself needs a mic and is not started here: clips are files dropped into an injected voice folder.
 #import <XCTest/XCTest.h>
 #import "CycleSpeech.h"
 
@@ -12,7 +12,22 @@
 - (void)reset { self.resets++; }
 @end
 
+@interface CycleSpeech (LevelTest)
+- (void)poll;
+@end
+
+/// The three AVAudioRecorder calls -poll makes.
+@interface FakeRecorder : NSObject
+@property (nonatomic, assign) float db;
+@end
+@implementation FakeRecorder
+- (BOOL)isRecording { return YES; }
+- (void)updateMeters {}
+- (float)averagePowerForChannel:(NSUInteger)channel { return self.db; }
+@end
+
 @interface CycleSpeechTests : XCTestCase
+@property (nonatomic, strong) NSURL *kept;
 @property (nonatomic, strong) NSURL *dir;
 @property (nonatomic, strong) CycleSpeech *speech;
 @end
@@ -24,10 +39,22 @@
     XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:self.dir withIntermediateDirectories:YES attributes:nil error:NULL]);
     self.speech = [[CycleSpeech alloc] init];
     self.speech.voiceDirectory = self.dir;
+    self.kept = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString] isDirectory:YES];
+    self.speech.keptDirectory = self.kept;
 }
 
 - (void)tearDown {
     [NSFileManager.defaultManager removeItemAtURL:self.dir error:NULL];
+    [NSFileManager.defaultManager removeItemAtURL:self.kept error:NULL];
+}
+
+/// A file in the kept folder as if it had been kept `days` ago.
+- (NSURL *)dropKept:(NSString *)clipID daysAgo:(double)days {
+    XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:self.kept withIntermediateDirectories:YES attributes:nil error:NULL]);
+    long long ms = (long long)((NSDate.date.timeIntervalSince1970 - days * 86400) * 1000);
+    NSURL *url = [self.kept URLByAppendingPathComponent:[NSString stringWithFormat:@"cycle-kept-%lld-sent-%@.m4a", ms, clipID]];
+    XCTAssertTrue([[@"audio" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:url atomically:YES]);
+    return url;
 }
 
 - (NSURL *)drop:(NSString *)name bytes:(NSString *)bytes {
@@ -59,14 +86,81 @@
     XCTAssertEqual([self.speech orphanClips].count, 0u);
 }
 
-- (void)testAckDeletesOnlyThatClipAndIsIdempotent {
-    NSURL *a = [self drop:@"cycle-voice-AAA.m4a" bytes:@"one"];
+- (void)testAckMovesOnlyThatClipToTheKeptFolderAndIsIdempotent {
+    NSURL *a = [self drop:@"cycle-voice-AA-11.m4a" bytes:@"one"];
     NSURL *b = [self drop:@"cycle-voice-BBB.m4a" bytes:@"two"];
-    XCTAssertTrue([self.speech ackClip:@"AAA"]);
+    XCTAssertTrue([self.speech ackClip:@"AA-11"]);
     XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:a.path]);
     XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:b.path]);
-    XCTAssertTrue([self.speech ackClip:@"AAA"], @"acking twice is fine");
+    XCTAssertTrue([self.speech ackClip:@"AA-11"], @"acking twice is fine");
     XCTAssertEqual([self.speech orphanClips].count, 1u);
+    NSArray<NSDictionary *> *kept = [self.speech keptClips];
+    XCTAssertEqual(kept.count, 1u);
+    XCTAssertEqualObjects(kept[0][@"id"], @"AA-11");
+    XCTAssertEqualObjects(kept[0][@"why"], @"sent");
+    XCTAssertEqualObjects(kept[0][@"bytes"], @3);
+    XCTAssertNil(kept[0][@"audio"]);
+    XCTAssertEqualObjects([self.speech keptClip:@"AA-11"][@"audio"], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+- (void)testCancelKeepsTheRecording {
+    NSURL *live = [self drop:@"cycle-voice-LIVE.m4a" bytes:@"half"];
+    [self.speech setValue:live forKey:@"url"];
+    [self.speech setValue:@"LIVE" forKey:@"clipID"];
+    [self.speech cancel];
+    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:live.path]);
+    XCTAssertEqualObjects([[self.speech keptClips] valueForKey:@"why"], @[@"canceled"]);
+    XCTAssertEqualObjects([self.speech keptClip:@"LIVE"][@"audio"], [@"half" dataUsingEncoding:NSUTF8StringEncoding]);
+}
+
+- (void)testAFailedMoveKeepsTheOriginal {
+    NSURL *notAFolder = [self drop:@"blocker" bytes:@"x"];
+    self.speech.keptDirectory = notAFolder;
+    NSURL *a = [self drop:@"cycle-voice-AAA.m4a" bytes:@"one"];
+    XCTAssertFalse([self.speech ackClip:@"AAA"]);
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:a.path]);
+    [self.speech setValue:a forKey:@"url"];
+    [self.speech setValue:@"AAA" forKey:@"clipID"];
+    [self.speech cancel];
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:a.path]);
+}
+
+- (void)testPruneRemovesOnlyWhatWasKeptOverThirtyDaysAgo {
+    NSURL *old = [self dropKept:@"OLD" daysAgo:30.1];
+    NSURL *young = [self dropKept:@"YOUNG" daysAgo:29.9];
+    // The file's own dates say nothing: a moved file keeps them.
+    XCTAssertTrue([NSFileManager.defaultManager setAttributes:@{ NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:0] } ofItemAtPath:young.path error:NULL]);
+    [self.speech pruneKept];
+    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:old.path]);
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:young.path]);
+}
+
+- (void)testAnUnackedRecordingIsNeverPrunedHoweverOld {
+    NSURL *a = [self drop:@"cycle-voice-AAA.m4a" bytes:@"one"];
+    XCTAssertTrue([NSFileManager.defaultManager setAttributes:@{ NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:0] } ofItemAtPath:a.path error:NULL]);
+    [self.speech pruneKept];
+    XCTAssertEqual([self.speech orphanClips].count, 1u);
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:a.path]);
+}
+
+- (void)testKeptListIsNewestFirstAndReadRefusesABadId {
+    [self dropKept:@"A" daysAgo:2];
+    [self dropKept:@"B" daysAgo:1];
+    XCTAssertEqualObjects([[self.speech keptClips] valueForKey:@"id"], (@[@"B", @"A"]));
+    for (NSString *bad in @[@"", @"../A", @"a/b", @".hidden", @"NOPE"]) XCTAssertNil([self.speech keptClip:bad], @"%@", bad);
+}
+
+- (void)testThePollReportsTheMicLevelLoudOrSilent {
+    NSMutableArray<NSNumber *> *levels = [NSMutableArray array];
+    self.speech.onLevel = ^(float db) { [levels addObject:@(db)]; };
+    FakeRecorder *recorder = [[FakeRecorder alloc] init];
+    [self.speech setValue:recorder forKey:@"recorder"];
+    recorder.db = -12;
+    [self.speech poll];
+    recorder.db = -60;
+    [self.speech poll];
+    XCTAssertEqualObjects(levels, (@[@-12, @-60]));
+    [self.speech setValue:nil forKey:@"recorder"];
 }
 
 - (void)testAckRefusesAnIdThatIsNotAPlainClipId {

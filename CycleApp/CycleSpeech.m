@@ -7,6 +7,7 @@
 static const float SPEECH_DB = -35.0f;
 static const NSTimeInterval SILENCE_S = 1.8;
 static const NSTimeInterval POLL_S = 0.1;
+static const long long KEEP_MS = 30LL * 24 * 60 * 60 * 1000;
 
 @interface CycleSpeech () <AVAudioRecorderDelegate>
 @property (nonatomic, strong) AVAudioRecorder *recorder;
@@ -20,6 +21,18 @@ static const NSTimeInterval POLL_S = 0.1;
 
 static NSString *const kClipPrefix = @"cycle-voice-";
 static NSString *const kClipSuffix = @".m4a";
+// Kept files are cycle-kept-<ms kept>-<why>-<id>.m4a. The time is in the name because a move keeps the file's old dates.
+static NSString *const kKeptPrefix = @"cycle-kept-";
+
+static BOOL CyclePlainClipID(NSString *clipID) {
+    return clipID.length && [clipID isEqualToString:clipID.lastPathComponent] && ![clipID hasPrefix:@"."];
+}
+
+/// Only a file known to hold nothing: a read that failed is not an empty recording.
+static BOOL CycleFileIsEmpty(NSURL *url) {
+    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
+    return attrs && attrs.fileSize == 0;
+}
 
 @implementation CycleSpeech
 
@@ -29,6 +42,12 @@ static NSString *const kClipSuffix = @".m4a";
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     _voiceDirectory = [support URLByAppendingPathComponent:@"CycleVoice" isDirectory:YES];
     return _voiceDirectory;
+}
+
+- (NSURL *)keptDirectory {
+    if (_keptDirectory) return _keptDirectory;
+    _keptDirectory = [self.voiceDirectory.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"CycleVoiceKept" isDirectory:YES];
+    return _keptDirectory;
 }
 
 - (NSURL *)urlForClipID:(NSString *)clipID {
@@ -89,6 +108,7 @@ static NSString *const kClipSuffix = @".m4a";
     if (!self.recorder.isRecording) return;
     [self.recorder updateMeters];
     float db = [self.recorder averagePowerForChannel:0];
+    if (self.onLevel) self.onLevel(db);
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     if (db > SPEECH_DB) { self.heardSpeech = YES; self.quietSince = 0; return; }
     if (!self.heardSpeech) return;
@@ -121,7 +141,8 @@ static NSString *const kClipSuffix = @".m4a";
 }
 
 /// Stops recording and returns {id, audio}. The file stays in the voice folder until -ackClip:, so a page that dies before
-/// it saves the clip still finds it through -orphanClips. An empty recording is deleted and reads as nothing.
+/// it saves the clip still finds it through -orphanClips. An empty recording is deleted and reads as nothing; a file that
+/// cannot be read is left alone.
 - (NSDictionary *)finishClip {
     self.generation++;
     [self halt];
@@ -129,16 +150,80 @@ static NSString *const kClipSuffix = @".m4a";
     self.recorder = nil; self.url = nil; self.clipID = nil;
     if (!url) return nil;
     NSData *audio = [NSData dataWithContentsOfURL:url];
-    if (!audio.length) { [NSFileManager.defaultManager removeItemAtURL:url error:NULL]; return nil; }
+    if (!audio.length) { if (CycleFileIsEmpty(url)) [NSFileManager.defaultManager removeItemAtURL:url error:NULL]; return nil; }
     return @{ @"id": clipID, @"audio": audio };
 }
 
 - (BOOL)ackClip:(NSString *)clipID {
-    if (!clipID.length || ![clipID isEqualToString:clipID.lastPathComponent] || [clipID hasPrefix:@"."]) return NO;
-    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused to delete clip %@: still recording", clipID); return NO; }
+    return [self keepClip:clipID why:@"sent"];
+}
+
+/// The only way a recording leaves the voice folder: a move. A failed move leaves it there.
+- (BOOL)keepClip:(NSString *)clipID why:(NSString *)why {
+    if (!CyclePlainClipID(clipID)) return NO;
+    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused to move clip %@: still recording", clipID); return NO; }
+    NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *url = [self urlForClipID:clipID];
-    if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) return YES; // acked twice
-    return [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+    if (![fm fileExistsAtPath:url.path]) return YES; // acked twice, or a restored copy whose original is already kept
+    if (CycleFileIsEmpty(url)) return [fm removeItemAtURL:url error:NULL];
+    NSError *error = nil;
+    long long ms = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
+    NSURL *kept = [self.keptDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%lld-%@-%@%@", kKeptPrefix, ms, why, clipID, kClipSuffix]];
+    if (![fm createDirectoryAtURL:self.keptDirectory withIntermediateDirectories:YES attributes:nil error:&error] ||
+        ![fm moveItemAtURL:url toURL:kept error:&error]) {
+        NSLog(@"[Cycle] could not keep clip %@: %@", clipID, error);
+        return NO;
+    }
+    [self pruneKept];
+    return YES;
+}
+
+/// {url, id, at, why} for every file in the kept folder that carries a kept name.
+- (NSArray<NSDictionary *> *)keptFiles {
+    NSArray<NSURL *> *files = [NSFileManager.defaultManager contentsOfDirectoryAtURL:self.keptDirectory includingPropertiesForKeys:nil options:0 error:NULL];
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSURL *file in files) {
+        NSString *name = file.lastPathComponent;
+        if (![name hasPrefix:kKeptPrefix] || ![name hasSuffix:kClipSuffix]) continue;
+        NSString *stem = [name substringWithRange:NSMakeRange(kKeptPrefix.length, name.length - kKeptPrefix.length - kClipSuffix.length)];
+        NSArray<NSString *> *parts = [stem componentsSeparatedByString:@"-"];
+        if (parts.count < 3 || parts[0].longLongValue <= 0) continue;
+        NSString *clipID = [[parts subarrayWithRange:NSMakeRange(2, parts.count - 2)] componentsJoinedByString:@"-"];
+        [out addObject:@{ @"url": file, @"id": clipID, @"at": @(parts[0].longLongValue), @"why": parts[1] }];
+    }
+    return out;
+}
+
+- (NSArray<NSDictionary *> *)keptClips {
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *file in [self keptFiles]) {
+        NSURL *url = file[@"url"];
+        NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
+        AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:NULL];
+        [out addObject:@{ @"id": file[@"id"], @"at": file[@"at"], @"why": file[@"why"], @"bytes": @(attrs.fileSize),
+                          @"seconds": player ? (id)@(player.duration) : (id)NSNull.null }];
+    }
+    [out sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [b[@"at"] compare:a[@"at"]]; }];
+    return out;
+}
+
+- (NSDictionary *)keptClip:(NSString *)clipID {
+    if (!CyclePlainClipID(clipID)) return nil;
+    for (NSDictionary *file in [self keptFiles]) {
+        if (![file[@"id"] isEqualToString:clipID]) continue;
+        NSData *audio = [NSData dataWithContentsOfURL:file[@"url"]];
+        return audio.length ? @{ @"id": clipID, @"audio": audio } : nil;
+    }
+    return nil;
+}
+
+- (void)pruneKept {
+    long long now = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
+    for (NSDictionary *file in [self keptFiles]) {
+        if (now - [file[@"at"] longLongValue] <= KEEP_MS) continue;
+        NSError *error = nil;
+        if (![NSFileManager.defaultManager removeItemAtURL:file[@"url"] error:&error]) NSLog(@"[Cycle] could not prune %@: %@", file[@"url"], error);
+    }
 }
 
 - (NSArray<NSDictionary *> *)orphanClips {
@@ -152,16 +237,17 @@ static NSString *const kClipSuffix = @".m4a";
         // compare missed the live file and the page took it mid-sentence (2026-12-17 and 2026-12-27).
         if ([clipID isEqualToString:self.clipID]) continue;
         NSData *audio = [NSData dataWithContentsOfURL:file];
-        if (!audio.length) { [NSFileManager.defaultManager removeItemAtURL:file error:NULL]; continue; }
+        if (!audio.length) { if (CycleFileIsEmpty(file)) [NSFileManager.defaultManager removeItemAtURL:file error:NULL]; continue; }
         [out addObject:@{ @"id": clipID, @"audio": audio }];
     }
     return out;
 }
 
-/// Stops recording and deletes the file. Safe when idle.
+/// Stops recording and moves the file to the kept folder. Safe when idle.
 - (void)cancel {
-    NSDictionary *clip = [self finishClip];
-    if (clip) [self ackClip:clip[@"id"]];
+    NSString *clipID = self.clipID;
+    [self finishClip];
+    if (clipID) [self keepClip:clipID why:@"canceled"];
 }
 
 - (void)interrupt {

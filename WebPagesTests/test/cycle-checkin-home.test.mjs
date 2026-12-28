@@ -163,7 +163,7 @@ test('voice: transcript that arrives after the sheet closed lands in the ck:home
   await page.click('[data-a="mic:ck_q"]');
   await page.waitForSelector('.mic.rec[data-a="mic:ck_q"]');
   said = 'and spoken'; delay = 700;
-  await page.click('[data-a="mic:ck_q"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForSelector('.mic.busy[data-a="mic:ck_q"] .spin'); // visible spinner between stop and transcript
   await page.click('.bs.ck [data-a="sheet:close"]'); // surface gone mid-upload
   await page.waitForFunction(() => { const p = JSON.parse(localStorage.getItem('cycle:priv.u-me') || '{}'); return p.drafts && p.drafts['ck:home'] && /spoken/.test(p.drafts['ck:home'].d.ck_q); });

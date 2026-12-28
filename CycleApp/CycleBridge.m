@@ -142,8 +142,18 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
         if (!self.speechAck) { done(nil, @"speech.ack: no speech handler wired"); return; }
         NSString *clipID = args[@"id"];
         if (![clipID isKindOfClass:NSString.class]) { done(nil, @"speech.ack: 'id' must be a string"); return; }
-        if (!self.speechAck(clipID)) { done(nil, [NSString stringWithFormat:@"speech.ack: could not delete clip %@", clipID]); return; }
+        if (!self.speechAck(clipID)) { done(nil, [NSString stringWithFormat:@"speech.ack: could not keep clip %@", clipID]); return; }
         done(NSNull.null, nil);
+    } else if ([cmd isEqualToString:@"speech.kept"]) {
+        if (!self.speechKept) { done(nil, @"speech.kept: no speech handler wired"); return; }
+        done(self.speechKept(), nil);
+    } else if ([cmd isEqualToString:@"speech.keptRead"]) {
+        if (!self.speechKeptRead) { done(nil, @"speech.keptRead: no speech handler wired"); return; }
+        NSString *clipID = args[@"id"];
+        if (![clipID isKindOfClass:NSString.class]) { done(nil, @"speech.keptRead: 'id' must be a string"); return; }
+        NSDictionary *clip = self.speechKeptRead(clipID);
+        if (!clip) { done(nil, [NSString stringWithFormat:@"speech.keptRead: no kept recording %@", clipID]); return; }
+        done(CycleClipJSON(clip), nil);
     } else if ([cmd isEqualToString:@"speech.orphans"]) {
         if (!self.speechOrphans) { done(nil, @"speech.orphans: no speech handler wired"); return; }
         NSMutableArray *clips = [NSMutableArray array];
@@ -273,6 +283,11 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
     NSData *json = [NSJSONSerialization dataWithJSONObject:@[text ?: @""] options:0 error:NULL];
     NSString *args = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
     self.evaluateJS([NSString stringWithFormat:@"window.cycleNative.speechText && window.cycleNative.speechText.apply(window.cycleNative, %@)", args]);
+}
+
+- (void)deliverSpeechLevel:(float)db {
+    if (!self.ready) return;
+    self.evaluateJS([NSString stringWithFormat:@"window.cycleNative.speechLevel && window.cycleNative.speechLevel(%.1f)", db]);
 }
 
 - (void)deliverShake:(NSString *)png {

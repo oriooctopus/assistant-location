@@ -1,4 +1,4 @@
-// Dictation survives leaving the screen and a page death. The shared hold menu (voice-hold.js) on Cycle's dictation mics: hold a recording mic for Cancel / Insert. Native shell
+// Dictation survives leaving the screen and a page death, and the recording screen that covers the app while a field records. Native shell
 // (bridge + recording) is faked and the box's /transcribe is stubbed; the field is the Log fight note.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ after(async () => { await browser.close(); });
 let said = '', hang = false, delay = 0, uploads = 0, status = 200; // what the box transcribes the next clip as ('' = 422), how long it takes, clips received, the status it answers with
 async function open(opts = {}) { // opts: shell (the shell version app.info reports), disk (clips the native side already holds), clips (kv voiceclips)
   said = ''; hang = false; delay = 0; status = opts.status || 200;
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: opts.viewport || { width: 390, height: 844 } });
   await context.addInitScript(({ sd, o }) => {
     window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', transcribeTimeoutMs: 3000, ...(o.clipRetryMs ? { clipRetryMs: o.clipRetryMs } : {}) };
     if (!localStorage.getItem('cycle:session')) for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
@@ -40,9 +40,23 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
     window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => {
       window.__bridge.push(cmd);
       // mock:setdelay holds the voiceclips kv write back (its reply too), so the order of that write and speech.ack is observable
-      const hold = cmd === 'store.set' && args.key === 'voiceclips' ? +localStorage.getItem('mock:setdelay') || 0 : 0;
+      const hold = cmd === 'store.set' && args.key === 'voiceclips' ? +localStorage.getItem('mock:setdelay') || 0 : cmd === 'speech.start' ? +localStorage.getItem('mock:startdelay') || 0 : 0;
       setTimeout(() => {
         let r = null;
+        // Shell 6 like the real one: the file exists from speech.start, and ack and cancel MOVE it to the kept folder.
+        const read = (k) => JSON.parse(localStorage.getItem(k) || '[]'), write = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+        const keep = (cid, why) => { const c = read('mock:disk').find((x) => x.id === cid); if (!c) return; write('mock:disk', read('mock:disk').filter((x) => x !== undefined && x.id !== cid)); write('mock:kept', [{ ...c, why, at: Date.now() }, ...read('mock:kept')]); };
+        if (+localStorage.getItem('mock:shell') >= 6 && cmd.startsWith('speech.')) {
+          if (cmd === 'speech.start') { const cid = 'n-' + Math.random().toString(36).slice(2); write('mock:disk', [...read('mock:disk'), { id: cid, audio: 'QVVESU8=', mime: 'audio/mp4' }]); write('mock:started', [...read('mock:started'), cid]); localStorage.setItem('mock:cur', cid); }
+          else if (cmd === 'speech.stop') { r = read('mock:disk').find((c) => c.id === localStorage.getItem('mock:cur')) || null; localStorage.removeItem('mock:cur'); }
+          else if (cmd === 'speech.cancel') { keep(localStorage.getItem('mock:cur'), 'canceled'); localStorage.removeItem('mock:cur'); }
+          else if (cmd === 'speech.ack') keep(args.id, 'sent');
+          else if (cmd === 'speech.orphans') r = read('mock:disk').filter((c) => c.id !== localStorage.getItem('mock:cur'));
+          else if (cmd === 'speech.kept') r = read('mock:kept').map((c) => ({ id: c.id, at: c.at, why: c.why, bytes: 5, seconds: 42 }));
+          else if (cmd === 'speech.keptRead') { const c = read('mock:kept').find((x) => x.id === args.id); r = { id: c.id, audio: c.audio, mime: c.mime }; }
+          window.__cycleReply(id, r, null);
+          return;
+        }
         if (cmd === 'store.get') r = localStorage.getItem('cycle:' + args.key);
         else if (cmd === 'store.set') {
           localStorage.setItem('cycle:' + args.key, args.value);
@@ -71,10 +85,12 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
     } } } };
   }, { sd: seed(), o: opts });
   await context.addInitScript((o) => { // the native side's disk and version survive reloads like the real ones; seeded once
+    localStorage.removeItem('mock:cur'); // a new page means a cold launch here: no recorder is running any more, so its file is an orphan
     if (localStorage.getItem('mock:init')) return;
     localStorage.setItem('mock:init', '1');
     localStorage.setItem('mock:shell', String(o.shell || 0));
     localStorage.setItem('mock:disk', JSON.stringify(o.disk || []));
+    if (o.startdelay) localStorage.setItem('mock:startdelay', String(o.startdelay));
     if (o.clips) localStorage.setItem('cycle:voiceclips', JSON.stringify(o.clips));
     if (o.setdelay) localStorage.setItem('mock:setdelay', String(o.setdelay));
   }, opts);
@@ -91,6 +107,7 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
     uploads++;
     if (hang) return; // never answers, like a box that is down behind the Funnel
     if (delay) await new Promise((r) => setTimeout(r, delay));
+    if (status === 0) return route.abort(); // offline
     if (status >= 500) return route.fulfill({ status, contentType: 'application/json', body: '{"error":"down"}' });
     return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
   });
@@ -124,7 +141,7 @@ async function recordAndStop(page) {
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
   said = 'at dinner';
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForSelector('.mic.busy[data-a="mic:more"]');
 }
 
@@ -151,7 +168,7 @@ test('a clip the box hears no words in is kept: "No words heard", Retry/Discard 
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
   said = '';
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForFunction(() => document.body.textContent.includes('No words heard'));
   assert.equal(await more(page), 'We argued');
   assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('cycle:voiceclips'))).length, 1, 'the clip is kept');
@@ -261,7 +278,7 @@ test('shell 4: speech.ack waits for the kv write to finish', async () => {
   said = 'at dinner';
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('mock:log') || '[]').includes('ack'));
   assert.deepEqual(await log(page), ['kvset', 'ack'], 'the clip is in kv before the shell is told to delete its file');
   await context.close();
@@ -273,7 +290,7 @@ test('a failed /transcribe keeps the clip and the fight shows Retry; Retry puts 
   status = 500;
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForSelector('.vclip [data-a^="clipretry"]');
   assert.equal((await kept(page)).length, 1, 'the clip is still kept');
   assert.equal(await outbox(page), 0);
@@ -352,7 +369,7 @@ test('a /transcribe that never answers times out: the spinner stops and the figh
   hang = true;
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForSelector('.vclip [data-a^="clipretry"]', { timeout: 8000 });
   assert.equal(await page.locator('.mic.busy').count(), 0, 'the mic spinner stopped');
   assert.equal((await kept(page)).length, 1, 'the clip is still kept');
@@ -398,7 +415,7 @@ test('2026-12-27: an old clip retrying on the timer never takes the recording in
   assert.deepEqual(await disk(page), ['live'], 'the live file is still there');
   assert.deepEqual((await kept(page)).map((c) => c.id), [strand.id], 'and was not imported');
   status = 200; said = 'the whole message';
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('the whole message')));
   await context.close();
 });
@@ -417,8 +434,296 @@ test('a stop that returns no recording says so', async () => {
   await page.click('[data-a="mic:more"]');
   await page.waitForSelector('.mic.rec[data-a="mic:more"]');
   await page.evaluate(() => localStorage.setItem('mock:disk', '[]'));
-  await page.click('[data-a="mic:more"]');
+  await page.click('[data-a="recdone"]');
   await page.waitForFunction(() => document.body.textContent.includes('Recording lost'));
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-recording-lost.png') });
+  await context.close();
+});
+
+// ---- the recording screen and shell 6: one flow per way a voice message could be lost ----------------------------------------------
+// Every flow ends here: each recording that was ever started still exists on disk, in the kept folder, or as a saved clip.
+async function done(context, page) {
+  const lost = await page.evaluate(() => {
+    const read = (k) => JSON.parse(localStorage.getItem(k) || '[]');
+    const have = new Set([...read('mock:disk').map((c) => c.id), ...read('mock:kept').map((c) => c.id), ...read('cycle:voiceclips').map((c) => c.nid)]);
+    return { started: read('mock:started').length, lost: read('mock:started').filter((id) => !have.has(id)) };
+  });
+  assert.ok(lost.started >= 1, 'the flow recorded something');
+  assert.deepEqual(lost.lost, [], 'a recording is gone');
+  await context.close();
+}
+const say = (page, text) => page.evaluate((t) => window.cycleNative.speechText(t), text);
+const level = (page, db, n = 4) => page.evaluate(([d, k]) => { for (let i = 0; i < k; i++) window.cycleNative.speechLevel(d); }, [db, n]);
+const nativeKept = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('mock:kept') || '[]'));
+async function record(page) {
+  await page.click('[data-a="mic:more"]');
+  await page.waitForSelector('.recv');
+}
+async function openRecordings(page) {
+  await page.click('[data-a="tab:home"]');
+  await page.click('[data-a="go:more"]');
+  await page.click('[data-a="go:settings"]');
+  await page.click('[data-a="go:recordings"]');
+}
+const moreHas = (page, v) => page.waitForFunction((x) => document.querySelector('[data-d="more"]')?.value === x, v);
+
+test('record: the screen is covered, the whole transcript shows under what was typed, Done spins and sends the words', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  await say(page, 'at dinner');
+  assert.equal(await page.textContent('.rvlive'), 'at dinner');
+  assert.equal(await page.textContent('.rvtyped'), 'We argued');
+  const [box, view] = await Promise.all([page.locator('.recv').boundingBox(), page.locator('.phone').boundingBox()]);
+  assert.deepEqual(box, view, 'it covers the whole app');
+  delay = 600; said = 'at dinner';
+  await page.click('[data-a="recdone"]');
+  assert.equal(await page.$('.recv'), null);
+  await page.waitForSelector('.mic.busy[data-a="mic:more"] .spin');
+  // Done on a note mic submits, as the second mic tap always did
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => o.table === 'fight_notes' && JSON.stringify(o).includes('We argued at dinner')));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mock:kept') || '[]').some((c) => c.why === 'sent'));
+  await done(context, page);
+});
+
+test('Done on a note mic submits, Insert only fills the box', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  said = 'at dinner';
+  await page.click('[data-a="recins"]');
+  await moreHas(page, 'We argued at dinner');
+  assert.equal(await outbox(page), 0);
+  await record(page);
+  await page.click('[data-a="recdone"]');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => o.table === 'fight_notes'));
+  await done(context, page);
+});
+
+test('Done tapped before the recorder has started shows a spinner and still gets the words', async () => {
+  const { context, page } = await open({ shell: 6, startdelay: 700 });
+  await openFight(page);
+  await record(page);
+  said = 'at dinner';
+  await page.click('[data-a="recins"]');
+  assert.ok(await page.$('.rvb.main .spin'), 'the tap shows at once');
+  await moreHas(page, 'We argued at dinner');
+  await done(context, page);
+});
+
+test('reload mid-recording: the file is found on the next boot and its words reach the fight', async () => {
+  const { context, page: first } = await open({ shell: 6 });
+  await openFight(first);
+  await record(first);
+  said = 'kept through a reload';
+  const page = await relaunch(context, first);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mock:disk')).length === 0);
+  await toFight(page);
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value.includes('kept through a reload'));
+  await done(context, page);
+});
+
+test('reload mid-upload (shell 6): the saved clip is uploaded again', async () => {
+  const { context, page: first } = await open({ shell: 6 });
+  await openFight(first);
+  await record(first);
+  delay = 3000;
+  await first.click('[data-a="recdone"]');
+  await first.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 1);
+  delay = 0; said = 'at dinner';
+  const page = await relaunch(context, first);
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  await toFight(page);
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value.includes('at dinner'));
+  await done(context, page);
+});
+
+test('navigate away mid-upload (shell 6): the words wait in that fight box', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  delay = 500; said = 'at dinner';
+  await page.click('[data-a="recdone"]');
+  await page.click('[data-a="tab:progress"]');
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  await toFight(page);
+  await moreHas(page, 'We argued at dinner');
+  await done(context, page);
+});
+
+for (const [name, code] of [['offline', 0], ['5xx', 503]]) {
+  test(name + ' then Retry (shell 6): the clip stays with Retry until the words are in the box', async () => {
+    const { context, page } = await open({ shell: 6 });
+    await openFight(page);
+    await record(page);
+    status = code;
+    await page.click('[data-a="recdone"]');
+    await page.waitForSelector('.vclip [data-a^="clipretry"]');
+    assert.equal((await kept(page)).length, 1);
+    status = 200; said = 'at dinner';
+    await page.click('[data-a^="clipretry"]');
+    await moreHas(page, 'We argued at dinner');
+    await done(context, page);
+  });
+}
+
+test('an empty transcript (shell 6) keeps the clip with Retry / Discard', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  said = '';
+  await page.click('[data-a="recdone"]');
+  await page.waitForSelector('.vclip [data-a^="clipdrop"]');
+  assert.equal((await kept(page)).length, 1);
+  await done(context, page);
+});
+
+test('Cancel leaves the box alone and uploads nothing; Recordings plays it and Restore puts it in the fight', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  await say(page, 'never mind');
+  await page.click('[data-a="reccancel"]');
+  assert.equal(await page.$('.recv'), null);
+  assert.equal(await more(page), 'We argued');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('mock:kept') || '[]').length === 1);
+  assert.equal(uploads, 0);
+  await openRecordings(page);
+  await page.waitForSelector('.recrow');
+  assert.match(await page.textContent('.recrow'), /0:42.*Canceled/);
+  await page.click('[data-a^="recplay:"]');
+  assert.equal(await page.textContent('[data-a^="recplay:"]'), 'Stop');
+  await page.waitForFunction(() => window.__bridge.includes('speech.keptRead'));
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-recordings.png') });
+  said = 'the restored words';
+  await page.click('[data-a^="recrestore:"]');
+  await page.click('[data-a="openfight:fp"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value.includes('the restored words'));
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  assert.equal((await nativeKept(page)).length, 1, 'the kept copy stays');
+  await done(context, page);
+});
+
+test('Discard a saved clip, then Restore it from Recordings: it comes back with Retry and uploads once the box is up', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  status = 500;
+  await page.click('[data-a="recdone"]');
+  await page.click('[data-a^="clipdrop:"]');
+  await page.click('[data-a^="clipdropgo:"]');
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  assert.equal((await nativeKept(page)).length, 1);
+  await openRecordings(page);
+  await page.click('[data-a^="recrestore:"]');
+  await page.click('[data-a="openfight:fp"]');
+  await page.waitForSelector('.vclip [data-a^="clipretry"]');
+  status = 200; said = 'back again';
+  await page.click('[data-a^="clipretry"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value.includes('back again'));
+  await done(context, page);
+});
+
+test('coming back online between the words reaching the box and the clip being cleared adds the words once', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  said = 'at dinner';
+  await page.evaluate(() => {
+    const real = CycleStore.persistNow;
+    CycleStore.persistNow = async function () { // the save is slow and the phone reconnects during it
+      window.dispatchEvent(new Event('online'));
+      await new Promise((r) => setTimeout(r, 500));
+      return real.apply(this, arguments);
+    };
+  });
+  await page.click('[data-a="recins"]');
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+  await page.waitForTimeout(300);
+  assert.equal(uploads, 1, 'uploaded once');
+  assert.equal(await more(page), 'We argued at dinner');
+  await context.close();
+});
+
+test('an old clip retrying while a new recording is live (shell 6) leaves the live one alone', async () => {
+  const { context, page } = await open({ shell: 6, clips: [strand], status: 502, clipRetryMs: 100 });
+  await openFight(page);
+  await record(page);
+  const from = uploads;
+  while (uploads < from + 2) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await disk(page)).length, 1, 'the live file is still there');
+  assert.equal((await kept(page)).length, 1, 'and was not imported');
+  status = 200; said = 'the whole message';
+  await page.click('[data-a="recins"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value.includes('the whole message'));
+  await done(context, page);
+});
+
+test('a long transcript fills the screen with many lines, newest in view; scrolled up, it stays where he is', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  const words = (n) => Array.from({ length: n }, (_, i) => 'Sentence number ' + (i + 1) + ' of what he said.').join(' ');
+  await say(page, words(60));
+  // Found and read in one step: $eval can be handed an element a repaint has just replaced, which measures 0.
+  const view = () => page.evaluate(() => { const e = document.querySelector('.rvbody'); return { h: e.clientHeight, over: e.scrollHeight - e.clientHeight, gap: e.scrollHeight - e.scrollTop - e.clientHeight, top: e.scrollTop }; });
+  const scrollTo = (y) => page.evaluate((y) => { document.querySelector('.rvbody').scrollTop = y; }, y);
+  let v = await view();
+  assert.ok(v.h > 500, 'many lines are visible: ' + v.h);
+  assert.ok(v.over > 0 && v.gap < 2, 'newest words in view: ' + JSON.stringify(v));
+  await page.evaluate(() => window.cycleNative.foreground()); // a repaint of the whole app
+  v = await view();
+  assert.ok(v.h > 500 && v.gap < 2, 'still pinned after a repaint: ' + JSON.stringify(v));
+  await scrollTo(40);
+  await say(page, words(64));
+  await page.evaluate(() => window.cycleNative.foreground());
+  await page.waitForTimeout(400);
+  assert.equal((await view()).top, 40, 'reading back is not interrupted');
+  await scrollTo(1e6);
+  await say(page, words(70));
+  assert.ok((await view()).gap < 2, 'back at the end, it follows the newest words again');
+  await page.click('[data-a="reccancel"]');
+  await done(context, page);
+});
+
+test('the meter follows the mic: bars move on sound and sit flat on silence, "No sound" after 3 s and gone when sound returns', async () => {
+  const { context, page } = await open({ shell: 6 });
+  await openFight(page);
+  await record(page);
+  const bars = () => page.$$eval('.recv .lvl i', (els) => els.map((e) => parseInt(e.style.height, 10)).reduce((a, b) => a + b, 0));
+  const nosound = () => page.isVisible('.recv .nosound');
+  await level(page, -12, 32);
+  const loud = await bars();
+  assert.equal(await nosound(), false);
+  await level(page, -160, 32);
+  const silent = await bars();
+  assert.ok(loud > silent * 3, `loud ${loud} silent ${silent}`);
+  assert.equal(await nosound(), false, 'not at once');
+  // The shell goes on polling through silence, so the words must show while silent levels are still arriving.
+  await page.evaluate(() => { window.__quiet = setInterval(() => window.cycleNative.speechLevel(-160), 100); });
+  await page.waitForSelector('.recv .nosound', { state: 'visible', timeout: 5000 });
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-nosound.png') });
+  await page.evaluate(() => clearInterval(window.__quiet));
+  await level(page, -12, 1);
+  assert.equal(await nosound(), false);
+  await page.click('[data-a="reccancel"]');
+  await done(context, page);
+});
+
+test('shell 5 sends no level: no meter, no "No sound", no Recordings, and it still records', async () => {
+  const { context, page } = await open({ shell: 5 });
+  await openFight(page);
+  await record(page);
+  await page.waitForTimeout(3600);
+  assert.equal(await page.isVisible('.recv .lvl'), false);
+  assert.equal(await page.isVisible('.recv .nosound'), false);
+  said = 'at dinner';
+  await page.click('[data-a="recins"]');
+  await moreHas(page, 'We argued at dinner');
+  await page.click('[data-a="tab:home"]');
+  await page.click('[data-a="go:more"]');
+  await page.click('[data-a="go:settings"]');
+  await page.waitForSelector('[data-a="export"]');
+  assert.equal(await page.$('[data-a="go:recordings"]'), null);
   await context.close();
 });

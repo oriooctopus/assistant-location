@@ -435,7 +435,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     await ready(page); await openFight(page);
     await page.fill('.fd textarea', 'typed first');
     await page.click('.fd .mic');
-    await page.click('.fd .mic'); // stop: the clip goes to the box and the transcript joins the typed text
+    await page.click('[data-a="recins"]'); // Insert: the transcript joins the typed text, nothing is submitted
     await page.waitForFunction(() => document.querySelector('.fd textarea').value === 'typed first and then some');
     await page.evaluate(() => window.dispatchEvent(new Event('online'))); // forces a render
     assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some', 'survives a re-render');
@@ -446,8 +446,14 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     assert.equal(await page.$('.fd .mic.rec'), null, 'recording ended');
     assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some', 'a failed recording leaves the text');
     assert.equal((await priv(page)).drafts['fightdetail:fm'].d.more, 'typed first and then some', 'persisted as a draft');
-    await page.reload(); await ready(page); await openFight(page);
+    await page.reload(); await page.waitForSelector('.fd textarea'); // a reload reopens the fight
     assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some', 'restored after reload');
+    // Done also saves: the box empties only because the words are now a queued note.
+    await page.click('.fd .mic');
+    await page.click('[data-a="recdone"]');
+    await page.waitForFunction(() => document.querySelector('.fd textarea').value === '');
+    const notes = JSON.stringify((await shared(page)).outbox);
+    assert.match(notes, /typed first and then some and then some/, 'Done saved the whole text as a note');
     await context.close();
   });
 

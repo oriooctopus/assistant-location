@@ -711,41 +711,28 @@ describe('webkit', { skip: !haveWebkit }, () => {
     assert.equal(await field(page), 'read intro', 'nothing is inserted while recording');
     assert.equal(await page.$eval('.bs .mic', (e) => e.classList.contains('rec')), true, 'still recording after re-render');
     await shot(page, 'voice-recording');
-    await page.click('.bs .mic');
+    await page.click('[data-a="recdone"]');
     await page.waitForFunction(() => document.querySelector('.bs [data-d="chlognote"]').value === 'read intro and a paper on DBT');
     assert.deepEqual(await bridgeCmds(page), ['speech.start', 'speech.stop']);
     assert.equal(await page.$('.bs .mic.rec, .bs .mic.busy'), null);
     await context.close();
   });
 
-  test('voice: Save while recording drops the clip and saves the current text; closing the sheet, a dim tap and typing drop it too', async () => {
-    let { context, page, sent } = await openLogs({ today: false });
+  test('voice: the recording screen covers Save and the sheet; Cancel drops the clip, keeps the typed text, and Save then saves it', async () => {
+    const { context, page, sent } = await openLogs({ today: false });
     await page.click('.ach[data-a="challenge:bpd"]');
     await page.click('[data-a="chlog"]');
     await page.fill('.bs [data-d="chlognote"]', 'typed note');
     await page.click('.bs .mic');
-    await page.click('[data-a="chlogsave"]');
+    const covered = await page.$eval('[data-a="chlogsave"]', (e) => { const r = e.getBoundingClientRect(); return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.recv'); });
+    assert.equal(covered, true, 'Save cannot be tapped while recording');
+    await page.click('[data-a="reccancel"]');
+    await page.waitForFunction(() => !document.querySelector('.recv'));
     assert.deepEqual(await bridgeCmds(page), ['speech.start', 'speech.cancel']);
-    assert.equal(await page.$('.bs'), null);
+    assert.equal(await field(page), 'typed note');
+    await page.click('[data-a="chlogsave"]');
     await flush(page, sent, 1);
     assert.equal(dayReq(sent, 'POST')[0].body.note, 'typed note');
-    await context.close();
-    ({ context, page } = await openLogs({ today: false }));
-    await page.click('.ach[data-a="challenge:bpd"]');
-    await page.click('[data-a="chlog"]');
-    await page.click('.bs .mic');
-    await page.click('.bs .xb');
-    assert.deepEqual(await bridgeCmds(page), ['speech.start', 'speech.cancel'], 'close cancels');
-    assert.equal(await page.$('.bs'), null);
-    await page.click('[data-a="chlog"]');
-    await page.click('.bs .mic');
-    await page.click('.bs .dim, .dim', { position: { x: 5, y: 5 } });
-    assert.deepEqual(await bridgeCmds(page), ['speech.start', 'speech.cancel', 'speech.start', 'speech.cancel'], 'dim tap cancels');
-    await page.click('[data-a="chlog"]');
-    await page.click('.bs .mic');
-    await page.fill('.bs [data-d="chlognote"]', 'typed instead');
-    assert.deepEqual((await bridgeCmds(page)).slice(-2), ['speech.start', 'speech.cancel'], 'typing cancels');
-    assert.equal(await field(page), 'typed instead');
     await context.close();
   });
 
@@ -791,7 +778,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
     assert.notEqual(await page.$('.bs'), null, 'empty rejected');
     await page.click('.bs .mic');
     said = 'plus a podcast';
-    await page.click('.bs .mic');
+    await page.click('[data-a="recdone"]');
     // Stopping the mic fills the box and runs Save (the dictation auto-submit): blank base means no leading space, and the sheet closes.
     await page.waitForFunction(() => !document.querySelector('.bs'));
     assert.match(await page.textContent('.pts main'), /plus a podcast/);

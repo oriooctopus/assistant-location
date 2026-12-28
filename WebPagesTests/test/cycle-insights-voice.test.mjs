@@ -120,10 +120,10 @@ const SHOTS = process.env.SHOTS || '/tmp';
 const bridge = (page, cmd) => page.evaluate((c) => window.__bridge.filter((x) => x === c).length, cmd);
 const clips = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length);
 const ask = (page) => page.inputValue('[data-d="ins_msg"]');
-async function dictate(page) { // tap the Ask mic to start, tap again to stop
+async function dictate(page) { // tap the Ask mic to start, Done on the recording screen stops
   await page.click('.insbar .mic');
   await page.waitForSelector('.insbar .mic.rec');
-  await page.click('.insbar .mic');
+  await page.click('[data-a="recdone"]');
 }
 // A relaunch on the same storage: the old page closes, a new one boots from what it saved.
 async function relaunch(context, page) {
@@ -202,7 +202,7 @@ test('loss window, 5xx and offline: the clip stays with a visible Retry; Retry p
   box.net = true;
   await page.click('[data-a^="clipretry:"]');
   await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value === 'second try');
-  assert.equal(await page.$('.vclip'), null);
+  await page.waitForSelector('.vclip', { state: 'detached' }); // the clip goes once the words are saved
   assert.equal(await clips(page), 0);
   assert.equal(box.asks.length, 0);
   await context.close();

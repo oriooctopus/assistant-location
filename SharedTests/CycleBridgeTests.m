@@ -520,7 +520,7 @@
     XCTAssertEqualObjects(acked, @"C1");
     XCTAssertTrue([[self run:@"speech.ack" args:@{ @"id": @5 }][@"error"] containsString:@"must be a string"]);
     self.bridge.speechAck = ^BOOL(NSString *clipID) { return NO; };
-    XCTAssertTrue([[self run:@"speech.ack" args:@{ @"id": @"../x" }][@"error"] containsString:@"could not delete"]);
+    XCTAssertTrue([[self run:@"speech.ack" args:@{ @"id": @"../x" }][@"error"] containsString:@"could not keep"]);
 }
 
 - (void)testSpeechOrphansRepliesEveryKeptClipAsBase64 {
@@ -530,6 +530,26 @@
     XCTAssertEqualObjects(out[@"error"], NSNull.null);
     XCTAssertEqualObjects(out[@"result"], (@[ @{ @"id": @"A", @"audio": [a base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" },
                                               @{ @"id": @"B", @"audio": [b base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" } ]));
+}
+
+- (void)testSpeechKeptListsAndReadsOneRecording {
+    NSDictionary *row = @{ @"id": @"A", @"at": @1000, @"bytes": @3, @"seconds": @2, @"why": @"sent" };
+    self.bridge.speechKept = ^NSArray<NSDictionary *> *{ return @[ row ]; };
+    XCTAssertEqualObjects([self run:@"speech.kept" args:@{}][@"result"], @[row]);
+    NSData *audio = [@"one" dataUsingEncoding:NSUTF8StringEncoding];
+    self.bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [clipID isEqualToString:@"A"] ? @{ @"id": @"A", @"audio": audio } : nil; };
+    XCTAssertEqualObjects([self run:@"speech.keptRead" args:@{ @"id": @"A" }][@"result"],
+                          (@{ @"id": @"A", @"audio": [audio base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" }));
+    XCTAssertTrue([[self run:@"speech.keptRead" args:@{ @"id": @"../x" }][@"error"] containsString:@"no kept recording"]);
+    XCTAssertTrue([[self run:@"speech.keptRead" args:@{ @"id": @5 }][@"error"] containsString:@"must be a string"]);
+}
+
+- (void)testTheMicLevelReachesThePageGuardedOnceItIsReady {
+    [self.bridge deliverSpeechLevel:-20];
+    XCTAssertEqual(self.js.count, 0u);
+    [self run:@"ready" args:@{}];
+    [self.bridge deliverSpeechLevel:-20.5f];
+    XCTAssertEqualObjects(self.js.lastObject, @"window.cycleNative.speechLevel && window.cycleNative.speechLevel(-20.5)");
 }
 
 - (void)testSpeechCancelRunsTheHandler {
@@ -545,6 +565,8 @@
     XCTAssertTrue([[self run:@"speech.cancel" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.ack" args:@{ @"id": @"A" }][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.orphans" args:@{}][@"error"] containsString:@"no speech handler"]);
+    XCTAssertTrue([[self run:@"speech.kept" args:@{}][@"error"] containsString:@"no speech handler"]);
+    XCTAssertTrue([[self run:@"speech.keptRead" args:@{ @"id": @"A" }][@"error"] containsString:@"no speech handler"]);
 }
 
 - (void)testShakeReachesThePageWithItsSnapshotOnlyOnceItIsReady {
