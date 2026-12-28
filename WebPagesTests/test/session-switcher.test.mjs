@@ -880,3 +880,52 @@ test('an idle background session stays in the switcher as a ready cell, like a d
   assert.doesNotMatch(await cell(page, 'i-1').getAttribute('class'), /\bdim\b/);
   await context.close();
 });
+
+test('the row scrolls so the open session sits in the first slot, wherever it is in the order', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => S('m-' + i, `listen - topic${i}`, 'done', 60 - i));
+  const { context, page, h } = await setup(many);
+  const slot = () => page.evaluate(() => {
+    const row = document.getElementById('sw-cells');
+    return Math.round(row.querySelector('.cur').getBoundingClientRect().left - row.getBoundingClientRect().left);
+  });
+  const order = many.map((s) => s.sessionId);
+  await openRow(page, 'listen - topic6');
+  assert.deepEqual(await cellIds(page), order);
+  assert.equal(await slot(), 0, 'opened from the list');
+  await cell(page, 'm-8').click();
+  assert.equal(await slot(), 0, 'tapped in the row');
+  await cell(page, 'm-11').click();
+  assert.equal(await slot(), 0, 'the last one too');
+  await page.click('#sw-toggle');
+  await page.waitForTimeout(100);
+  assert.equal(await slot(), 0, 'queue mode on');
+  await page.click('#sw-toggle');
+  await page.click('#gl-tab-new');
+  await page.click('#gl-tab-list');
+  await page.waitForTimeout(100);
+  assert.equal(await slot(), 0, 'back from the New tab');
+  assert.deepEqual(await cellIds(page), order, 'the order itself never changes');
+
+  // A poll that repaints the row leaves a scroll by hand alone; one that moves the open session's place follows it.
+  const refresh = async (id, name) => {
+    h.sessions.find((s) => s.sessionId === id).name = name;
+    await page.click('#gl-refresh-btn');
+    await page.waitForFunction((n) => [...document.querySelectorAll('#sw-cells .gl-sw-cell')].some((e) => e.getAttribute('aria-label') === n), name);
+  };
+  await page.evaluate(() => { document.getElementById('sw-cells').scrollLeft = 30; });
+  await refresh('m-0', 'listen - renamed');
+  assert.equal(await page.$eval('#sw-cells', (e) => e.scrollLeft), 30);
+  h.sessions.push(S('m-x', 'listen - older', 'done', 90));
+  await refresh('m-1', 'listen - again');
+  assert.equal((await cellIds(page)).length, 13);
+  assert.equal(await slot(), 0);
+  await context.close();
+});
+
+test('a row that fits whole does not scroll', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'picnic - did we actually delete the photos');
+  const r = await page.$eval('#sw-cells', (e) => [e.scrollLeft, e.scrollWidth - e.clientWidth]);
+  assert.deepEqual(r, [0, 0]);
+  await context.close();
+});
