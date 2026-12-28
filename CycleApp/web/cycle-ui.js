@@ -424,7 +424,7 @@ function afterSheet() {
 function afterHtml(mk) {
   if (!C.isInsightsUser(St.me()) || mk.deleted_at) return '';
   var a = S.priv.after[mk.id], next = C.afterNext(C.ms(mk.at), a, now()), text = 'Still fighting?';
-  if (a && a.doneAt) text = '+' + a.points;
+  if (a && a.doneAt) text = a.points + ' negative point' + (a.points === 1 ? '' : 's');
   else if (a && a.log.length && next > now()) {
     var d = C.localDay(next, tz());
     text = (a.log[a.log.length - 1].ans === 'fighting' ? 'Still fighting' : 'Not warm') + ' &middot; asks ' + dayName(d) + ' ' + fmtTime(next).replace(' ', '');

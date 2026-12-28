@@ -128,14 +128,14 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.ok(api.posts[0].opId);
     await until(async () => (await stored(page)).pv.after.f1.sent === 3, 'sent recorded');
     await openFight(page);
-    assert.equal((await page.textContent('.aftsec .srow')).trim(), '+3');
+    assert.equal((await page.textContent('.aftsec .srow')).trim(), '3 negative points');
     await page.click('.aftsec .srow');
     assert.equal(await title(page), 'Negative points');
     assert.equal(await page.textContent('.bs.aft .lk.on'), '3');
     await page.click('[data-a="aftpts:5"]');
     assert.equal(await page.textContent('.bs.aft .lk.on'), '5');
     await page.click('.bs.aft .save');
-    assert.equal((await page.textContent('.aftsec .srow')).trim(), '+5');
+    assert.equal((await page.textContent('.aftsec .srow')).trim(), '5 negative points');
     await until(() => api.posts.length === 2, 'second POST');
     assert.equal(api.posts[1].points, 5);
     assert.notEqual(api.posts[1].opId, api.posts[0].opId);
@@ -219,7 +219,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await until(async () => (await stored(page)).pv.after?.f1?.sent === 2, 'merged');
     await until(async () => (await page.locator('.aftdue').count()) === 0, 'row gone');
     await openFight(page);
-    assert.equal((await page.textContent('.aftsec .srow')).trim(), '+2');
+    assert.equal((await page.textContent('.aftsec .srow')).trim(), '2 negative points');
     assert.equal(api.posts.length, 0);
     await context.close();
     const del = await open({ markers: [marker('f1', 26, { deleted_at: new Date().toISOString() })], priv: { after: { f1: { next: null, log: [], points: 3, doneAt: 1, sent: 3 } } } });
