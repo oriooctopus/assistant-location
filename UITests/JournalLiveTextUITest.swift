@@ -24,13 +24,13 @@ final class JournalLiveTextUITest: XCTestCase {
         add(attachment)
     }
 
-    // Launches with the injected text, taps the header (which triggers the permission monitor and the
-    // autostart), and waits until recording is under way.
+    // Launches on the journal recorder with the injected text, answers the permission alerts, and waits until recording is under way.
     private func launchRecording(en: String, pt: String?) -> XCUIApplication {
         let app = XCUIApplication()
         // Skips the launcher's full-photo-library alert, which otherwise covers the header (see GLWebBridge withPhotoLibraryAccess).
         app.launchArguments += ["-UITestSkipPhotoPrompt", "YES"]
-        app.launchEnvironment["UITEST_JOURNAL_AUTOSTART"] = "1"
+        // The Control's real link: UITEST_JOURNAL_AUTOSTART's bare notification loses to the last-tab restore.
+        app.launchEnvironment["UITEST_OPEN_URL"] = "overland://journal/voice"
         app.launchEnvironment["UITEST_JOURNAL_LIVE_TEXT"] = en
         if let pt { app.launchEnvironment["UITEST_JOURNAL_LIVE_PT"] = pt }
         // The toggle's saved state would otherwise leak between tests when no PT is injected.
@@ -42,11 +42,7 @@ final class JournalLiveTextUITest: XCTestCase {
         // 45211956554). The springboard loop below taps any alert that exists and tolerates none.
         app.launch()
 
-        sleep(2)
-        // Tap the header, not the window centre: the centre is now the "+ Add Photo" row, which raised a Photos prompt.
-        app.staticTexts["AutoJournalHeaderTitle"].tap()
-        sleep(1)
-
+        sleep(3)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<3 {
             for label in ["OK", "Allow", "Allow While Using App", "Keep Only While Using"] {
