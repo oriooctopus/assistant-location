@@ -2062,19 +2062,30 @@ async function fctxApply(fightId, body, change) {
 function fctxEntry(id) { return (fctxItems(ui.fightId) || []).filter(function (it) { return it.id === id; })[0]; }
 // ---- Just me: Oliver's own journal entries about a fight ----------------------------------------------------------
 // Read only, from S.priv.fightJournal (St.fightJournal). With no entries, which is every caller but Oliver, nothing renders.
-// Each text is clamped by CSS; jrFit (after every render) drops More from a text that already fits.
+// The control is the date line at the TOP of an entry: it cannot be tapped from off screen, so collapsing a tall entry never throws
+// him past it (a Less row under the text did). Each text is clamped by CSS; jrFit (after every render) undoes a clamp not worth a tap.
 function journalHtml(mk) {
   var c = S.priv.fightJournal[mk.id];
   if (!c || !c.entries.length) return '';
   var open = ui.jrOpen || {};
-  return '<section class="jr"><p class="lab">Journal<span>Just me</span></p><div class="fns">' + c.entries.map(function (e, i) {
+  return section('Journal<span class="opt">Just me</span>', '<div class="fns">' + c.entries.map(function (e, i) {
     var ms = C.ms(e.at), on = !!open[e.key];
-    return '<div class="fn' + (on ? ' open' : '') + '"><p class="meta">' + fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fmtTime(ms) + '</p><p class="jrt">' + esc(e.text) + '</p><span class="jrm" data-a="jrmore:' + i + '">' + (on ? 'Less' : 'More') + '</span></div>';
-  }).join('') + '</div></section>';
+    return '<div class="fn' + (on ? ' open' : '') + '"><p class="meta jrh" data-a="jrmore:' + i + '" role="button" aria-label="' + (on ? 'Less' : 'More') + '"><span>' +
+      fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fmtTime(ms) + '</span>' + ic('chevr', 'sm chv' + (on ? ' up' : '')) + '</p><p class="jrt">' + esc(e.text) + '</p></div>';
+  }).join('') + '</div>', 'jr');
 }
+// A clamp that would hide only a line or two shows the whole text instead, and the date line stops being a control.
 function jrFit(fn) {
-  var t = fn.querySelector('.jrt');
-  fn.querySelector('.jrm').hidden = !fn.classList.contains('open') && t.scrollHeight <= t.clientHeight + 1;
+  var t = fn.querySelector('.jrt'), h = fn.querySelector('.jrh');
+  if (fn.classList.contains('open') || t.scrollHeight - t.clientHeight >= 3 * parseFloat(getComputedStyle(t).lineHeight) - 1) return;
+  fn.classList.add('full');
+  ['data-a', 'role', 'aria-label'].forEach(function (a) { h.removeAttribute(a); });
+  h.querySelector('.chv').remove();
+}
+// The height the journal section takes in the page, its flex gap included; 0 while there is none.
+function jrSize() {
+  var e = document.querySelector('.scr .jr');
+  return e ? e.offsetHeight + parseFloat(getComputedStyle(e.parentElement).rowGap) : 0;
 }
 SCREEN.fightdetail = function () {
   var mk = S.rows.fight_markers[ui.fightId];
@@ -5477,6 +5488,11 @@ function render() {
   var tl = document.querySelector('.txl'), tlt = tl ? tl.scrollTop : 0;
   var ecv = document.querySelector('.evconv'), ecvk = ecv && ecv.getAttribute('data-k'), ecvt = ecv ? ecv.scrollTop : 0;
   readScroll();
+  // The journal answer can arrive after he has scrolled on, and the section is inserted above what he is reading. Only new journal
+  // data is compensated (a fresh cache object), never a More/Less tap.
+  var jrData = name === 'fightdetail' ? S.priv.fightJournal[ui.fightId] : undefined, jrLate = sc && top > 0 && jrData !== ui.jrShown && lastKey.split('|')[0] === name;
+  ui.jrShown = jrData;
+  var jrWas = jrLate ? jrSize() : 0, jrEl = jrLate && sc.querySelector('.jr'), jrEnd = jrEl ? jrEl.getBoundingClientRect().bottom : null;
   app.innerHTML = html;
   // The Conversation panel opens on its last turn (the scenario's message); a repaint of the same loaded panel keeps wherever he scrolled to.
   var necv = document.querySelector('.evconv'); if (necv) necv.scrollTop = necv.getAttribute('data-k') === ecvk ? ecvt : necv.scrollHeight;
@@ -5499,6 +5515,9 @@ function render() {
   var nf = fk && lastKey.split('|')[0] === name && document.querySelector('[data-d="' + fk + '"],[data-t="' + fk + '"],[data-s="' + fk + '"]');
   if (nf) { nf.focus({ preventScroll: true }); if (fs != null) nf.setSelectionRange(fs, fe); } // email inputs have no selection
   if (ns && lastKey.split('|')[0] === name) ns.scrollTop = top;
+  // Keep what is under the section still, when that is on screen at all. At scrollTop 0 it inserts normally, so he sees it.
+  var jrNow = jrLate && ns && ns.querySelector('.jr');
+  if (jrNow && (jrEnd === null ? jrNow.getBoundingClientRect().top : jrEnd) < ns.getBoundingClientRect().bottom) ns.scrollTop = top + jrSize() - jrWas;
   if (ui.talk && ns && ui.talk.resetScroll) { ns.scrollTop = 0; ui.talk.resetScroll = false; } // a new reply starts at its top
   // The chat opens at its newest message whenever it newly appears: boot or relaunch, a tab switch, another chat, or voice mode closing.
   // Load-bearing: the restore above copies the PREVIOUS view's scrollTop, so closing voice mode (which the lock screen does) put the chat

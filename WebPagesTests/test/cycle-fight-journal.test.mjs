@@ -32,7 +32,7 @@ const FIGHT = Date.now() - 72 * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'Authorization, Content-Type', 'access-control-allow-methods': 'GET, PUT, OPTIONS' };
 const PARA1 = 'INVENTED-ALPHA-ZQX we planned a picnic and it rained <b>hard</b> & nobody had a coat.';
-const LONG = [PARA1, 'INVENTED-BRAVO-ZQX '.repeat(30).trim(), 'INVENTED-CHARLIE-ZQX then we went home and made soup.'].join('\n\n');
+const LONG = [PARA1, 'INVENTED-BRAVO-ZQX '.repeat(60).trim(), 'INVENTED-CHARLIE-ZQX then we went home and made soup.'].join('\n\n');
 const SHORT = 'INVENTED-DELTA-ZQX short one.';
 const SECRETS = ['INVENTED-ALPHA-ZQX', 'INVENTED-BRAVO-ZQX', 'INVENTED-CHARLIE-ZQX', 'INVENTED-DELTA-ZQX'];
 const ENTRIES = [{ key: '2026-11-05 22:10#0', at: iso(FIGHT + HOUR), text: LONG }, { key: '2026-11-06 09:00#0', at: iso(FIGHT + 12 * HOUR), text: SHORT }];
@@ -54,7 +54,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
 
   // box.status: what GET /fight-journal answers (200 = Oliver, 404 = anyone else, 'down' = unreachable).
   async function open(box, width = 390) {
-    const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, hasTouch: true });
+    const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, hasTouch: width < 760 });
     await context.addInitScript(({ sd }) => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
       if (location.search === '?seed') for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
@@ -63,12 +63,15 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const reqs = [];
     context.on('request', (r) => { if (!r.url().startsWith('http://127.0.0.1')) reqs.push({ method: r.method(), url: r.url(), body: r.postData() || '', headers: JSON.stringify(r.headers()) }); });
     await context.route('https://x.test/**', (route) => route.abort());
-    await context.route('https://box.test/**', (route) => {
+    await context.route('https://box.test/**', async (route) => {
       const u = new URL(route.request().url()), m = route.request().method();
       if (box.status === 'down') return route.abort();
       if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
       const json = (status, body) => route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
-      if (u.pathname === '/fight-journal') return box.status === 200 && u.searchParams.get('fight') === 'f1' ? json(200, { entries: ENTRIES }) : json(404, { error: 'not found' });
+      if (u.pathname === '/fight-journal') {
+        await box.hold; // a test can make the answer arrive late
+        return box.status === 200 && u.searchParams.get('fight') === 'f1' ? json(200, { entries: box.entries || ENTRIES }) : json(404, { error: 'not found' });
+      }
       if (u.pathname === '/backup') return m === 'GET' ? json(404, { error: 'no backup' }) : json(200, { ok: true });
       return json(404, {});
     });
@@ -81,7 +84,8 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   }
   async function openFight(page) { await page.waitForSelector('[data-a="tab:fights"]'); await page.click('[data-a="tab:fights"]'); await page.click('.rf[data-a="openfight:f1"]'); await page.waitForSelector('.fd'); }
   const stored = (page, k) => page.evaluate((key) => JSON.parse(localStorage.getItem('cycle:' + key)), k);
-  const more = (page) => page.$$eval('.jr .jrm', (e) => e.map((x) => (x.hidden ? null : x.textContent)));
+  const more = (page) => page.$$eval('.jr .jrh', (e) => e.map((x) => (x.querySelector('.chv') ? x.getAttribute('aria-label') : null)));
+  const top = (page, sel) => page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().top));
   const heights = (page) => page.$$eval('.jr .jrt', (e) => e.map((x) => [x.clientHeight, x.scrollHeight]));
 
   test('200: entries sit above Summary, escaped with paragraphs; More/Less; offline from cache; nothing leaks', async () => {
@@ -102,11 +106,13 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     let h = await heights(page);
     const line = await page.$eval('.jr .jrt', (e) => parseFloat(getComputedStyle(e).lineHeight));
     assert.ok(h[0][0] <= line * 6 + 1 && h[0][1] > h[0][0], 'clamped ' + h[0] + ' line ' + line);
-    assert.ok((await page.locator('.jr .jrm').first().boundingBox()).height >= 44);
+    const hit = await page.locator('.jr .jrh').first().boundingBox();
+    assert.ok(hit.height >= 44 && hit.width >= 300, 'the whole date line is the control');
+    assert.equal(await page.$eval('.jr .jrh', (e) => e.getAttribute('role')), 'button');
     // Read the DOM in the same task as the click: the change is on that frame.
-    const open1 = await page.$eval('.jr .jrm', (b) => { b.click(); const t = document.querySelector('.jr .jrt'); return [document.querySelector('.jr .jrm').textContent, t.clientHeight >= t.scrollHeight - 1]; });
+    const open1 = await page.$eval('.jr .jrh', (b) => { b.click(); const t = document.querySelector('.jr .jrt'); return [document.querySelector('.jr .jrh').getAttribute('aria-label'), t.clientHeight >= t.scrollHeight - 1]; });
     assert.deepEqual(open1, ['Less', true]);
-    await page.click('.jr .jrm');
+    await page.click('.jr .jrh');
     assert.deepEqual(await more(page), ['More', null]);
     h = await heights(page);
     assert.ok(h[0][1] > h[0][0], 'clamped again');
@@ -149,6 +155,64 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.close();
   });
 
+  test('a tall entry: the tapped date line keeps its place through More and Less', async () => {
+    const tall = Array.from({ length: 80 }, (_, i) => 'INVENTED line ' + i).join('\n');
+    const { context, page } = await open({ status: 200, entries: [{ key: 'a', at: iso(FIGHT + HOUR), text: tall }] });
+    await openFight(page);
+    await page.waitForSelector('.fd .jr');
+    await page.$eval('.scr', (sc) => { sc.scrollTop += sc.querySelector('.jrh').getBoundingClientRect().top - 334; });
+    const y = await top(page, '.jr .jrh');
+    await page.click('.jr .jrh');
+    assert.equal(await top(page, '.jr .jrh'), y, 'More');
+    // Read down through the entry and come back up: Less is on the date line, so it is where he taps it.
+    await page.$eval('.scr', (sc) => { sc.scrollTop += 600; });
+    await page.$eval('.scr', (sc) => { sc.scrollTop += sc.querySelector('.jrh').getBoundingClientRect().top - 334; });
+    const y2 = await top(page, '.jr .jrh');
+    await page.click('.jr [aria-label="Less"]');
+    const after = await top(page, '.jr .jrh');
+    console.log('# tap y ' + y + ' More ' + y + ', Less ' + y2 + ' -> ' + after);
+    assert.equal(after, y2, 'Less');
+    await context.close();
+  });
+
+  test('a late answer does not move what is on screen once he has scrolled; at the top it shows', async () => {
+    for (const scrolled of [300, 0]) {
+      let release;
+      const { context, page } = await open({ status: 200, hold: new Promise((r) => { release = r; }) });
+      await openFight(page);
+      await page.$eval('.scr', (sc, n) => { sc.scrollTop = n; }, scrolled);
+      const summary = () => page.$$eval('.fd .lab', (els) => Math.round(els.find((e) => e.textContent.startsWith('Summary')).getBoundingClientRect().top));
+      const was = await summary();
+      release();
+      await page.waitForSelector('.fd .jr');
+      const now = await summary();
+      console.log('# late answer at scrollTop ' + scrolled + ': Summary y ' + was + ' -> ' + now);
+      if (scrolled) assert.equal(now, was);
+      else {
+        assert.equal(await page.$eval('.scr', (sc) => sc.scrollTop), 0);
+        assert.ok(now > was, 'inserted in view');
+      }
+      await context.close();
+    }
+  });
+
+  test('clamps only when at least three lines would be hidden', async () => {
+    const lines = (n) => Array.from({ length: n }, (_, i) => 'INVENTED line ' + i).join('\n');
+    const { context, page } = await open({ status: 200, entries: [8, 9].map((n) => ({ key: 'k' + n, at: iso(FIGHT + n * HOUR), text: lines(n) })) });
+    await openFight(page);
+    await page.waitForSelector('.fd .jr');
+    assert.deepEqual(await more(page), [null, 'More']);
+    const h = await heights(page);
+    assert.equal(h[0][0], h[0][1], 'eight lines show in full');
+    assert.ok(h[1][0] < h[1][1], 'nine lines are clamped');
+    assert.equal(await page.locator('.jr .jrh').first().getAttribute('data-a'), null);
+    // Text to divider is the same under a clamped and an unclamped entry.
+    const gap = await page.$$eval('.jr .fn', (f) => f.map((x) => x.getBoundingClientRect().bottom - x.querySelector('.jrt').getBoundingClientRect().bottom));
+    console.log('# text-to-divider px ' + JSON.stringify(gap));
+    assert.ok(Math.abs(gap[0] - gap[1]) <= 2.5, String(gap)); // the last entry has no 2px rule
+    await context.close();
+  });
+
   test('screenshots', { skip: !process.env.SHOTS }, async () => {
     for (const w of [390, 1440]) {
       const { context, page } = await open({ status: 200 }, w);
@@ -156,7 +220,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       await page.waitForSelector('.fd .jr');
       await page.$eval('.scr', (sc) => { sc.scrollTop += sc.querySelector('.jr').getBoundingClientRect().top - 120; });
       await page.screenshot({ path: path.join(process.env.SHOTS, `fight-journal-${w}.png`) });
-      await page.click('.jr .jrm');
+      await page.click('.jr .jrh');
       await page.screenshot({ path: path.join(process.env.SHOTS, `fight-journal-${w}-open.png`) });
       await context.close();
     }
