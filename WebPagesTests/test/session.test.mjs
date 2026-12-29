@@ -2755,13 +2755,14 @@ test('Open in Claude links to bridgeUrl in a new window; hidden when bridgeUrl i
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('target'), '_blank');
   const box = await r.page.evaluate(() => {
     const q = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }; };
-    return { isNew: q('gl-tab-new'), list: q('gl-tab-list'), title: q('detail-title'), bell: q('detail-notify'), pin: q('detail-pin'), name: q('detail-name'), state: q('detail-state') };
+    return { isNew: q('gl-tab-new'), list: q('gl-tab-list'), title: q('detail-title'), bell: q('detail-notify'), bellIcon: document.querySelector('#detail-notify svg').getBoundingClientRect().left, pin: q('detail-pin'), name: q('detail-name'), state: q('detail-state') };
   });
   assert.equal(await r.page.locator('.gl-header').isVisible(), false, 'no separate top bar on the detail screen');
   // One row, left to right: New, Sessions, title, bell, pin; the state under the name.
   const order = [box.isNew, box.list, box.title, box.bell, box.pin];
   for (let i = 1; i < order.length; i++) {
-    assert.ok(order[i].left >= order[i - 1].right && order[i].top < order[0].bottom && order[i].bottom > order[0].top, 'item ' + i + ' follows on the same row');
+    const left = order[i] === box.bell ? box.bellIcon : order[i].left; // the bell's blank side overlaps the title's end
+    assert.ok(left >= order[i - 1].right && order[i].top < order[0].bottom && order[i].bottom > order[0].top, 'item ' + i + ' follows on the same row');
   }
   assert.ok(box.pin.right <= 390, 'pin inside the viewport');
   for (const b of [box.title, box.bell, box.pin]) assert.ok(b.width >= 44 && b.height >= 44, '44px targets');
@@ -7429,13 +7430,13 @@ test('tabs: the control top edge is at the same y in New, Sessions and the chat;
   await page.click('#gl-tab-new');
   const clear = await page.evaluate(() => {
     const b = document.getElementById('gl-tab-list');
-    const icon = b.querySelector('svg').getBoundingClientRect();
+    const icon = b.querySelector('svg path').getBoundingClientRect();
     const dot = getComputedStyle(b, '::after');
     const br = b.getBoundingClientRect();
     const dotLeft = br.right - parseFloat(dot.right) - parseFloat(dot.width);
     return dotLeft - icon.right;
   });
-  assert.ok(clear >= 1, 'dot to icon gap was ' + clear);
+  assert.ok(clear >= 2, 'dot to icon gap was ' + clear);
   await context.close();
 });
 
@@ -7482,6 +7483,7 @@ test('a hub link renders as a chip with the tab title and host; other links stay
 test('tapping the chip opens the sheet at once with a spinner, frames the bare demo page, and closes via the control and the backdrop', async () => {
   const { context, page, hub } = await openDemoDetail();
   let release; hub.gate = new Promise((r) => { release = r; });
+  await page.waitForTimeout(400); // past the ghost-tap guard: the chip sits where the row was tapped
   await page.locator('a.gl-demo-chip').click();
   assert.equal(await page.locator('#demo-sheet').isVisible(), true);
   assert.equal(await page.locator('#demo-spin').isVisible(), true, 'spinner until the iframe loads');
@@ -7692,6 +7694,7 @@ test('a push tap on a slow network shows the chat on that frame and never replac
   await context.route(`${API_BASE}/sessions/recent*`, async (r) => { await new Promise((s) => setTimeout(s, 1500)); await r.fallback(); });
   // synchronous: the view must have switched before any response can arrive
   assert.equal(await page.evaluate(() => { window.openSessionChat({ sessionId: 'nav-30' }); return document.body.dataset.view; }), 'detail');
+  await page.waitForTimeout(400); // past the ghost-tap guard: Sessions was tapped right before the push
   await page.click('#gl-tab-list');
   await page.waitForTimeout(400);
   await page.touchscreen.tap(150, 420);
