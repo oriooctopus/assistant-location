@@ -1,4 +1,4 @@
-// Insights voice: the dictation mic in the Ask bar (clip kept until its words are placed, never auto-sent, spinner, the three loss windows) and
+// Insights voice: the dictation mic in the Ask bar (Done sends, only Insert leaves the words in the box, clip kept until its words are placed, spinner, the three loss windows) and
 // voice mode (turn, spoken answer sentence by sentence while it streams, ui blocks skipped, tap interrupts, hands-free relisten, failure Retry).
 // The shell (recording, bridge), the Audio element and the box (/transcribe, /insights, /insights/tts) are faked.
 import { test, before, after } from 'node:test';
@@ -44,7 +44,8 @@ async function open(opts = {}) {
     // The recorded clip is the same bytes every time; the shell keeps it on disk under an id until speech.ack.
     window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => {
       window.__bridge.push(cmd);
-      setTimeout(() => {
+      setTimeout(async () => {
+        if (window.__holdClear && cmd === 'store.set' && args.key === 'voiceclips' && args.value === '[]') { window.__clearing = true; await window.__holdClear; } // a slow disk while a finished clip is cleared
         let r = null;
         if (cmd === 'store.get') r = localStorage.getItem('cycle:' + args.key);
         else if (cmd === 'store.set') localStorage.setItem('cycle:' + args.key, args.value);
@@ -70,7 +71,7 @@ async function open(opts = {}) {
       return real.call(window, u, o);
     };
     window.__feed = (ev) => { window.__sc.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(ev) + '\n\n')); if (ev.t === 'done') window.__sc.close(); }; // the box ends the stream after done
-  }, seed());
+  }, (() => { const s = seed(); if (opts.tweak) opts.tweak(s); return s; })());
   if (opts.playms) await context.addInitScript((m) => localStorage.setItem('mock:playms', String(m)), opts.playms);
   if (opts.live) await context.addInitScript(() => localStorage.setItem('mock:live', '1'));
   await context.route('https://app.test/**', (route) => {
@@ -134,18 +135,176 @@ async function relaunch(context, page) {
   return next;
 }
 
-test('dictation: the mic sits in the Ask bar, shows a spinner until the transcript lands, fills the box as a draft and sends nothing', async () => {
+const emptied = (page) => page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value === '');
+async function until(fn, ms = 5000) { const t = Date.now(); while (!fn()) { assert.ok(Date.now() - t < ms, 'timed out: ' + fn); await new Promise((r) => setTimeout(r, 25)); } }
+const settle = (page) => page.waitForTimeout(400); // long enough for a second, wrong send to show up
+
+test('Done sends: a spinner until the transcript arrives, then the words are asked once and the box is empty', async () => {
   const { context, page } = await open();
   box.said = 'why do we fight about money'; box.delay = 600;
   await dictate(page);
   await page.waitForSelector('.insbar .mic.busy .spin');
   assert.equal(await page.getAttribute('.insbar .mic', 'role'), 'progressbar');
-  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value.length > 0);
-  assert.equal(await ask(page), 'why do we fight about money');
-  assert.equal(await page.$('.insbar .mic.busy'), null);
-  assert.equal(box.asks.length, 0, 'never auto-sent');
+  await until(() => box.asks.length === 1);
+  await emptied(page);
+  await page.waitForFunction(() => document.querySelector('.im.u')?.textContent.includes('why do we fight about money'));
+  await settle(page);
+  assert.equal(box.asks.length, 1, 'asked once');
+  assert.ok(JSON.stringify(box.asks[0]).includes('why do we fight about money'));
+  assert.equal(await ask(page), '');
   assert.equal(await clips(page), 0, 'the clip is dropped once its words are placed');
   assert.equal(await bridge(page, 'speech.ack'), 1);
+  await context.close();
+});
+
+test('Insert is the only way to leave the words in the box: it fills it and sends nothing, then Send sends', async () => {
+  const { context, page } = await open();
+  box.said = 'not yet';
+  await page.click('.insbar .mic');
+  await page.click('[data-a="recins"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value === 'not yet');
+  await settle(page);
+  assert.equal(box.asks.length, 0);
+  await page.click('[data-a="inssend"]');
+  await until(() => box.asks.length === 1);
+  await emptied(page);
+  await context.close();
+});
+
+test('Cancel sends nothing and restores what was typed', async () => {
+  const { context, page } = await open();
+  await page.fill('[data-d="ins_msg"]', 'typed');
+  await page.click('.insbar .mic');
+  await page.click('[data-a="reccancel"]');
+  await settle(page);
+  assert.equal(await ask(page), 'typed');
+  assert.equal(box.asks.length + box.uploads, 0);
+  await context.close();
+});
+
+test('Done sends what was typed and what was said as one message', async () => {
+  const { context, page } = await open();
+  await page.fill('[data-d="ins_msg"]', 'About Friday:');
+  box.said = 'was I wrong';
+  await dictate(page);
+  await until(() => box.asks.length === 1);
+  await emptied(page);
+  assert.ok(JSON.stringify(box.asks[0]).includes('About Friday: was I wrong'));
+  await context.close();
+});
+
+test('Done with no words heard sends nothing, not even the typed text, and keeps the clip', async () => {
+  const { context, page } = await open();
+  await page.fill('[data-d="ins_msg"]', 'typed');
+  await dictate(page); // said '' = 422
+  await page.waitForSelector('.vclip [data-a^="clipretry:"]');
+  await settle(page);
+  assert.equal(box.asks.length, 0);
+  assert.equal(await ask(page), 'typed');
+  assert.equal(await clips(page), 1);
+  await context.close();
+});
+
+test('three dictations in a row each send themselves', async () => {
+  const { context, page } = await open();
+  for (const [i, t] of ['one', 'two', 'three'].entries()) {
+    box.said = 'message ' + t;
+    await dictate(page);
+    await until(() => box.asks.length === i + 1);
+    await emptied(page);
+    await page.waitForSelector('[data-a="insstop"]', { state: 'detached' });
+  }
+  await settle(page);
+  assert.equal(box.asks.length, 3);
+  await context.close();
+});
+
+test('Done while an answer is streaming passes the words on instead of leaving them in the box', async () => {
+  const { context, page } = await open({ live: true });
+  box.said = 'first question';
+  await dictate(page);
+  await page.waitForFunction(() => (window.__posts || []).length === 1);
+  await page.waitForSelector('[data-a="insstop"]');
+  box.said = 'and one more thing';
+  await dictate(page);
+  await emptied(page);
+  await page.waitForFunction(() => document.querySelector('.insp').textContent.includes('and one more thing'));
+  await context.close();
+});
+
+// The other fields whose mic used to fill the box and stop there.
+test('editing a reminder: Done saves it, Insert leaves it unsaved; a new reminder still has its For choice, so Done only fills', async () => {
+  const row = (page) => page.evaluate((u) => JSON.parse(localStorage.getItem('cycle:shared.' + u)).rows.nudges.n1.body, UID);
+  const { context, page } = await open({ tweak: (s) => { s['shared.' + UID].rows.nudges = { n1: { id: 'n1', couple_id: 'c1', author_id: UID, body: 'Breathe', tag: 'Calm', pinned: false, sort_order: 0, archived_at: null, created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z', deleted_at: null } }; } });
+  const speak = async (words, end) => { box.said = words; await page.click('[data-a="mic:nbody"]'); await page.click('[data-a="' + end + '"]'); };
+  await page.click('[data-a="tab:todo"]'); await page.click('[data-a="todoseg:rem"]');
+  await page.click('[data-a="nudge:n1"]'); await page.click('[data-a="nudgeedit"]');
+  await speak('slowly', 'recins');
+  await page.waitForFunction(() => document.querySelector('[data-d="nbody"]')?.value === 'Breathe slowly');
+  await settle(page);
+  assert.equal(await row(page), 'Breathe', 'Insert saved nothing');
+  await speak('and wait', 'recdone');
+  await page.waitForSelector('[data-d="nbody"]', { state: 'detached' });
+  await settle(page);
+  assert.equal(await row(page), 'Breathe slowly and wait');
+  await page.evaluate(() => window.cycleNative.route('nudgenew'));
+  if (!(await page.$('[data-a="nudgenewsend"]'))) { await page.click('[data-a="tab:todo"]'); await page.click('[data-a="todoseg:rem"]'); await page.click('[data-a="nudgenew"]'); }
+  await speak('drink water', 'recdone');
+  await page.waitForFunction(() => document.querySelector('[data-d="nbody"]')?.value === 'drink water');
+  await settle(page);
+  assert.equal(await page.locator('[data-a="nudgenewsend"]').count(), 1, 'still on the form');
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /submit button/, 'and no error');
+  await context.close();
+});
+
+test('feedback note: Done only fills it, because the per-item votes below are still to give; Send posts it', async () => {
+  const { context, page } = await open();
+  await page.fill('[data-d="ins_msg"]', 'q'); await page.click('[data-a="inssend"]');
+  await page.waitForSelector('.im.a'); await page.waitForSelector('[data-a="insstop"]', { state: 'detached' });
+  await page.click('[data-a="insmore:1"]'); await page.click('[data-a="insfb:1:-"]');
+  await page.waitForSelector('.bs.fbs [data-a="mic:fb_note"]');
+  box.said = 'too long';
+  let posts = 0; page.on('request', (r) => { if (r.url().endsWith('/insights/feedback') && r.method() === 'POST') posts++; });
+  await page.click('[data-a="mic:fb_note"]'); await page.click('[data-a="recdone"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="fb_note"]')?.value === 'too long');
+  await settle(page);
+  assert.equal(posts, 0, 'not sent yet');
+  const sent = page.waitForRequest((r) => r.url().endsWith('/insights/feedback') && r.method() === 'POST');
+  await page.click('[data-a="fbsend"]');
+  assert.equal(JSON.parse((await sent).postData()).note, 'too long');
+  await context.close();
+});
+
+test('leaving Chat after the words are in the box but before their clip is cleared: they stay a draft, nothing is sent', async () => {
+  const { context, page } = await open();
+  await page.evaluate(() => { window.__holdClear = new Promise((r) => { window.__letClear = r; }); });
+  box.said = 'slow disk';
+  await dictate(page);
+  await page.waitForFunction(() => window.__clearing);
+  assert.equal(await ask(page), 'slow disk');
+  assert.equal(box.asks.length, 0, 'never sent before the words are saved');
+  await page.click('[data-a="tab:todo"]');
+  await page.evaluate(() => window.__letClear());
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 0);
+  await settle(page);
+  assert.equal(box.asks.length, 0);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /submit button/, 'no error for a screen he left');
+  await page.click('[data-a="tab:insights"]');
+  assert.equal(await ask(page), 'slow disk');
+  await context.close();
+});
+
+test('leaving Chat right after Done, before the transcript is back, never sends from the other screen', async () => {
+  const { context, page } = await open();
+  box.said = 'half a thought'; box.delay = 500;
+  await dictate(page);
+  await page.click('[data-a="tab:todo"]');
+  await until(() => box.uploads === 1);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 0);
+  await settle(page);
+  assert.equal(box.asks.length, 0);
+  await page.click('[data-a="tab:insights"]');
+  assert.equal(await ask(page), 'half a thought');
   await context.close();
 });
 
@@ -187,7 +346,7 @@ test('loss window, navigate away mid-upload: the words go into the Ask draft, no
   await context.close();
 });
 
-test('loss window, 5xx and offline: the clip stays with a visible Retry; Retry places the words in the Ask box', async () => {
+test('loss window, 5xx and offline: the clip stays with a visible Retry; a tapped Retry sends the words Done was meant to send', async () => {
   const { context, page } = await open();
   box.said = 'second try'; box.tstatus = 503;
   await dictate(page);
@@ -201,10 +360,11 @@ test('loss window, 5xx and offline: the clip stays with a visible Retry; Retry p
   assert.equal(await clips(page), 1);
   box.net = true;
   await page.click('[data-a^="clipretry:"]');
-  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]').value === 'second try');
+  await until(() => box.asks.length === 1);
+  await emptied(page);
   await page.waitForSelector('.vclip', { state: 'detached' }); // the clip goes once the words are saved
   assert.equal(await clips(page), 0);
-  assert.equal(box.asks.length, 0);
+  assert.ok(JSON.stringify(box.asks[0]).includes('second try'));
   await context.close();
 });
 

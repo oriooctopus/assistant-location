@@ -162,7 +162,7 @@ test('leaving the fight while the clip uploads puts the words in that fight box 
   await context.close();
 });
 
-test('a clip the box hears no words in is kept: "No words heard", Retry/Discard shown, Retry places the words', async () => {
+test('a clip the box hears no words in is kept: "No words heard", Retry/Discard shown, Retry saves the note', async () => {
   const { context, page } = await open();
   await openFight(page);
   await page.click('[data-a="mic:more"]');
@@ -176,10 +176,36 @@ test('a clip the box hears no words in is kept: "No words heard", Retry/Discard 
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cycle-no-words.png') });
   said = 'at dinner';
   await page.click('[data-a^="clipretry:"]');
-  await page.waitForFunction(() => document.querySelector('[data-d="more"]').value === 'We argued at dinner');
-  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]'); // removed just after the words are saved
+  // Done was tapped on this clip, so Retry finishes that save. The box holds the words only for a moment: wait for the saved note.
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('We argued at dinner')));
+  assert.equal(await outbox(page), 1);
+  await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
   await context.close();
 });
+
+// Same clip, two ways back. Nobody is there to expect a send when recovery runs by itself, and Insert never asked for one.
+for (const [how, end, back] of [
+  ['Done, then recovered by itself with the note on screen', 'recdone', (page) => page.evaluate(() => window.cycleNative.foreground())],
+  ['Insert, then a tapped Retry', 'recins', (page) => page.click('[data-a^="clipretry:"]')],
+]) {
+  test('a failed upload that comes back only fills the box, saving nothing: ' + how, async () => {
+    const { context, page } = await open();
+    await openFight(page);
+    status = 500;
+    await page.click('[data-a="mic:more"]');
+    await page.waitForSelector('.mic.rec[data-a="mic:more"]');
+    await page.click('[data-a="' + end + '"]');
+    await page.waitForSelector('.vclip [data-a^="clipretry:"]');
+    status = 200; said = 'at dinner';
+    await back(page);
+    await page.waitForFunction(() => document.querySelector('[data-d="more"]').value === 'We argued at dinner');
+    await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
+    await page.waitForTimeout(300); // a send would follow the clip's removal
+    assert.equal(await outbox(page), 0, 'nothing saved');
+    assert.equal(await more(page), 'We argued at dinner');
+    await context.close();
+  });
+}
 
 test('words for a fight left mid-upload are persisted in its draft, so they survive a reload', async () => {
   const { context, page: first } = await open();
@@ -284,7 +310,7 @@ test('shell 4: speech.ack waits for the kv write to finish', async () => {
   await context.close();
 });
 
-test('a failed /transcribe keeps the clip and the fight shows Retry; Retry puts the words in the box and clears it', async () => {
+test('a failed /transcribe keeps the clip and the fight shows Retry; a tapped Retry saves the note Done was meant to save', async () => {
   const { context, page } = await open();
   await openFight(page);
   status = 500;
@@ -302,7 +328,9 @@ test('a failed /transcribe keeps the clip and the fight shows Retry; Retry puts 
   assert.equal((await kept(page)).length, 1, 'still kept after the failed Retry');
   status = 200; said = 'at dinner';
   await page.click('[data-a^="clipretry"]');
-  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'We argued at dinner');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('We argued at dinner')));
+  assert.equal(await outbox(page), 1, 'saved once');
+  assert.equal(await page.inputValue('[data-d="more"]'), '', 'and the box is empty');
   await page.waitForFunction(() => !document.querySelector('.vclip'));
   assert.deepEqual(await kept(page), []);
   await context.close();
@@ -375,7 +403,9 @@ test('a /transcribe that never answers times out: the spinner stops and the figh
   assert.equal((await kept(page)).length, 1, 'the clip is still kept');
   hang = false; said = 'at dinner';
   await page.click('[data-a^="clipretry"]');
-  await page.waitForFunction(() => document.querySelector('[data-d="more"]')?.value === 'We argued at dinner');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('We argued at dinner')));
+  assert.equal(await outbox(page), 1, 'saved once');
+  assert.equal(await page.inputValue('[data-d="more"]'), '', 'and the box is empty');
   await context.close();
 });
 
@@ -552,7 +582,7 @@ test('navigate away mid-upload (shell 6): the words wait in that fight box', asy
 });
 
 for (const [name, code] of [['offline', 0], ['5xx', 503]]) {
-  test(name + ' then Retry (shell 6): the clip stays with Retry until the words are in the box', async () => {
+  test(name + ' then Retry (shell 6): the clip stays with Retry until the words are saved as the note', async () => {
     const { context, page } = await open({ shell: 6 });
     await openFight(page);
     await record(page);
@@ -562,7 +592,8 @@ for (const [name, code] of [['offline', 0], ['5xx', 503]]) {
     assert.equal((await kept(page)).length, 1);
     status = 200; said = 'at dinner';
     await page.click('[data-a^="clipretry"]');
-    await moreHas(page, 'We argued at dinner');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:shared.u-me')).outbox.some((o) => JSON.stringify(o).includes('We argued at dinner')));
+    assert.equal(await outbox(page), 1, 'saved once');
     await done(context, page);
   });
 }
