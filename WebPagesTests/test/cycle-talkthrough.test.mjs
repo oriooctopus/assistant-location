@@ -715,6 +715,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const { srv, o, e, close } = await atVerdict();
     await e.page.click('[data-a="ttnq:open"]'); await e.page.fill('textarea[data-d="tv_note"]', 'You skipped the money part.'); await e.page.click('[data-a="ttnqsend"]');
     await until(e.page, () => !document.querySelector('[data-a="ttnqsend"]'));
+    await sync(e.page); // she still owes her own heard, so the form closes on the tap itself, before the queued row is pushed
     const v = verdictRows(srv); assert.equal(v.length, 1);
     assert.deepEqual([v[0].verdict, v[0].body, v[0].author_id], ['not_quite', 'You skipped the money part.', HER]);
     await until(o.page, () => /Esme says you missed/.test(document.querySelector('.ttk')?.textContent || ''));
