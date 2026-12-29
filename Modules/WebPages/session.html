@@ -593,6 +593,13 @@
   .gl-bubble-note { font-size: 11px; color: var(--gl-danger); margin-top: 3px; }
   .gl-bubble.added { background: rgba(127, 127, 127, 0.18); color: var(--gl-text); border: 1px solid var(--gl-accent); }
   .gl-added-tag { font-size: 11px; color: var(--gl-text-dim); margin-top: 3px; }
+  .gl-queued-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .gl-queued-row .gl-added-tag { margin-top: 0; }
+  .gl-send-now {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 116px; padding: 0 12px; border-radius: 18px; position: relative;
+    background: none; border: 1px solid var(--gl-accent); color: var(--gl-accent); font: inherit; font-size: 13px; font-weight: 600;
+  }
+  .gl-send-now::after { content: ''; position: absolute; inset: -5px 0; } /* 44px to tap */
   /* Compact view, session busy: the live card under the last message (tools so far, ticking time). */
   .gl-working {
     max-width: min(92%, 420px); padding: 10px 13px; margin-bottom: 14px; border-radius: 16px 16px 16px 4px;
@@ -6517,6 +6524,54 @@
     return tag;
   }
 
+  /** Under the last queued reply: makes the running session take everything queued at once (ctrl+x ctrl+s in Claude Code). */
+  function sendNowBtnEl() {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gl-send-now';
+    btn.disabled = !!detail.sendingNow;
+    if (detail.sendingNow) {
+      var spin = document.createElement('span');
+      spin.className = 'gl-working-spin';
+      btn.appendChild(spin);
+    }
+    btn.appendChild(document.createTextNode(detail.sendingNow ? 'Sending\u2026' : 'Send now'));
+    btn.addEventListener('pointerdown', function () { sendNowHeld = true; });
+    btn.addEventListener('click', sendQueuedNow);
+    return btn;
+  }
+
+  // A poll's re-render would replace the button under the finger and lose the tap: it waits until the press is over.
+  var sendNowHeld = false;
+  var renderOwed = false;
+  function releaseSendNow() {
+    sendNowHeld = false;
+    if (renderOwed && detail) renderDetail();
+    renderOwed = false;
+  }
+  // The click follows pointerup, on iOS a moment later.
+  ['pointerup', 'pointercancel'].forEach(function (ev) {
+    window.addEventListener(ev, function () { if (sendNowHeld) setTimeout(releaseSendNow, 300); });
+  });
+
+  function sendQueuedNow() {
+    var d = detail;
+    sendNowHeld = false;
+    if (d.sendingNow) return;
+    d.sendingNow = true; // on the detail, so a poll's re-render keeps the spinner
+    clearError('send-now');
+    renderDetail();
+    postJson('/sessions/' + encodeURIComponent(d.sessionId) + '/send-now', {}, SPAWN_TIMEOUT_MS).then(function (res) {
+      if (!res.ok) throw new Error(res.json.error || 'send-now failed (' + res.status + ')');
+      return detail === d ? fetchTranscript() : null;
+    }).catch(function (err) {
+      if (detail === d) showFail("Couldn't send now", err, 'send-now');
+    }).then(function () {
+      d.sendingNow = false;
+      if (detail === d) renderDetail();
+    });
+  }
+
   /** The card under the last message while a session is stopped mid-turn on an approval. The transcript never
    *  mentions that prompt, so without this the conversation just looks frozen. The prompt can only be answered in
    *  Claude itself (there is no CLI call for it), so the whole card opens the session there, same as the header link. */
@@ -6602,7 +6657,11 @@
       note.textContent = 'Earlier messages hidden';
       el.appendChild(note);
     }
-    detail.messages.forEach(function (m, i) {
+    // Replies the running session has not taken in yet (the box sends them last): drawn below its latest calls, like local ones.
+    var queued = detail.messages.filter(function (m) { return m.queued; });
+    var taken = detail.messages.filter(function (m) { return !m.queued; });
+    var prevAdded = false; // several replies taken in together follow each other
+    taken.forEach(function (m, i) {
       var wrap = document.createElement('div');
       // freshFrom is set only while the "updated" chip shows (see applyTranscript); undefined compares false.
       if (i >= detail.freshFrom) wrap.classList.add('fresh');
@@ -6620,7 +6679,8 @@
       }
       if (m.role === 'user') {
         flushRun();
-        var added = isAddedAfter(detail.messages[i - 1]);
+        var added = isAddedAfter(taken[i - 1]) || (prevAdded && taken[i - 1].role === 'user');
+        prevAdded = added;
         wrap.classList.add('gl-msg', 'gl-msg-user');
         var b = document.createElement('div');
         b.className = 'gl-bubble' + (added ? ' added' : '');
@@ -6649,9 +6709,24 @@
     var cardTools = null;
     if (busy && compactView) { cardTools = run ? run.tools : []; run = null; }   // the card replaces the trailing run's line
     flushRun();   // a finished session's latest calls, with no reply after them yet
-    var lastMsg = detail.messages[detail.messages.length - 1];
+    var lastMsg = taken[taken.length - 1];
+    queued.forEach(function (m, i) {
+      var wrap = document.createElement('div');
+      wrap.className = 'gl-msg gl-msg-user' + (taken.length + i >= detail.freshFrom ? ' fresh' : '');
+      var b = document.createElement('div');
+      b.className = 'gl-bubble added pending';
+      b.textContent = m.text;
+      wrap.appendChild(b);
+      appendImagesNote(wrap, m.images);
+      var row = document.createElement('div');
+      row.className = 'gl-queued-row';
+      row.appendChild(addedTag(Date.parse(m.at), turnStartAt));
+      if (busy && i === queued.length - 1) row.appendChild(sendNowBtnEl());
+      wrap.appendChild(row);
+      el.appendChild(wrap);
+    });
     detail.local.forEach(function (l) {
-      var added = isAddedAfter(lastMsg);
+      var added = queued.length > 0 || isAddedAfter(lastMsg) || (prevAdded && lastMsg.role === 'user');
       var wrap = document.createElement('div');
       wrap.className = 'gl-msg gl-msg-user';
       var b = document.createElement('div');
@@ -6767,6 +6842,7 @@
 
   // Re-render keeping the reader's place unless they were already at the bottom.
   function renderDetail(forceBottom) {
+    if (sendNowHeld) { renderOwed = true; return; }
     var wasAtBottom = forceBottom || atBottom();
     var prevTop = detailScrollEl.scrollTop;
     renderDetailHeader();

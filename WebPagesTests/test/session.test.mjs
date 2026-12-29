@@ -2165,6 +2165,12 @@ async function routeDetail(context, sess, opts = {}) {
     if (h.replyAbort) return route.abort('connectionrefused');
     return route.fulfill({ status: h.replyStatus, contentType: 'application/json', body: JSON.stringify(h.replyBody) });
   });
+  await context.route(`${API_BASE}/sessions/${sess.sessionId}/send-now`, async (route) => {
+    h.sendNows = (h.sendNows || 0) + 1;
+    if (h.sendNowGate) await h.sendNowGate;
+    if (h.sendNowAbort) return route.abort('connectionrefused');
+    return route.fulfill({ status: h.sendNowStatus || 200, contentType: 'application/json', body: JSON.stringify(h.sendNowStatus ? { error: 'the session has not taken the message yet' } : { ok: true }) });
+  });
   return h;
 }
 
@@ -2665,6 +2671,98 @@ test('a reply sent while busy shows its pending bubble tagged Added, and the car
   await page.waitForSelector('.gl-bubble.added');
   assert.match(await page.locator('.gl-added-tag').textContent(), /^Added \u00b7 1:0\d$/);
   assert.equal(await page.evaluate(() => document.querySelector('#detail-scroll').lastElementChild.className), 'gl-working');
+  await context.close();
+});
+
+const queuedReply = (text, sec) => ({ uuid: 'queued-' + sec, role: 'user', text, tools: [], at: isoAgo(sec), queued: true });
+
+test('Send now: under the last queued reply, spins on the tap, posts once, and goes once the session has taken it', async () => {
+  const messages = [...turnMessages(['Read', 'Bash']), queuedReply('one more thing', 20), queuedReply('and this', 10)];
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages });
+  const shot = async (n) => {
+    if (!process.env.SHOT_DIR) return;
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.screenshot({ path: `${process.env.SHOT_DIR}/send-now-${n}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  };
+  const btn = page.locator('.gl-send-now');
+  assert.equal(await btn.count(), 1, 'one tap sends the whole queue');
+  assert.equal(await page.locator('.gl-msg-user', { has: btn }).locator('.gl-bubble').textContent(), 'and this');
+  assert.equal(await page.locator('.gl-bubble.pending').count(), 2);
+  assert.equal(await page.locator('.gl-working .gl-working-row').count(), 2, 'the card still lists the calls made before the queued replies');
+  const at = await btn.boundingBox();
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).className, { x: at.x + at.width / 2, y: at.y + at.height + 3 }), 'gl-send-now', 'the tap area reaches past the outline');
+  await shot('queued');
+
+  let open;
+  h.sendNowGate = new Promise((res) => { open = res; });
+  // Read in the same task as the tap: the spinner may not wait on the network.
+  assert.equal(await page.evaluate(() => { document.querySelector('.gl-send-now').click(); const b = document.querySelector('.gl-send-now'); b.click(); return b.disabled && !!b.querySelector('.gl-working-spin'); }), true);
+  assert.equal((await btn.boundingBox()).width, at.width, 'the tag beside it does not move on the tap');
+  await shot('sending');
+  const calls = h.transcriptCalls;
+  await page.waitForFunction(() => document.querySelector('.gl-send-now .gl-working-spin'));
+  while (h.transcriptCalls === calls) await page.waitForTimeout(100);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.gl-send-now .gl-working-spin').count(), 1, 'a poll while sending keeps the spinner');
+
+  h.messages = messages.map(({ queued, ...m }) => m);
+  open();
+  await page.waitForFunction(() => !document.querySelector('.gl-send-now'));
+  assert.equal(h.sendNows, 1);
+  assert.equal(await page.locator('.gl-bubble.pending').count(), 0);
+  assert.equal(await page.locator('.gl-bubble.added').count(), 2, 'replies taken in together look the same');
+  await shot('sent');
+  await context.close();
+});
+
+test('Send now: a poll that comes back during the press does not swallow the tap', async () => {
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
+  const { x, y, width, height } = await page.locator('.gl-send-now').boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  const calls = h.transcriptCalls;
+  while (h.transcriptCalls === calls) await page.waitForTimeout(100);
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  assert.equal(h.sendNows, 1);
+  // Pressed, then slid off: no send, and what the poll brought is drawn after all.
+  await page.waitForSelector('.gl-send-now:not([disabled])');
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  h.messages = [...h.messages.slice(0, -1), { ...h.messages.at(-1), queued: false }];
+  const before = h.transcriptCalls;
+  while (h.transcriptCalls === before) await page.waitForTimeout(100);
+  await page.mouse.move(20, 400);
+  await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector('.gl-send-now'));
+  assert.equal(h.sendNows, 1);
+  await context.close();
+});
+
+for (const [label, set, banner] of [
+  ['refused by the box', { sendNowStatus: 502 }, "Couldn't send now"],
+  ['offline', { sendNowAbort: true }, 'Offline'],
+]) {
+  test(`Send now ${label}: says so, and the button is back for another try`, async () => {
+    const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
+    Object.assign(h, set);
+    await page.click('.gl-send-now');
+    await page.waitForFunction((t) => document.querySelector('#gl-error-text').textContent === t && !document.querySelector('#gl-error').classList.contains('gl-hidden'), banner);
+    await page.waitForSelector('.gl-send-now:not([disabled])');
+    assert.equal(await page.locator('.gl-send-now').textContent(), 'Send now');
+    assert.equal(await page.locator('.gl-bubble.pending').count(), 1);
+    await context.close();
+  });
+}
+
+test('Send now: not offered once the session is no longer busy', async () => {
+  const { context, page } = await openDetailPage({ sess: { state: 'done' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
+  assert.equal(await page.locator('.gl-bubble.pending').count(), 1);
+  assert.equal(await page.locator('.gl-send-now').count(), 0);
   await context.close();
 });
 
