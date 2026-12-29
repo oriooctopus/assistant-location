@@ -1231,7 +1231,7 @@ var CycleStore = (function () {
     try {
       if (meta) {
         meta.id = Date.now() + '-' + Math.random().toString(36).slice(2);
-        await clipsChange(function (q) { return q.concat({ id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur }); });
+        await clipsChange(function (q) { return q.concat({ id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur, go: meta.go }); });
         clipsInflight[meta.id] = true;
         if (rec.id) await ackNative(rec.id);
       }

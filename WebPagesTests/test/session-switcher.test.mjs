@@ -594,7 +594,7 @@ const calls = (page, m) => page.evaluate((m) => window.__glCallLog.filter((c) =>
 const DRAFT = 'gl-session-iconprompt-draft-v1:launcher';
 
 test('mic: a transcript that arrives after the sheet closed lands in the persisted draft, is acked after, and prefills the next open', async () => {
-  const { context, page } = await setup(ALL);
+  const { context, page, h } = await setup(ALL);
   await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { text: 'a red rocket', id: 'v1' } }, delays: { voiceStop: 1200 } }));
   await openRow(page, 'launcher - session toggle design');
   await openIconSheetFromHeader(page, 'ai');
@@ -607,6 +607,9 @@ test('mic: a transcript that arrives after the sheet closed lands in the persist
   await page.waitForFunction((k) => localStorage.getItem(k) === 'a red rocket', DRAFT);
   assert.equal((await calls(page, 'voiceAck')).length, 1);
   assert.equal((await calls(page, 'voiceAck'))[0].params.id, 'v1');
+  await page.waitForTimeout(300);
+  assert.equal(h.iconCalls.filter((c) => c.path === '/generate').length, 0, 'a closed sheet generates nothing');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gl-session-icon-ops-v1')), null, 'nor queues it');
   await openIconSheetFromHeader(page, 'ai');
   assert.equal(await page.inputValue('#ics-ai-input'), 'a red rocket');
   await context.close();
@@ -650,6 +653,112 @@ test('mic: a queued (offline) clip whose transcript turns up after the sheet clo
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction((k) => localStorage.getItem(k) === 'late words', DRAFT, { timeout: 7000 });
   assert.equal(await page.inputValue('#session-prompt'), '', 'the launcher prompt is untouched');
+  await context.close();
+});
+
+// Tap to stop submits; only hold + Insert leaves the words in the field.
+const LABELS = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('gl-session-labels-v1') || '{}')));
+const hear = (page, text) => page.evaluate((t) => window.__glMock.configure({ responses: { voiceStop: { text: t, id: 'v' + Math.random() } } }), text);
+const rec = async (page, sel) => { await page.click(sel); await page.waitForFunction((s) => document.querySelector(s).classList.contains('recording'), sel); };
+async function holdTo(page, sel, word) {
+  const b = await page.locator(sel).boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  const t = page.locator('.gl-field-mic .gl-hold-target:visible', { hasText: word }); await t.waitFor();
+  const r = await t.boundingBox();
+  assert.ok(r.x >= 0 && r.x + r.width <= page.viewportSize().width && r.y >= 0, word + ' is on screen ' + JSON.stringify(r));
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pre-' + word + sel.replace(/\W+/g, '-') + '.png' });
+  assert.equal(await t.evaluate((el, [x, y]) => { el.style.pointerEvents = 'auto'; const top = document.elementFromPoint(x, y); el.style.pointerEvents = ''; return top === el; }, [r.x + r.width / 2, r.y + r.height / 2]), true, word + ' is not covered or clipped');
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/hold-' + word + sel.replace(/\W+/g, '-') + '.png' });
+  await page.mouse.up();
+}
+async function openRenameSheet(page) { await page.click('#detail-avatar'); await page.click('#sw-menu-rename'); await page.waitForSelector('#sw-rename:not([hidden])'); }
+
+test('mic: rename: tap to stop saves the spoken name in place of the old one; hold + Insert only fills; hold + Cancel discards', async () => {
+  const { context, page } = await setup(ALL), M = '#sw-rename-row .gl-icon-btn';
+  await openRow(page, 'launcher - session toggle design');
+  await openRenameSheet(page);
+  await hear(page, 'wrong');
+  await rec(page, M); await holdTo(page, M, 'Cancel');
+  await page.waitForTimeout(300);
+  assert.equal((await calls(page, 'voiceCancel')).length, 1);
+  assert.equal((await calls(page, 'voiceStop')).length, 0);
+  await hear(page, 'Icons');
+  await rec(page, M); await holdTo(page, M, 'Insert');
+  await page.waitForFunction(() => document.querySelector('#sw-rename-input').value === 'Icons');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#sw-rename').isVisible(), true, 'still open');
+  assert.deepEqual(await LABELS(page), [], 'nothing saved');
+  await hear(page, 'two.');
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => document.querySelector('#sw-rename').hidden);
+  assert.deepEqual(await LABELS(page), ['Icons two']);
+  await openRenameSheet(page);
+  await hear(page, 'Fresh.');
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => document.querySelector('#sw-rename').hidden);
+  assert.deepEqual(await LABELS(page), ['Fresh'], 'a spoken name replaces the shown one');
+  await context.close();
+});
+
+test('mic: rename: a transcript that arrives after the sheet closed, or that is only punctuation, never changes the name', async () => {
+  const { context, page } = await setup(ALL), M = '#sw-rename-row .gl-icon-btn';
+  await openRow(page, 'launcher - session toggle design');
+  await openRenameSheet(page);
+  await page.fill('#sw-rename-input', 'Mine'); await page.click('#sw-rename-save');
+  assert.deepEqual(await LABELS(page), ['Mine']);
+  await openRenameSheet(page);
+  await hear(page, '...');
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => window.__glCallLog.some((c) => c.method === 'voiceAck'));
+  await page.waitForTimeout(300);
+  assert.deepEqual(await LABELS(page), ['Mine'], 'punctuation did not delete it');
+  await page.fill('#sw-rename-input', 'Typed'); // a half-typed name he then closes on
+  await page.evaluate(() => window.__glMock.configure({ responses: { voiceStop: { text: 'Late', id: 'late1' } }, delays: { voiceStop: 1000 } }));
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => window.__glCallLog.filter((c) => c.method === 'voiceStop').length === 2);
+  await page.click('#sw-rename-close');
+  await page.waitForFunction(() => window.__glCallLog.filter((c) => c.method === 'voiceAck').length === 2);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await LABELS(page), ['Mine'], 'the late words saved nothing');
+  await context.close();
+});
+
+test('mic: icon prompt: tap to stop generates from the words; hold + Insert only fills and leaves Generate enabled', async () => {
+  const { context, page } = await setup(ALL), M = '#ics-ai-field .gl-icon-btn';
+  const jobs = () => page.evaluate(() => JSON.stringify(localStorage)).then((s) => s.includes('a red rocket with stars'));
+  await openRow(page, 'launcher - session toggle design');
+  await openIconSheetFromHeader(page, 'ai');
+  await hear(page, 'a red rocket');
+  await rec(page, M); await holdTo(page, M, 'Insert');
+  await page.waitForFunction(() => document.querySelector('#ics-ai-input').value === 'a red rocket');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#icon-sheet').isVisible(), true);
+  assert.equal(await page.locator('#ics-ai-go').isDisabled(), false);
+  await hear(page, 'with stars');
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => document.querySelector('#icon-sheet').hidden);
+  assert.equal(await jobs(), true, 'the generation was started with the whole prompt');
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), DRAFT), null);
+  await context.close();
+});
+
+test('mic: icon change: tap to stop regenerates with the spoken change; hold + Insert only fills', async () => {
+  const job = { id: 'job-r', project: 'launcher', prompt: 'a red rocket', status: 'ready', candidates: cands(), createdAt: NOW };
+  const { context, page, h } = await setup(ALL, { icons: { projects: {}, saved: [], jobs: [job] } });
+  const M = '#icp-change-field .gl-icon-btn', gen = () => h.iconCalls.filter((c) => c.path === '/generate');
+  await openRow(page, 'launcher - session toggle design');
+  await page.click('#icon-bar-detail button');
+  await hear(page, 'bluer');
+  await rec(page, M); await holdTo(page, M, 'Insert');
+  await page.waitForFunction(() => document.querySelector('#icp-change').value === 'bluer');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#icon-pick').isVisible(), true);
+  assert.equal(gen().length, 0, 'Insert starts nothing');
+  await hear(page, 'and rounder');
+  await rec(page, M); await page.click(M);
+  await page.waitForFunction(() => document.querySelector('#icon-pick').hidden && !localStorage.getItem('gl-session-icon-ops-v1'));
+  assert.deepEqual(gen().map((c) => c.body.prompt), ['a red rocket. Change: bluer and rounder']);
   await context.close();
 });
 

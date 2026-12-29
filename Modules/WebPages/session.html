@@ -296,6 +296,12 @@
   #detail-composer .gl-reply-row { position: relative; }
   /* Clarify mic is laid out like the reply mic (left of the row), so its targets pop the same way, over the card above. */
   #session-clarify-hold-targets { left: 0; bottom: calc(100% + 10px); }
+  .gl-field-mic { position: relative; flex: none; display: inline-flex; }
+  .gl-field-mic .gl-hold-targets { right: 0; bottom: calc(100% + 10px); }
+  /* The icon sheet's pane scrolls, which clips anything popping above its first row: these targets pop below. */
+  /* right: 8px leaves room for the armed target's 1.12 scale inside the pane's edge. */
+  #ics-ai-field .gl-hold-targets { bottom: auto; top: calc(100% + 10px); right: 8px; }
+  .gl-field-mic .gl-icon-btn.recording { background: var(--gl-danger); color: #fff; }
   /* The card's padding leaves ~145px for the input beside two icons and Send at phone width, so typed text wrapped
      and the placeholder clipped: the input takes its own full-width line and the buttons sit on the line below. */
   #session-clarify .gl-reply-row { position: relative; flex-wrap: wrap; }
@@ -313,8 +319,8 @@
     box-shadow: 0 4px 14px rgba(0,0,0,0.35);
     white-space: nowrap; -webkit-user-select: none; user-select: none; pointer-events: none;
   }
-  #session-cancel-target, #detail-cancel-target, #session-clarify-cancel-target { background: var(--gl-surface); color: var(--gl-text); border: 1px solid rgba(127, 127, 127, 0.3); }
-  .gl-hold-target.armed, #session-cancel-target.armed, #detail-cancel-target.armed, #session-clarify-cancel-target.armed { transform: scale(1.12); background: var(--gl-danger); color: #fff; }
+  .gl-cancel, #session-cancel-target, #detail-cancel-target, #session-clarify-cancel-target { background: var(--gl-surface); color: var(--gl-text); border: 1px solid rgba(127, 127, 127, 0.3); }
+  .gl-hold-target.armed, .gl-cancel.armed, #session-cancel-target.armed, #detail-cancel-target.armed, #session-clarify-cancel-target.armed { transform: scale(1.12); background: var(--gl-danger); color: #fff; }
   /* Recording/transcribing status text -- right-aligned under the composer
      so it reads as attached to the mic icon above it without needing its
      own full-width row (the old .gl-record-row this replaces). */
@@ -2661,9 +2667,11 @@
   //     mic (stopAndSendReply) or the clarify-row mic (stopAndSendClarification);
   //     launchId is its localId. The transcript is appended to its typed prefix
   //     and sent through that composer's durable queue.
-  // With neither, the transcript is inserted into the composer (hold + Insert,
-  // or a recording left running after its detail was closed).
-  function stopVoiceCapture(autoSend, launchId, sink) {
+  //   fieldSubmit = a field mic's submit (rename, icon prompts): runs once the
+  //     transcript is in the field, only if its sheet is still open by then.
+  // With none, the transcript is inserted into the composer or field (hold +
+  // Insert, or a recording left running after its detail or sheet was closed).
+  function stopVoiceCapture(autoSend, launchId, sink, fieldSubmit) {
     if (!recording) return;
     var target = voiceTarget;
     var targetDetail = target === 'reply' ? voiceDetail : null;
@@ -2773,6 +2781,7 @@
         // The draft is written before the clip is acked.
         if (targetFieldKey) deliverFieldVoice(targetFieldKey, text); else insertVoiceText(text, targetDetail, targetClarifyKey);
         ackVoice(res.id).catch(function () {});
+        if (fieldSubmit && openFieldInputs[targetFieldKey]) fieldSubmit();
       }
     }).catch(function (err) {
       settle();
@@ -7496,7 +7505,12 @@
     stopFieldDictation();
   }
   swRenameInputEl.addEventListener('input', function () { localStorage.setItem(LABEL_DRAFT_PREFIX + swRenameId, swRenameInputEl.value); });
-  document.getElementById('sw-rename-row').insertBefore(fieldMicEl(function () { return LABEL_DRAFT_PREFIX + swRenameId; }), document.getElementById('sw-rename-save'));
+  document.getElementById('sw-rename-row').insertBefore(fieldMicEl(function () { return LABEL_DRAFT_PREFIX + swRenameId; }, function () {
+    var word = swRenameInputEl.value.replace(/[.,!?]+$/, '').trim(); // the transcriber ends a spoken name like a sentence
+    if (!word) return; // nothing but punctuation was heard: saving an empty name would delete the label he has
+    swRenameInputEl.value = word;
+    saveRename();
+  }), document.getElementById('sw-rename-save'));
   document.getElementById('sw-rename-save').addEventListener('click', saveRename);
   swRenameInputEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') saveRename(); });
   swRenameEl.addEventListener('click', function (e) { if (e.target === swRenameEl) closeRename(); });
@@ -7505,25 +7519,43 @@
   // --- field dictation: the rename and icon-prompt mics ride the one voice pipeline (startVoiceCapture 'field')
   // A transcript always lands in the field's persisted draft key first, the open input is only a view of it.
   var openFieldInputs = {};
+  // Appends to the draft, never to the input: they differ only when Rename opens showing (and selecting) the current name,
+  // which a spoken name replaces exactly as a typed one does.
   function deliverFieldVoice(key, text) {
     var el = openFieldInputs[key];
-    var cur = el ? el.value : (localStorage.getItem(key) || '');
+    var cur = localStorage.getItem(key) || '';
     var next = cur + (cur && !/\s$/.test(cur) ? ' ' : '') + text;
     localStorage.setItem(key, next);
-    if (el) el.value = next;
+    if (el) { el.value = next; el.dispatchEvent(new Event('input')); } // the sheet's own handler enables its button
   }
-  function fieldMicEl(getKey) {
+  // A field's mic, with the same gesture as every other: tap to stop SUBMITS (`submit` = what the field's button does),
+  // hold + Insert only fills the field, hold + Cancel discards. `submit` is required so no field can be left fill-only by accident.
+  function fieldMicEl(getKey, submit) {
+    if (typeof submit !== 'function') throw new Error('fieldMicEl needs a submit');
+    var wrap = document.createElement('span');
+    wrap.className = 'gl-field-mic';
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'gl-icon-btn';
     b.setAttribute('aria-label', 'Dictate');
     b.setAttribute('aria-pressed', 'false');
     b.innerHTML = detailRecordBtn.innerHTML;
-    b.addEventListener('click', function () {
-      if (recording && voiceTarget === 'field' && voiceFieldBtn === b) { stopVoiceCapture(); return; }
-      startVoiceCapture('field', getKey(), b);
+    var targets = document.createElement('div');
+    targets.className = 'gl-hold-targets';
+    targets.hidden = true;
+    targets.setAttribute('aria-hidden', 'true');
+    targets.innerHTML = '<div class="gl-hold-target gl-cancel">Cancel \u2715</div><div class="gl-hold-target">Insert \u21b5</div>';
+    function mine() { return recording && voiceTarget === 'field' && voiceFieldBtn === b; }
+    attachMicHold(b, {
+      targetsEl: targets,
+      cancelEl: targets.firstChild,
+      insertEl: targets.lastChild,
+      canHold: mine,
+      onTap: function () { if (mine()) stopVoiceCapture(null, null, null, submit); else startVoiceCapture('field', getKey(), b); }
     });
-    return b;
+    wrap.appendChild(b);
+    wrap.appendChild(targets);
+    return wrap;
   }
   /** A sheet closing mid-recording stops it, so the transcript goes to the draft. */
   function stopFieldDictation() { if (recording && voiceTarget === 'field') stopVoiceCapture(); }
@@ -7718,7 +7750,7 @@
   document.getElementById('icp-close').addEventListener('click', function () { var j = pickJob; closePickSheet(); dismissJob(j); });
   icpEl.addEventListener('click', function (e) { if (e.target === icpEl) closePickSheet(); });
   icpChangeEl.addEventListener('input', function () { localStorage.setItem(changeKey(), icpChangeEl.value); });
-  document.getElementById('icp-change-field').appendChild(fieldMicEl(changeKey));
+  document.getElementById('icp-change-field').appendChild(fieldMicEl(changeKey, function () { document.getElementById('icp-regen').click(); }));
 
   // Project icon sheet: Saved | Emoji | Letter | AI
   var icsEl = document.getElementById('icon-sheet');
@@ -7840,7 +7872,7 @@
   icsEmojiEl.addEventListener('input', function () { icsEmojiEl.value = cpSlice(icsEmojiEl.value, 4); paintIconSheet(); });
   icsLetterEl.addEventListener('input', paintIconSheet);
   icsAiEl.addEventListener('input', function () { localStorage.setItem(promptKey(), icsAiEl.value); paintIconSheet(); });
-  document.getElementById('ics-ai-field').appendChild(fieldMicEl(promptKey));
+  document.getElementById('ics-ai-field').appendChild(fieldMicEl(promptKey, function () { document.getElementById('ics-ai-go').click(); }));
   document.getElementById('ics-emoji-use').addEventListener('click', function () { useDraftIcon(false); });
   document.getElementById('ics-emoji-save').addEventListener('click', function () { useDraftIcon(true); });
   document.getElementById('ics-letter-use').addEventListener('click', function () { useDraftIcon(false); });

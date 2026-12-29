@@ -690,15 +690,19 @@ function seg(items, cur, act, cls) {
 }
 // ---- voice input (bridge speech.start records; speech.stop hands back the clip and St.transcribe sends it to the box) ----
 // A single-line field with a mic at its right end (only where a native shell can listen).
-// `go` (optional) is the data-a of the field's submit button: tapping the mic to stop fills the box and then runs it, the
-// auto-submit every app's dictation follows. Insert on the recording screen fills the box without submitting.
-// Left out on multi-field forms, where the dictated text is one part of what gets saved.
+// Done SENDS, in every app (Oliver, 2026-12-28, after the Ask box had left his words sitting unsent since it was built): `go` is the
+// data-a of the field's submit button, which Done runs once the words are in the box. Only Insert leaves them there unsent.
+// Every mic must say which it is: a `go`, or FILL. Leaving it out used to mean "never sends" and nobody noticed, so
+// micBtn throws on it and WebPagesTests/test/cycle-voice-autosend.test.mjs reads every call.
+// FILL is only for a form with more to choose after the words (who it is for, a type, a time) or with no submit at all.
+var FILL = null;
 function micField(k, ph, go) {
   var f = inp(k, ph).replace('class="inp"', 'class="inp fill"');
   if (!St.hasNative) return f;
   return '<div class="micw">' + f + micBtn(k, go) + '</div>';
 }
 function micBtn(k, go) {
+  if (go === undefined) throw new Error('Mic ' + k + ' names no submit button and is not FILL');
   var on = ui.rec && ui.rec.field === k, busy = ui.busy === k;
   if (busy) return '<span class="mic busy" data-a="mic:' + k + '" role="progressbar" aria-label="Transcribing"><span class="spin"></span></span>';
   return '<span class="mic' + (on ? ' rec' : '') + '" data-a="mic:' + k + '"' + (go ? ' data-go="' + esc(go) + '"' : '') + ' role="button" aria-label="' + (on ? 'Stop' : 'Voice') + '">' + ic('mic') + '</span>';
@@ -781,6 +785,7 @@ async function finishRec(submit) {
   var rec = ui.rec;
   if (!rec) return;
   var f = rec.field, key = rec.key, to = key ? rec : looseClipTarget() || rec, meta = { field: to.field, key: to.key, dur: rec.t0 ? Math.round((Date.now() - rec.t0) / 1000) : null };
+  if (submit && key && rec.go) meta.go = rec.go; // kept with the clip: a tapped Retry finishes the send Done asked for
   ui.rec = null; ui.busy = f; render();
   var text;
   try { text = await St.transcribe(meta); } catch (e) { await refreshClips(); throw e; } finally { ui.busy = null; render(); }
@@ -795,8 +800,15 @@ async function finishRec(submit) {
   }
   // The clip goes only once its words are on disk.
   if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } }
-  var b = text && here && submit && rec.go && document.querySelector('[data-a="' + rec.go + '"]');
-  if (b) b.click();
+  if (text && here && submit && rec.go) micSend(rec.go, key, f);
+}
+// Runs a dictated field's submit button. The surface is checked again because saving the clip took time: one he has left keeps the
+// words as its draft. A missing button is a broken `go`, so it is thrown (shown as an error) and never leaves the words silently unsent.
+function micSend(go, key, field) {
+  if (draftKey() !== key || !document.querySelector('[data-d="' + field + '"]')) return;
+  var b = document.querySelector('[data-a="' + go + '"]');
+  if (!b) throw new Error('No submit button ' + go);
+  b.click();
 }
 // Words for a surface that is not on screen: appended to its saved draft, which syncDraft seeds when it is next shown.
 function addToDraft(key, field, text) {
@@ -839,12 +851,14 @@ async function recoverClips(auto) {
       if (!text) { emptyClips[c.id] = true; if (ui.clipRetry === c.id) showErr('No words heard'); continue; }
       delete emptyClips[c.id]; // kept: only Discard drops a clip with no words
       {
-        var el = document.querySelector('[data-d="' + c.field + '"]');
-        if (el && draftKey() === c.key) { ui.d[c.field] = C.appendSpeech(ui.d[c.field] || '', text); el.value = ui.d[c.field]; saveDraft(c.key); render(); }
+        var el = document.querySelector('[data-d="' + c.field + '"]'), shown = !!el && draftKey() === c.key;
+        if (shown) { ui.d[c.field] = C.appendSpeech(ui.d[c.field] || '', text); el.value = ui.d[c.field]; saveDraft(c.key); render(); }
         else addToDraft(c.key, c.field, text);
       }
       await St.persistNow();
       await St.clipDone(c.id);
+      // Only a Retry he tapped sends. The timer, a relaunch and coming back online fill the box: nobody is there to expect a send.
+      if (shown && c.go && ui.clipRetry === c.id) micSend(c.go, c.key, c.field);
     }
   } finally {
     recovering = false;
@@ -1099,7 +1113,7 @@ function newTodoSheet() {
   var notes = t ? L('todo_events').filter(function (e) { return e.todo_id === t.id && e.note; }).sort(function (a, b) { return C.ms(b.at) - C.ms(a.at); }).slice(0, 5) : [];
   return sheet('', '<div class="bsh"><h3>' + (editing ? 'Edit to do' : 'New to do') + '</h3><span class="x" data-a="sheet:close">&#x2715;</span></div>' +
     inp('title', 'Title').replace('class="inp"', 'class="inp fill"') +
-    micTa('desc', 'msg', 'Description (optional)') +
+    micTa('desc', 'msg', 'Description (optional)', FILL) +
     '<div class="frow"><span class="lab0">For</span>' + seg([['me', 'You'], ['them', pn()], ['both', 'Both']], s.who, 'nfor', 'fr3') + '</div>' +
     '<div class="frow"><span class="lab0">Type</span>' + seg([['task', 'Task'], ['habit', 'Habit']], s.kind, 'nkind') + '</div>' +
     (s.kind !== 'habit' ? '<div class="frow"><span class="lab0">Due</span><span class="chip' + (val('due') ? '' : ' on') + '" data-a="nodue">None</span>' + dpick('date', 'due', val('due')) + '</div>' : '') +
@@ -1407,7 +1421,7 @@ SCREEN.fight = function () {
     intensityPicker(i, 'int') +
     // Esme is the one who may hit herself, so her questions are in the first person; the flag lives on her member row.
     '<section>' + hitFields(d, esme) + '</section>' +
-    '<section><p class="lab">What happened' + talkLink('note') + '</p>' + micTa('note', 'nt') + whenRow('when') + '</section>' +
+    '<section><p class="lab">What happened' + talkLink('note') + '</p>' + micTa('note', 'nt', '', FILL) + whenRow('when') + '</section>' +
     '<section><p class="lab">Ask ' + pn() + ' to</p><div class="tdc">' + [['apologize', 'Apologize'], ['custom', 'Custom']].map(function (c) { return '<span class="chip' + (chips[c[0]] ? ' on' : '') + '" data-a="chip:' + c[0] + '">' + c[1] + '</span>'; }).join('') + '</div>' +
     (chips.custom ? '<p class="lab">Title</p>' + inp('customTitle') : '') + '</section>' +
     '<div class="save" data-a="fightsave">Save</div>', { band: false });
@@ -1859,7 +1873,7 @@ function upFollowHtml(u) {
   if (at > now()) return section('Follow up', '<p class="meta">&rarr; ' + (isToday(at) ? '' : shortDay(at) + ' ') + fmtTime(at) + '</p>');
   var pick = ui.d.upfo;
   return section('Follow up', '<div class="chips">' + VENT_OUT.map(function (o) { return '<span class="lk' + (pick === o[0] ? ' on' : '') + '" role="button" data-a="upfo:' + o[0] + '">' + o[1] + '</span>'; }).join('') + '</div>' +
-    micTa('upft', 'nt', 'Notes') + '<p class="lab frl">Reminder for next time</p>' + micTa('upfr', 'nt') + '<div class="save' + (pick ? '' : ' dis') + '" data-a="upfsave">Save</div>');
+    micTa('upft', 'nt', 'Notes', FILL) + '<p class="lab frl">Reminder for next time</p>' + micTa('upfr', 'nt', '', FILL) + '<div class="save' + (pick ? '' : ' dis') + '" data-a="upfsave">Save</div>');
 }
 // Where an upset came from: one the chat spotted (from: 'chat') names that chat and opens it. Upsets made before 38723b7 have no
 // u.conv, so the chat is found by the reply that carried the upset (m.upsetStart.id === u.id) in this phone's cached chats.
@@ -2011,7 +2025,7 @@ function justMeHtml(mk) {
     }
     row = '<div class="srow" data-a="jmtoggle"><span>' + notes.length + (notes.length === 1 ? ' note' : ' notes') + ' &middot; ' + fmtDay(da) + (db !== da ? ' &ndash; ' + fmtDay(db) : '') + '</span>' + ic('chevr', 'sm chv' + (open ? ' up' : '')) + '</div>' + list;
   }
-  return '<section class="jm"><p class="lab">Just me</p>' + leave + row + '<p class="lab jmvl">View change</p>' + micTa('vchg', 'nt', '') + '</section>';
+  return '<section class="jm"><p class="lab">Just me</p>' + leave + row + '<p class="lab jmvl">View change</p>' + micTa('vchg', 'nt', '', FILL) + '</section>';
 }
 // Action items and Growth reminders: the to-do proposals this fight produced (read-only; Oliver reviews them in the to-do swiper). Same gate as Just me.
 var FU_STATUS = { proposed: 'In swiper', confirmed: 'Added', dropped: 'Dropped' };
@@ -2191,15 +2205,14 @@ function ttFieldSync(k) {
 }
 function ttDs(k) { return '<span class="tt-ds save-t" data-ttds="' + k + '"' + (ttTouched(k) ? '' : ' hidden') + '>Draft saved</span>'; }
 function ttLab(label, k) { return '<span class="tt-lh">' + label + '<span class="tt-q" data-a="tthelp:' + k + '" role="button" aria-label="About \u201c' + esc(label) + '\u201d"><i>?</i></span></span>'; }
-// A labelled voice field. `pre` is the existing text it starts from; an edit of it shows the Edited strip with Undo.
+// A labelled voice field. `go` is its submit button (see micField) or FILL, always stated. `pre` is the existing text it starts from; an edit of it shows the Edited strip with Undo.
 function ttField(k, label, o) {
-  o = o || {};
   var pre = o.pre != null, t = ttTouched(k);
   // o.help puts the circled ? right after the label text, inside the left group, so "Draft saved" stays at the right end of the row.
   return '<section class="tt-f"><p class="lab">' + (o.help ? ttLab(label, k) : label) + (o.noDs ? '' : ' ' + ttDs(k)) + '</p>' +
     (o.src ? '<p class="meta tt-src" data-ttsrc="' + k + '"' + (t ? ' hidden' : '') + '>' + o.src + '</p>' : '') +
     (pre && o.editNote ? '<p class="meta tt-src tt-ed" data-ttedit="' + k + '"' + (t ? '' : ' hidden') + '>Edited &middot; updates your note <span class="lnk" data-a="ttundo:' + k + '">Undo</span></p>' : '') +
-    '<div class="' + (o.clamp ? 'tt-clamp' : '') + '">' + micTa(k, 'nt') + '</div></section>';
+    '<div class="' + (o.clamp ? 'tt-clamp' : '') + '">' + micTa(k, 'nt', '', o.go) + '</div></section>';
 }
 // `ended` (marked sorted): no step is current, so the bar does not say "2 Heard" is live right above the Sorted banner.
 function ttProgress(step, ended) {
@@ -2268,10 +2281,10 @@ function ttStep1(mk, st) {
   var all = true, chip = st.partnerSideIn ? '<div class="tt-hid">' + ic('tlk') + '<span>' + esc(ttName()) + '\'s side is in &middot; new parts hidden until yours is</span></div>' : '';
   var fields = TT_FIELDS.map(function (f) {
     var k = 'ts_' + f[0], mine = ttMine(mk, f[3]), long = function (t) { return t.length > 280 || t.split('\n').length > 5; };
-    if (mine.length === 0) { all = false; ttSeed(k, ''); return ttField(k, f[1], { help: f[0] === 'about' }); }
+    if (mine.length === 0) { all = false; ttSeed(k, ''); return ttField(k, f[1], { go: FILL, help: f[0] === 'about' }); }
     if (mine.length === 1) {
       ttSeed(k, mine[0].body);
-      return ttField(k, f[1], { help: f[0] === 'about', pre: mine[0].body, editNote: true, clamp: long(mine[0].body),
+      return ttField(k, f[1], { go: FILL, help: f[0] === 'about', pre: mine[0].body, editNote: true, clamp: long(mine[0].body),
         src: 'From your ' + (f[2] === 'note' ? 'note' : 'analysis') + ' &middot; ' + ttShortDate(C.ms(mine[0].created_at)) });
     }
     // Several notes: read-only stack with times (editing one of many has no obvious target), and a field to add one more.
@@ -2280,7 +2293,7 @@ function ttStep1(mk, st) {
     return '<section class="tt-f"><p class="lab">' + (f[0] === 'about' ? ttLab(f[1], k) : f[1]) + '</p><p class="meta tt-src">From your ' + (f[2] === 'note' ? 'notes' : 'analyses') + '</p>' +
       mine.map(function (n) { return '<p class="meta tt-src">' + noteStamp(C.ms(n.created_at)) + '</p><p class="tt-body' + (ui.ttAll[k] ? '' : ' tt-cl') + '">' + esc(n.body) + '</p>'; }).join('') +
       (mine.some(function (n) { return long(n.body); }) && !ui.ttAll[k] ? '<p class="meta"><span class="lnk" data-a="ttall:' + k + '">Show all</span></p>' : '') +
-      '<p class="meta tt-src">Add ' + ttDs(k) + '</p>' + micTa(k, 'nt') + '</section>';
+      '<p class="meta tt-src">Add ' + ttDs(k) + '</p>' + micTa(k, 'nt', '', FILL) + '</section>';
   }).join('');
   var untouched = all && !TT_FIELDS.some(function (f) { return ttTouched('ts_' + f[0]); });
   return chip + ttTexts(mk) + fields + '<div class="tt-foot"><div class="save" data-a="ttside">' + (untouched ? 'Use as my side' : 'Submit side') + '</div></div>';
@@ -2292,7 +2305,7 @@ function ttVerdictBar(later) {
   if (!later && !ui.ttNQ && ui.ttSending !== 'nq') return '<div class="tt-foot"><div class="pair"><span class="save" data-a="ttverdict:got_it">Got it</span><span class="ghost" data-a="ttnq:open">Not quite</span></div></div>';
   var sending = ui.ttSending === 'nq', blank = !(ui.d.tv_note || '').trim();
   var send = '<span class="save' + (blank || sending ? ' dis' : '') + '" data-a="ttnqsend">' + (sending ? '<span class="spin" role="progressbar" aria-label="Sending"></span>' : 'Send') + '</span>';
-  var box = ttField('tv_note', 'What ' + esc(ttName()) + ' missed', { noDs: false });
+  var box = ttField('tv_note', 'What ' + esc(ttName()) + ' missed', { noDs: false, go: 'ttnqsend' });
   // The late box (nothing to cancel back to) has its full-width Send right under it, not pinned: the box can sit screens below the footer.
   return later ? box + '<div class="tt-inl">' + send + '</div>' : box + '<div class="tt-foot"><div class="pair">' + send + '<span class="ghost' + (sending ? ' dis' : '') + '" data-a="ttnq:cancel">Cancel</span></div></div>';
 }
@@ -2312,7 +2325,7 @@ function ttStep2(mk, st) {
     mine = (revise ? '<section class="tt-f"><p class="lab">' + esc(ttName()) + (st.theirVerdict.body ? ' says you missed' : ' said not quite') + '</p>' + (st.theirVerdict.body ? '<p class="tt-body tt-miss">' + esc(st.theirVerdict.body) + '</p>' : '') + '</section>' +
       '<section class="tt-f tt-ps tt-prev"><p class="lab">You wrote</p><p class="tt-body">' + esc(st.myHeard.body) + '</p>' +
       (st.myHeard.body2 ? '<p class="lab">What makes sense</p><p class="tt-body">' + esc(st.myHeard.body2) + '</p>' : '') + '</section>' : '') +
-      ttField('th_heard', 'What I heard') + ttField('th_sense', 'What makes sense') +
+      ttField('th_heard', 'What I heard', { go: FILL }) + ttField('th_sense', 'What makes sense', { go: FILL }) +
       '<div class="tt-wl" data-a="tthelp:argue" role="button"><span class="tt-q"><i>?</i></span>Why can\u2019t I argue?</div>' + // With the verdict bar also on screen (I owe both a heard and a Got it / Not quite), only that bar pins: two sticky footers stack at the
       // same spot and the bar covered this Send (seen on live data, 10 Nov 2026), so here it sits in flow under its own boxes.
       (st.theirHeard && !st.myVerdict ? '<div class="tt-inl"><div class="save" data-a="ttheard">Send</div></div>' : '<div class="tt-foot"><div class="save" data-a="ttheard">Send</div></div>');
@@ -2327,7 +2340,7 @@ function ttStep2(mk, st) {
 function ttStep3(mk, st) {
   ttSeed('to_part', '');
   var chip = ttOtherIn(mk, 'ownup_done') && !st.done[3][0] ? '<div class="tt-hid">' + ic('tlk') + '<span>' + esc(ttName()) + '\'s is in &middot; hidden until yours is</span></div>' : '';
-  return chip + ttField('to_part', 'My part') + '<div class="tt-foot"><div class="save" data-a="ttown">Submit</div></div>';
+  return chip + ttField('to_part', 'My part', { go: 'ttown' }) + '<div class="tt-foot"><div class="save" data-a="ttown">Submit</div></div>';
 }
 function ttOtherIn(mk, kind) { return ttRows(mk.id).some(function (e) { return e.kind === kind && e.author_id === ttPid(); }); }
 function ttStep4(mk) {
@@ -2336,7 +2349,7 @@ function ttStep4(mk) {
   return [['next', 'Next time'], ['decision', 'The decision']].map(function (l) {
     return '<section class="tt-f"><p class="lab">' + l[1] + '</p>' + r[l[0]].map(function (t, i) {
       return '<div class="tt-req"><span>' + esc(t) + '</span><span class="tt-x" data-a="ttreqdel:' + l[0] + ':' + i + '" role="button" aria-label="Remove">&#x2715;</span></div>';
-    }).join('') + micTa('tr_' + l[0], 'nt') + '<div class="ghost" data-a="ttreq:' + l[0] + '">Add</div></section>';
+    }).join('') + micTa('tr_' + l[0], 'nt', '', 'ttreq:' + l[0]) + '<div class="ghost" data-a="ttreq:' + l[0] + '">Add</div></section>';
   }).join('') + '<div class="tt-foot"><div class="save" data-a="ttreqs">Submit</div></div>';
 }
 SCREEN.talkthrough = function () {
@@ -2725,7 +2738,7 @@ function ckPicker(k) {
 function ckSheet() {
   var k = ui.sheet, busy = !!k.busy;
   return sheet('ck', '<div class="bsh"><h3>Schedule check-in</h3><span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
-    '<div class="ta micta ckq"><textarea data-d="ck_q" rows="2" placeholder="Question" aria-label="Question">' + esc(val('ck_q')) + '</textarea>' + (St.hasNative ? micBtn('ck_q') : '') + '</div>' +
+    '<div class="ta micta ckq"><textarea data-d="ck_q" rows="2" placeholder="Question" aria-label="Question">' + esc(val('ck_q')) + '</textarea>' + (St.hasNative ? micBtn('ck_q', FILL) : '') + '</div>' +
     '<div class="ckrd' + (k.at <= now() ? ' past' : '') + '" role="button" aria-label="Pick date and time" data-a="ckview:toggle">' + ckReadInner(k.at) + '</div>' +
     (k.view === 'quick' ? '<div class="ckgrid">' + CK_CHIPS.map(function (c, i) { return '<span role="button" aria-label="' + c[0] + ' ' + c[1] + '" data-a="ckchip:' + i + '">' + c[0] + '<small>' + c[1] + '</small></span>'; }).join('') + '</div>' : ckPicker(k)) +
     '<div class="ckw"><input class="inp" data-d="ck_when" value="' + esc(val('ck_when')) + '" placeholder="or type when: friday 6pm" aria-label="When"><span class="ckuse' + (busy ? ' busy' : '') + '" role="button" data-a="ckgo">' + (busy ? '<span class="spin" role="progressbar" aria-label="Reading the time"></span>' : 'Use') + '</span></div>' +
@@ -2811,7 +2824,7 @@ function fbSheet() {
   }
   var past = !!m.fbd;
   return sheet('fbs', '<div class="bsh"><h3>Feedback</h3>' + fbSeg(f.p, 'fbov', '') + '<span class="xb" data-a="sheet:close" role="button" aria-label="Close">' + ic('i-x') + '</span></div>' +
-    '<div class="fbnb"><textarea data-d="fb_note" rows="2" placeholder="Note" aria-label="Note">' + esc(val('fb_note')) + '</textarea>' + (St.hasNative ? micBtn('fb_note') : '') + '</div>' +
+    '<div class="fbnb"><textarea data-d="fb_note" rows="2" placeholder="Note" aria-label="Note">' + esc(val('fb_note')) + '</textarea>' + (St.hasNative ? micBtn('fb_note', FILL) : '') + '</div>' +
     '<div class="fbbody" id="fbbody">' + body + '</div>' +
     '<div class="acts">' + (past ? '<span class="ghost" data-a="fbclear" role="button">Clear</span>' : '') + '<span class="save" data-a="fbsend" role="button">' + (past ? 'Update' : 'Send') + '</span></div>');
 }
@@ -3211,7 +3224,7 @@ SCREEN.insights = function () {
   // Reached by go() (an upset's From / Talk about it), not the tab: a Back pill pinned to the top, since the header scrolls away and
   return phone('p2 insp', '<header class="hd"><div><h2>' + esc(gem && !pick ? gem.name : 'Chat') + '</h2></div><span class="mdl" data-a="insmenu" role="button" aria-label="Model">' + insName(mdl) + '</span><span class="insib" data-a="insto:views" role="button" aria-label="Views">' + ic('i-views') + '</span><span class="insib" data-a="insto:gems" role="button" aria-label="Gems">' + ic('grip') + '</span><span class="insib" data-a="go:inslist" role="button" aria-label="Chats">' + ic('i-hist') + '</span><span class="insib" data-a="insnew" role="button" aria-label="New chat">' + ic('plus') + '</span></header>' + menu + insRedoHtml() + body +
     // A feedback note gets the whole screen above the keyboard: the Ask bar and the tab bar stacked over it hid its Send (2026-11-25).
-    clipsHtml() + ('<div class="insbar">' + insDraftThumbs() + '<div class="insta"><textarea data-d="ins_msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(val('ins_msg')) + '</textarea><span class="insxb" data-a="insexpand" role="button" aria-label="Expand">' + ic('i-expand') + '</span></div><span class="insph-b" data-a="inspick" role="button" aria-label="Add photo">' + ic('i-photo') + '</span>' + insTextsBtn(busy) + (St.hasNative ? micBtn('ins_msg') : '') +
+    clipsHtml() + ('<div class="insbar">' + insDraftThumbs() + '<div class="insta"><textarea data-d="ins_msg" rows="1" placeholder="Ask" aria-label="Ask">' + esc(val('ins_msg')) + '</textarea><span class="insxb" data-a="insexpand" role="button" aria-label="Expand">' + ic('i-expand') + '</span></div><span class="insph-b" data-a="inspick" role="button" aria-label="Add photo">' + ic('i-photo') + '</span>' + insTextsBtn(busy) + (St.hasNative ? micBtn('ins_msg', 'inssend') : '') +
     (busy ? '<span class="insgo" data-a="insstop" role="button" aria-label="Stop"><svg class="ic" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" style="fill:#0a0a0a;stroke:none"/></svg></span><span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>'
       : (St.hasNative ? '<span class="insgo vm" data-a="vmopen" role="button" aria-label="Voice mode">' + ic('wave') + '</span>' : '') + '<span class="insgo' + (has ? '' : ' dis') + '" data-a="inssend" role="button" aria-label="Send">' + ic('i-send') + '</span>') + '</div>'));
 };
@@ -5129,7 +5142,7 @@ SCREEN.nudgenew = function () {
   // Both sends in both tiers, so the late rule follows the partner tier (the one that can be deferred to 8 am).
   var late = isLate(ui.nfor === 'both' ? 'esme' : ui.nfor);
   return phone('p2 nd', '<header class="hd"><div><h2>' + (edit ? 'Edit' : 'New') + '</h2><p class="dl">&nbsp;</p></div><span class="txtbtn" data-a="back">Cancel</span></header>' +
-    micTa('nbody', 'msg') +
+    micTa('nbody', 'msg', '', edit ? 'nudgesave' : FILL) +
     (edit ? '' : '<section><p class="lab">For</p>' + seg([['esme', pn()], ['me', 'Me'], ['both', 'Both']], ui.nfor, 'nudgefor') + '</section>') +
     (late && ui.tip && !edit ? '<div class="tip">' + TIP_TEXT + '</div>' : '') +
     // A new reminder has only Send. A separate Save-to-library button sat beside it and got tapped by mistake
@@ -5149,7 +5162,7 @@ SCREEN.toask = function () {
   // Due slot: fixed 104px so the Do|Read toggle never changes width; unset is a 52px calendar button right-aligned in it, set widens to the full slot as a "30 Sep" pill with a clear cross.
   var chip = '<div class="dchip' + (due ? ' on' : '') + (read ? ' rdh' : '') + '"><div class="dib"><label class="dcb" aria-label="Due"><span class="pv">' + (due ? esc(fmtShort(due)) : '<svg class="dp" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>') + '</span><input type="date" data-d="due" data-pt="date" value="' + esc(due) + '"' + (read ? ' tabindex="-1"' : '') + '></label>' + (due ? '<span class="dx" data-a="nodue" role="button" aria-label="Clear due"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg></span>' : '') + '</div></div>';
   return phone('p2 nd toa', '<header class="hd"><div><h2>To ' + pn() + '</h2><p class="dl">&nbsp;</p></div><span class="txtbtn" data-a="back">Cancel</span></header>' +
-    micTa('nbody', 'msg') +
+    micTa('nbody', 'msg', '', FILL) +
     '<section class="torow">' + seg([['do', 'Do'], ['read', 'Read']], ui.tokind, 'tokind', 'h4') + chip + '</section>' +
     (late && ui.tip ? '<div class="tip">' + TIP_TEXT + '</div>' : '') +
     '<div class="save" data-a="toasksend">' + (late ? 'Send tomorrow<span class="qm" data-a="tip">?</span>' : 'Send') + '</div>', { tab: false });
@@ -5187,7 +5200,7 @@ SCREEN.issues = function () {
 };
 SCREEN.issuenew = function () {
   return phone('p2 nd', '<header class="hd"><div><h2>Raise issue</h2><p class="dl">&nbsp;</p></div><span class="txtbtn" data-a="back">Cancel</span></header>' +
-    micTa('ibody', 'msg', 'What happened') +
+    micTa('ibody', 'msg', 'What happened', FILL) +
     '<section>' + seg([['apologize', 'Apologize'], ['change', 'Change']], ui.itype, 'itype') + '</section>' +
     '<div class="save" data-a="issuesave">Hold until tomorrow</div>', { tab: false });
 };
