@@ -568,6 +568,18 @@ async function holdTo(page, sel, word) {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/pre-' + word + sel.replace(/\W+/g, '-') + '.png' });
   assert.equal(await t.evaluate((el, [x, y]) => { el.style.pointerEvents = 'auto'; const top = document.elementFromPoint(x, y); el.style.pointerEvents = ''; return top === el; }, [r.x + r.width / 2, r.y + r.height / 2]), true, word + ' is not covered or clipped');
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.waitForTimeout(250); // the held target has grown
+  const hits = await page.evaluate(() => { // a title is measured by its text: its box stretches across the row
+    const vis = (q) => [...document.querySelectorAll(q)].filter((e) => e.offsetParent), col = document.querySelector('.tray-backdrop:not([hidden]) .ics-head').getBoundingClientRect();
+    const clipped = (e, r) => { for (let p = e.parentElement; p; p = p.parentElement) { const b = p.getBoundingClientRect(); if (getComputedStyle(p).overflowY !== 'visible' && (r.top < b.top || r.bottom > b.bottom)) return true; } return false; };
+    return vis('.gl-field-mic .gl-hold-target').flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      return vis('.ics-name, #ics-ai-go, #sw-rename-save, #icp-regen').map((o) => { const g = document.createRange(); g.selectNodeContents(o); return [o, (o.className === 'ics-name' ? g : o).getBoundingClientRect()]; }).filter(([, b]) => r.left < b.right + 2 && b.left < r.right + 2 && r.top < b.bottom + 2 && b.top < r.bottom + 2).map(([o]) => e.textContent + ' over ' + (o.id || o.className))
+        .concat(r.left < col.left - 1 || r.right > col.right + 1 ? [e.textContent + ' outside the column'] : [])
+        .concat(clipped(e, r) ? [e.textContent + ' clipped'] : []);
+    });
+  });
+  assert.deepEqual(hits, [], 'the held targets touch neither the title nor a button');
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/hold-' + word + sel.replace(/\W+/g, '-') + '.png' });
   await page.mouse.up();
 }
