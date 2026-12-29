@@ -213,11 +213,9 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
   };
   const posts = (o) => o.boxCalls.filter((c) => c.method === 'POST' && c.path === '/insights/chips').map((c) => c.body);
 
-  test('edit mode: add, edit and delete each show on screen before the box replies and POST the right body; the sub link opens its bullets inline and they edit too; Good things has no Edit', async () => {
+  test('edit mode: add, edit and delete each show on screen before the box replies and POST the right body; the sub link opens its bullets inline and they edit too', async () => {
     const e = editBox(), o = await open({ convs: conv(), box: e.box, nudges: NUDGES }), p = o.page;
     await openChips(o);
-    await p.click('.chiph >> text=Good things about the relationship');
-    assert.equal(await p.$('[data-a^="chipedit"]'), null, 'no Edit on Good things');
     await p.click('.chiph >> text=Make her feel better');
     assert.equal(await p.$('.chipb .remlist, .chipb input'), null, 'read view has no inputs');
     await p.click('[data-a^="chipedit:"]');
@@ -247,6 +245,57 @@ describe('insights chips (webkit)', { skip: !haveWebkit }, () => {
     await p.waitForFunction(() => document.querySelectorAll('.chipb .rt').length === 5);
     assert.deepEqual(posts(o)[3], { chip: 'Calm down', sub: 'Get closure', op: 'add', text: 'sub new' });
     e.release(); await p.waitForTimeout(300);
+    await o.context.close();
+  });
+
+  const GOOD = 'Good things about the relationship';
+  const priv = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cycle:priv.' + CycleStore.S.session.user.id)));
+  const texts = (p, sel) => p.$$eval(sel, (l) => l.map((x) => x.textContent));
+
+  test('Good things edits: a nudge changes in the private store and never reaches the box, a guide bullet and New go to the guide, and it survives a reload with its history', async () => {
+    const chips = [CHIPS[0], { label: GOOD, body: 'Why.\n- She is kind\n- She laughs' }];
+    const o = await open({ convs: conv(), nudges: NUDGES, box: async (r) => {
+      if (r.path === '/insights/chips/history') return { status: 200, body: { chiphist: [] } };
+      if (r.path !== '/insights/chips') return undefined;
+      return r.method === 'GET' ? { status: 200, body: { chips } } : new Promise(() => {}); // writes never answered: the screen must not wait
+    } }), p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=' + GOOD); await p.click('[data-a="chipedit:good"]');
+    assert.deepEqual(await texts(p, '.chipb .rt'), ['You are safe here.', 'You can wait.', 'She is kind', 'She laughs']);
+    await p.click('[data-a="chipbedit:nudge||n1"]'); await p.fill('[data-d="chip_edit"]', 'SECRET-EDIT'); await p.click('[data-a="chipbsave:nudge||n1"]');
+    await p.click('[data-a="chipbdel:nudge||n4"]');
+    assert.deepEqual(await texts(p, '.chipb .rt'), ['SECRET-EDIT', 'She is kind', 'She laughs']);
+    assert.equal(posts(o).length, 0, 'nudge changes send nothing to the guide');
+    await p.click('.chipb .insrow:has-text("She laughs") >> text=Delete');
+    await p.fill('[data-d^="chipn:"]', 'New one'); await p.click('[data-a^="chipbadd:"]');
+    assert.deepEqual(await texts(p, '.chipb .rt'), ['SECRET-EDIT', 'She is kind', 'New one']);
+    for (let i = 0; i < 40 && !posts(o).length; i++) await p.waitForTimeout(50);
+    assert.deepEqual(posts(o)[0], { chip: GOOD, sub: null, op: 'del', index: 1, before: 'She laughs' });
+    assert.ok(!JSON.stringify(posts(o)).includes('SECRET'));
+    await p.waitForTimeout(300); // persist() is debounced
+    const pv = await priv(p);
+    assert.equal(pv.nudges.find((n) => n.id === 'n1').body, 'SECRET-EDIT'); assert.ok(pv.nudges.find((n) => n.id === 'n4').deleted_at);
+    await p.reload(); await p.waitForSelector('.tabbar');
+    if (!(await p.$('.chipr'))) await openChips(o);
+    if (!(await p.$('.chipb'))) await p.click('.chiph >> text=' + GOOD);
+    assert.deepEqual((await texts(p, '.chipb .remlist li')).slice(0, 1), ['SECRET-EDIT']);
+    assert.ok(!(await texts(p, '.chipb .remlist li')).includes('You can wait.'));
+    await p.click('[data-a="chiphist:good"]');
+    const lg = (await texts(p, '.chipr .lg')).join(' | ');
+    assert.match(lg, /You can wait\./); assert.match(lg, /You are safe here\..*SECRET-EDIT/);
+    await o.context.close();
+  });
+
+  test('Good things with no guide chip: New adds a Me nudge, and deleting every item keeps the list open to add to', async () => {
+    const o = await open({ convs: conv(), nudges: NUDGES.slice(0, 1), box: async (r) => (r.path === '/insights/chips' ? { status: 200, body: { chips: [CHIPS[0]] } } : undefined) }), p = o.page;
+    await openChips(o);
+    await p.click('.chiph >> text=' + GOOD); await p.click('[data-a="chipedit:good"]');
+    await p.click('[data-a="chipbdel:nudge||n1"]');
+    await p.fill('[data-d="chipn:nudge|"]', 'Added'); await p.click('[data-a="chipbadd:nudge|"]');
+    assert.deepEqual(await texts(p, '.chipb .rt'), ['Added']);
+    await p.waitForTimeout(300);
+    assert.deepEqual((await priv(p)).nudges.filter((n) => !n.deleted_at).map((n) => n.body), ['Added']);
+    assert.equal(posts(o).length, 0);
     await o.context.close();
   });
 

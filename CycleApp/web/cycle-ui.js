@@ -3626,32 +3626,53 @@ function logRow(c) {
 // guide chip of that label (merged here, no row of its own); then one row per other chip in the Situation guide's ## Chips section, in guide order
 // ({label, body}: why line + bullets, served by the box).
 var REM_LIST = 'Good things about the relationship';
-function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(live).map(function (n) { return String(n.body || '').trim(); }).filter(Boolean); }
+function chipRem() { return ((S.priv && S.priv.nudges) || []).filter(function (n) { return live(n) && String(n.body || '').trim(); }); }
+function isRem(c) { return c.label.trim().toLowerCase() === REM_LIST.toLowerCase(); }
 function chipBullets(body) { return body.split('\n').filter(function (l) { return /^- /.test(l); }).map(function (l) { return l.slice(2).trimEnd(); }); }
 // The "Nots" bullet always shows last in its list, wherever the guide has it (items added later go after it there).
 function isNots(t) { return t.trim().toLowerCase() === 'nots'; }
 function notsLast(html) { return html.replace(/(<li>\s*nots\s*<\/li>)((?:(?!<\/ul>)[\s\S])+)(?=<\/ul>)/gi, '$2$1'); }
+function chipBulletHtml(bk, b) {
+  if (ui.chipBulletEdit === bk) return '<div class="row"><input class="inp fill" data-d="chip_edit" value="' + esc(val('chip_edit', b)) + '" aria-label="Bullet"><span class="txtbtn" data-a="chipbsave:' + esc(bk) + '">Save</span></div>';
+  return '<div class="row insrow"><span class="grow rt">' + esc(b) + '</span><span class="txtbtn" data-a="chipbedit:' + esc(bk) + '">Edit</span><span class="txtbtn" data-a="chipbdel:' + esc(bk) + '">Delete</span></div>';
+}
+function chipNewHtml(k) {
+  return '<div class="row"><input class="inp fill" data-d="chipn:' + esc(k) + '" value="' + esc(val('chipn:' + k)) + '" placeholder="New" aria-label="New bullet"><span class="txtbtn" data-a="chipbadd:' + esc(k) + '">Add</span></div>';
+}
+// Edit view of Good things: his Me nudges (key "nudge||<id>", changed in the private store), then the guide chip's bullets, changed in the guide like
+// any other chip. New goes to the guide chip, or becomes a Me nudge while the guide has no such chip.
+function remEditHtml(c) {
+  return chipRem().map(function (n) { return chipBulletHtml('nudge||' + n.id, n.body.trim().replace(/\s*\n\s*/g, ' ')); }).join('') +
+    (c ? chipBlockHtml(encodeURIComponent(c.label.toLowerCase()), '', c, {}) : chipNewHtml('nudge|'));
+}
+// One Me nudge change from the Good things list. It is the same row the Me reminders show. The history stays in the private store: never the box's chip history.
+function remChange(op, id, text) {
+  var n = op === 'add' ? null : nudgeRow('me', id), before = n && n.body;
+  S.priv.nudgeHist.unshift({ id: St.uuid(), at: nowIso(), sub: null, op: op, before: before, after: op === 'del' ? null : text });
+  if (op === 'add') addMeNudge(text); else nPatch('me', id, op === 'del' ? { deleted_at: nowIso() } : { body: text });
+  render();
+}
 // Edit view of one block (the chip itself, sid '', or one sub): a row per bullet, then the New row. A parent bullet that names a sub is the link to it: no Edit/Delete, it opens the sub's own block.
 function chipBlockHtml(cid, sid, t, links) {
   var k = cid + '|' + sid;
   var rows = chipBullets(t.body).map(function (b, i) { return { b: b, i: i }; }); // i = place in the guide, which the box edits by
   return rows.filter(function (r) { return !isNots(r.b); }).concat(rows.filter(function (r) { return isNots(r.b); })).map(function (r) {
     var b = r.b, bk = k + '|' + r.i;
-    if (ui.chipBulletEdit === bk) return '<div class="row"><input class="inp fill" data-d="chip_edit" value="' + esc(val('chip_edit', b)) + '" aria-label="Bullet"><span class="txtbtn" data-a="chipbsave:' + esc(bk) + '">Save</span></div>';
     var x = links[b.trim().toLowerCase()];
     if (x) { // the link to a sub: tapping it opens that sub's rows under it, as in the read view
       var sk = cid + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === sk;
       return '<div class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(sk) + '">' + esc(b) + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + chipBlockHtml(cid, encodeURIComponent(x.label.trim().toLowerCase()), x, {}) + '</div>' : '') + '</div>';
     }
-    return '<div class="row insrow"><span class="grow rt">' + esc(b) + '</span><span class="txtbtn" data-a="chipbedit:' + esc(bk) + '">Edit</span><span class="txtbtn" data-a="chipbdel:' + esc(bk) + '">Delete</span></div>';
-  }).join('') + '<div class="row"><input class="inp fill" data-d="chipn:' + esc(k) + '" value="' + esc(val('chipn:' + k)) + '" placeholder="New" aria-label="New bullet"><span class="txtbtn" data-a="chipbadd:' + esc(k) + '">Add</span></div>';
+    return chipBulletHtml(bk, b);
+  }).join('') + chipNewHtml(k);
 }
 function chipEditHtml(cid, c) {
   var subs = {}; (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
   return chipBlockHtml(cid, '', c, subs);
 }
-function chipHistHtml(c) {
-  var l = xs('chiphist').filter(function (e) { return e.chip === c.label; });
+function chipHistHtml(row) {
+  var l = xs('chiphist').filter(function (e) { return row.id === 'good' ? isRem({ label: e.chip }) : e.chip === row.name; });
+  if (row.id === 'good') l = l.concat(S.priv.nudgeHist).sort(function (a, b) { return C.ms(b.at) - C.ms(a.at); });
   return '<div class="chipb">' + (l.length ? l.map(function (e) {
     return '<div class="lg"><div class="meta">' + insDay(e.at) + (e.sub ? ' &middot; ' + esc(e.sub) : '') + '</div>' + (e.before != null ? '<p class="op">\u2212 ' + esc(e.before) + '</p>' : '') + (e.after != null ? '<p class="op">+ ' + esc(e.after) + '</p>' : '') + '</div>';
   }).join('') : '<p class="empty">None</p>') + '</div>';
@@ -3679,15 +3700,15 @@ function chipChange(cid, sid, op, index, text) {
   });
 }
 function chipLists(all) {
-  var rem = chipRem(), out = [];
+  var rem = chipRem().map(function (n) { return n.body.trim(); }), out = [], good = all.filter(isRem)[0], ed = ui.chipEdit === 'good';
   all.forEach(function (c) {
-    if (c.label.trim().toLowerCase() === REM_LIST.toLowerCase()) c.body.split('\n').forEach(function (l) { if (/^\s*[-*]\s/.test(l)) rem.push(l.replace(/^\s*[-*]\s+/, '')); });
+    if (isRem(c)) c.body.split('\n').forEach(function (l) { if (/^\s*[-*]\s/.test(l)) rem.push(l.replace(/^\s*[-*]\s+/, '')); });
   });
-  if (rem.length) out.push({ id: 'good', name: REM_LIST, n: rem.length, html: '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' });
+  if (rem.length || good || ed) out.push({ id: 'good', name: REM_LIST, n: rem.length, edit: ed, html: ed ? remEditHtml(good) : '<ul class="remlist">' + rem.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' });
   all.forEach(function (c) {
-    if (c.label.trim().toLowerCase() === REM_LIST.toLowerCase()) return;
+    if (isRem(c)) return;
     var id = encodeURIComponent(c.label.toLowerCase()), subs = {};
-    if (ui.chipEdit === id) { out.push({ id: id, name: c.label, n: chipBullets(c.body).length, edit: true, chip: c, html: chipEditHtml(id, c) }); return; }
+    if (ui.chipEdit === id) { out.push({ id: id, name: c.label, n: chipBullets(c.body).length, edit: true, html: chipEditHtml(id, c) }); return; }
     (c.subs || []).forEach(function (x) { subs[x.label.trim().toLowerCase()] = x; });
     // A bullet whose text equals a sub-chip's label opens that sub inline, under the bullet (instant, no network).
     var html = notsLast(C.mdToHtml(c.body)).replace(/<li>([^<]+)<\/li>/g, function (m, t) {
@@ -3695,14 +3716,14 @@ function chipLists(all) {
       var key = id + '|' + encodeURIComponent(x.label.toLowerCase()), on = ui.chipSub === key;
       return '<li class="subli"><span class="xlink" role="button" aria-expanded="' + on + '" data-a="chipsub:' + esc(key) + '">' + t + (on ? ' \u2193' : ' \u2192') + '</span>' + (on ? '<div class="chipsub">' + C.mdToHtml(x.body) + '</div>' : '') + '</li>';
     });
-    out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, chip: c, html: html });
+    out.push({ id: id, name: c.label, n: c.body.split('\n').filter(function (l) { return /^\s*(?:[-*]|\d+\.)\s/.test(l); }).length, html: html });
   });
   return out;
 }
 function chipRow(l) {
   var open = ui.chipOpen === l.id;
   return '<div class="chipr' + (open ? ' on' : '') + '"><div class="chiph" data-a="chipopen:' + esc(l.id) + '" role="button" aria-expanded="' + open + '"><b>' + esc(l.name) + '</b><small>' + l.n + '</small></div>' +
-    (open ? '<div class="chipb">' + l.html + (l.chip ? '<div class="chipf"><span class="txtbtn" data-a="chipedit:' + esc(l.id) + '">' + (l.edit ? 'Done' : 'Edit') + '</span><span class="txtbtn" data-a="chiphist:' + esc(l.id) + '">History</span></div>' : '') + '</div>' + (l.chip && ui.chipHist === l.id ? chipHistHtml(l.chip) : '') : '') + '</div>';
+    (open ? '<div class="chipb">' + l.html + '<div class="chipf"><span class="txtbtn" data-a="chipedit:' + esc(l.id) + '">' + (l.edit ? 'Done' : 'Edit') + '</span><span class="txtbtn" data-a="chiphist:' + esc(l.id) + '">History</span></div></div>' + (ui.chipHist === l.id ? chipHistHtml(l) : '') : '') + '</div>';
 }
 SCREEN.chips = function () {
   var ready = insBoot(); if (ready) insX(['chips', 'chiphist']);
@@ -6049,9 +6070,9 @@ var ACT = {
   chipedit: function (id) { ui.chipEdit = ui.chipEdit === id ? null : id; ui.chipBulletEdit = null; ui.d = {}; render(); },
   chiphist: function (id) { ui.chipHist = ui.chipHist === id ? null : id; render(); },
   chipbedit: function (k) { ui.chipBulletEdit = k; ui.d = {}; render(); },
-  chipbsave: function (k) { var p = k.split('|'), t = (ui.d.chip_edit || '').trim(); ui.chipBulletEdit = null; if (!t) { render(); return; } return chipChange(p[0], p[1], 'edit', +p[2], t); },
-  chipbdel: function (k) { var p = k.split('|'); return chipChange(p[0], p[1], 'del', +p[2]); },
-  chipbadd: function (k) { var p = k.split('|'), t = (ui.d['chipn:' + k] || '').trim(); if (!t) return; ui.d['chipn:' + k] = ''; return chipChange(p[0], p[1], 'add', 0, t); },
+  chipbsave: function (k) { var p = k.split('|'), t = (ui.d.chip_edit || '').trim(); ui.chipBulletEdit = null; if (!t) { render(); return; } if (p[0] === 'nudge') return remChange('edit', p[2], t); return chipChange(p[0], p[1], 'edit', +p[2], t); },
+  chipbdel: function (k) { var p = k.split('|'); if (p[0] === 'nudge') return remChange('del', p[2]); return chipChange(p[0], p[1], 'del', +p[2]); },
+  chipbadd: function (k) { var p = k.split('|'), t = (ui.d['chipn:' + k] || '').trim(); if (!t) return; ui.d['chipn:' + k] = ''; if (p[0] === 'nudge') return remChange('add', null, t); return chipChange(p[0], p[1], 'add', 0, t); },
   hotretry: function (n) {
     if (n) { delete HOT.err[n]; } else { HOT.listErr = false; }
     render();

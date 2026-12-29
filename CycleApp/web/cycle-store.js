@@ -376,6 +376,7 @@ var CycleStore = (function () {
     if (!p.followups) p.followups = {};
     if (!p.ventImported) p.ventImported = {};
     if (!p.nudgeImported) p.nudgeImported = {}; // box-delivered Me nudge ids already merged into nudges (St.nudgeInbox), so one he deletes is not re-added
+    if (!p.nudgeHist) p.nudgeHist = []; // edits made to Me nudges from the Good things list, newest first; private tier only
     if (!p.fightCtx) p.fightCtx = {}; // Oliver's per-fight Context from the box (fightId -> { at, items }); never St.insert/outbox
     if (!p.after) p.after = {}; // Oliver's after-a-fight answers and negative points, by fight id
     p.upsets.forEach(function (u) { if (!u.log) u.log = [{ at: u.created_at, kind: 'created' }]; });
