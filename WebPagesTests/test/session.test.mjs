@@ -7698,6 +7698,7 @@ test('a push tap on a slow network shows the chat on that frame and never replac
   await page.click('#gl-tab-list');
   await page.waitForTimeout(400);
   await page.touchscreen.tap(150, 420);
+  await page.waitForFunction(() => document.body.dataset.view === 'detail');
   const chosen = await openName(page);
   assert.notEqual(chosen, 'Nav session 30');
   await page.fill('#detail-reply', 'typing in this one');

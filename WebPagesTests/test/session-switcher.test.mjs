@@ -684,7 +684,7 @@ async function holdTo(page, sel, word) {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/hold-' + word + sel.replace(/\W+/g, '-') + '.png' });
   await page.mouse.up();
 }
-async function openRenameSheet(page) { await page.click('#detail-avatar'); await page.click('#sw-menu-rename'); await page.waitForSelector('#sw-rename:not([hidden])'); }
+async function openRenameSheet(page) { await page.click('#detail-title'); await page.click('#sw-menu-rename'); await page.waitForSelector('#sw-rename:not([hidden])'); }
 
 test('mic: rename: tap to stop saves the spoken name in place of the old one; hold + Insert only fills; hold + Cancel discards', async () => {
   const { context, page } = await setup(ALL), M = '#sw-rename-row .gl-icon-btn';
