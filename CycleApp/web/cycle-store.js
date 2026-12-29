@@ -371,7 +371,8 @@ var CycleStore = (function () {
     // Never St.insert/upsert/patch or the outbox: these exist only here, and reach only the box's /backup (owner-only). checkinOk is set by St.checkins on a 200.
     if (!p.checkins) p.checkins = {};
     if (!p.viewChange) p.viewChange = {};
-    // Oliver's own journal entries about a fight (fightJournal[fightId] = { at, entries: [{ key, at, text }] }, from the box). Same rules as checkins.
+    // Oliver's own journal entries about a fight (fightJournal[fightId] = { at, entries: [{ key, at, text }] }, from the box): a device cache of
+    // box data, never St.insert/outbox, and left out of the /backup payload and rawExport (noJournal).
     if (!p.fightJournal) p.fightJournal = {};
     // Oliver's fight follow-ups (followups[fightId] = { at, items }: the box's to-do proposals) and the ids of box-delivered vents already merged into
     // vents (ventImported[id]), so a vent he deletes here is not re-added. Same rules as checkins; followupsOk is set by St.followups on a 200.
@@ -684,7 +685,16 @@ var CycleStore = (function () {
   async function rawExport() {
     var keys = await kv.keys(''), out = {};
     for (var i = 0; i < keys.length; i++) out[keys[i]] = await kv.get(keys[i]);
+    for (var k in out) if (k.indexOf('priv.') === 0 && out[k]) out[k] = exportPriv(out[k]);
     return JSON.stringify(out, null, 1);
+  }
+  // The private tier without the journal cache: that text belongs to the box and leaves the device by no route.
+  function noJournal(p) { return Object.assign({}, p, { fightJournal: undefined }); } // JSON.stringify omits undefined
+  // A blob that will not parse is what rawExport exists to rescue, so it goes out exactly as stored.
+  function exportPriv(raw) {
+    var p;
+    try { p = JSON.parse(raw); } catch (e) { return raw; }
+    return JSON.stringify(noJournal(p));
   }
   // Last 20 failures kept on the device so the cause survives the 5s error bar. Never the request body or the row: only
   // when (UTC), where (verb + table, never the filter), the HTTP status, and PostgREST's own `message` (its `details`
@@ -766,9 +776,9 @@ var CycleStore = (function () {
   // the session), 403 = never PUT again this session. Anything else is loud and retried next save.
   var backupAllowed = null;
   // A priv holding nothing at all: every field null or an empty array/object (emptyPriv() qualifies); scalar bookkeeping
-  // (ownupSince, ratingsUploaded, savedAt) is not content.
+  // (ownupSince, ratingsUploaded, savedAt) is not content, and nor is the fightJournal cache, which never goes to the box.
   function privEmpty(p) {
-    return !p || Object.keys(p).every(function (k) { var v = p[k]; if (k === 'ownupSince' || k === 'ratingsUploaded' || k === 'savedAt') return true; return v == null || (typeof v === 'object' && !Object.keys(v).length); });
+    return !p || Object.keys(p).every(function (k) { var v = p[k]; if (k === 'ownupSince' || k === 'ratingsUploaded' || k === 'savedAt' || k === 'fightJournal') return true; return v == null || (typeof v === 'object' && !Object.keys(v).length); });
   }
   // Fresh-install guard: a reinstalled or wiped device starts with an empty priv, and without this its first save
   // would PUT that emptiness over the one good backup on the box (which keeps only the latest main file plus daily
@@ -792,7 +802,7 @@ var CycleStore = (function () {
         if (g.ok && privEmpty(S.priv)) remote = JSON.parse(await g.text());
       }
       if (privEmpty(S.priv) && remote && !privEmpty(remote)) { console.error('cycle backup skipped: this device is empty but the box backup is not'); return; }
-      var r = await fetch(cfg.boxUrl + '/backup', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(S.priv) });
+      var r = await fetch(cfg.boxUrl + '/backup', { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(noJournal(S.priv)) });
       if (!r.ok) console.error('cycle backup failed: HTTP ' + r.status);
     } catch (e) { if (!(e instanceof TypeError)) console.error('cycle backup failed:', e); }
   }
@@ -813,6 +823,7 @@ var CycleStore = (function () {
         // Drafts are saved without a savedAt stamp, so a newer box copy can lack words waiting here (a recovered voice clip whose
         // audio is already gone). They are carried over; a draft the box also has is the box's.
         remote.drafts = Object.assign({}, S.priv.drafts, remote.drafts);
+        remote.fightJournal = S.priv.fightJournal; // this device's cache: the box copy never carries it
         S.priv = remote; migrateAffirmations();
         persist(); emit(); reschedule();
       } catch (e) { if (!(e instanceof TypeError)) console.error('cycle pull failed:', e); }
@@ -880,10 +891,11 @@ var CycleStore = (function () {
       var r = await fetch(cfg.boxUrl + '/fight-journal?fight=' + encodeURIComponent(fightId), { headers: { Authorization: 'Bearer ' + S.session.access_token } });
       if (r.status !== 200) return;
       var body; try { body = await r.json(); } catch (e) { throw new Error('fight-journal: unreadable body'); } // never the parser's message: it can quote the text
+      if (!body || !Array.isArray(body.entries)) throw new Error('fight-journal: bad body'); // stored, it would break every later render
       var old = S.priv.fightJournal[fightId];
       if (JSON.stringify(old ? old.entries : []) === JSON.stringify(body.entries)) return;
       S.priv.fightJournal[fightId] = { at: Date.now(), entries: body.entries };
-      savePriv();
+      persist(); emit(); // not savePriv: nothing here is backed up, so it must not restamp savedAt or PUT
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { delete journalBusy[fightId]; }
   }

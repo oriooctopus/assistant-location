@@ -69,3 +69,21 @@ test('non-empty device always PUTs over an existing backup', async () => {
   await st.backup();
   assert.deepEqual(calls, ['GET https://box.test/backup', 'PUT https://box.test/backup']);
 });
+
+// The journal cache (fightJournal) is box data: it never goes back, and it does not make an otherwise empty device look worth backing up.
+const JOURNAL = { fightJournal: { f1: { at: 1, entries: [{ key: 'k', at: 'x', text: 'INVENTED-BACKUP-ZQX' }] } } };
+test('the PUT body leaves the journal cache out', async () => {
+  const bodies = [];
+  const { st } = loadStore(200);
+  globalThis.fetch = async (url, o) => { if (o.method === 'PUT') bodies.push(JSON.parse(o.body)); return { status: 200, ok: true, text: async () => '{}' }; };
+  st.S.priv = { ...EMPTY, fights: [{ at: 2 }], ...JOURNAL };
+  await st.backup();
+  assert.deepEqual(bodies, [{ ...EMPTY, fights: [{ at: 2 }] }]);
+  assert.ok(st.S.priv.fightJournal.f1, 'the cache itself stays');
+});
+
+test('a device holding only the journal cache is empty: it never PUTs over a real backup', async () => {
+  const { st, calls } = loadStoreWithBody(200, { ...EMPTY, fights: [{ at: 1 }] }, { ...EMPTY, ...JOURNAL });
+  await st.backup();
+  assert.deepEqual(calls, ['GET https://box.test/backup']);
+});

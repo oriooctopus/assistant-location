@@ -1,6 +1,6 @@
 // Oliver's own journal entries on the fight page ("Journal / Just me", above the Summary). Privacy is the point: with the box answering
 // 200 the entries show and are cached for offline; with 404 (Esme, or Funnel) nothing renders at all; and the text never reaches Supabase,
-// a shared row, the outbox, or any request other than the GET /fight-journal response and PUT /backup (owner box).
+// a shared row, the outbox, the backup, or any request at all: it only ever arrives, in the GET /fight-journal response.
 // Runs in WebKit only (set GL_WEBKIT_PW/GL_WEBKIT_EXEC, e.g. via ~/.claude/bin/cycle-webkit.sh); skipped without it.
 // SHOTS=<dir> also writes screenshots of the section at 390 and 1440.
 import { describe, test, before, after } from 'node:test';
@@ -36,7 +36,8 @@ const LONG = [PARA1, 'INVENTED-BRAVO-ZQX '.repeat(60).trim(), 'INVENTED-CHARLIE-
 const SHORT = 'INVENTED-DELTA-ZQX short one.';
 const SECRETS = ['INVENTED-ALPHA-ZQX', 'INVENTED-BRAVO-ZQX', 'INVENTED-CHARLIE-ZQX', 'INVENTED-DELTA-ZQX'];
 const ENTRIES = [{ key: '2026-11-05 22:10#0', at: iso(FIGHT + HOUR), text: LONG }, { key: '2026-11-06 09:00#0', at: iso(FIGHT + 12 * HOUR), text: SHORT }];
-const seed = () => {
+const OLIVER = '78b76b33-e11c-4491-baa4-28aa38bd17c6'; // the one account with the Chat tab
+const seed = (UID = 'u-me', fightJournal) => {
   const sh = {
     couple: { id: 'c1', tz: 'America/New_York', created_at: '2026-01-01T00:00:00Z', hold_ask_min: 60, hold_focus_min: 0, hold_truth_min: 0, hold_kudos_min: 0 },
     members: [{ user_id: UID, name: 'Alex', checkin_time: '21:00', hits_self: false }, { user_id: PID, name: 'Sam', checkin_time: '21:00', hits_self: true }],
@@ -44,7 +45,7 @@ const seed = () => {
       fight_markers: { f1: { id: 'f1', couple_id: 'c1', logged_by: UID, at: iso(FIGHT), repaired_at: null, hit_self: null, hit_related: null, summary: 'Shared summary', summary_beats: [{ who: 'both', text: 'A shared beat' }], summary_notes_at: iso(FIGHT), text_on: false, texts: null, texts_wider: 0, texts_grabbed_wider: 0 } } },
     cursors: {}, outbox: [],
   };
-  return { session: { access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: UID, email: 'me@x.test' } }, ['shared.' + UID]: sh, ['priv.' + UID]: { fights: [], affirmations: [], prefs: {} } };
+  return { session: { access_token: 't', refresh_token: 'r', expires_at: 4102444800, user: { id: UID, email: 'me@x.test' } }, ['shared.' + UID]: sh, ['priv.' + UID]: { fights: [], affirmations: [], prefs: {}, ...(fightJournal && { fightJournal }) } };
 };
 
 for (const [name, type] of Object.entries(engines)) describe(name, () => {
@@ -53,12 +54,12 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   after(async () => { await browser.close(); });
 
   // box.status: what GET /fight-journal answers (200 = Oliver, 404 = anyone else, 'down' = unreachable).
-  async function open(box, width = 390) {
+  async function open(box, width = 390, { uid, cached } = {}) {
     const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, hasTouch: width < 760 });
     await context.addInitScript(({ sd }) => {
       window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
       if (location.search === '?seed') for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
-    }, { sd: seed() });
+    }, { sd: seed(uid, cached) });
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
     const reqs = [];
     context.on('request', (r) => { if (!r.url().startsWith('http://127.0.0.1')) reqs.push({ method: r.method(), url: r.url(), body: r.postData() || '', headers: JSON.stringify(r.headers()) }); });
@@ -70,9 +71,11 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       const json = (status, body) => route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
       if (u.pathname === '/fight-journal') {
         await box.hold; // a test can make the answer arrive late
+        if (box.raw !== undefined) return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: box.raw });
         return box.status === 200 && u.searchParams.get('fight') === 'f1' ? json(200, { entries: box.entries || ENTRIES }) : json(404, { error: 'not found' });
       }
-      if (u.pathname === '/backup') return m === 'GET' ? json(404, { error: 'no backup' }) : json(200, { ok: true });
+      if (u.pathname === '/backup') return m === 'GET' ? (box.backup ? json(200, box.backup) : json(404, { error: 'no backup' })) : json(200, { ok: true });
+      if (u.pathname === '/talk') return json(200, { reply: 'INVENTED reply', draft: null });
       return json(404, {});
     });
     const page = await context.newPage();
@@ -117,7 +120,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     h = await heights(page);
     assert.ok(h[0][1] > h[0][0], 'clamped again');
 
-    await page.waitForTimeout(4000); // savePriv's 3s owner-box backup
+    await page.evaluate(() => CycleStore.backup());
     const pv = await stored(page, 'priv.' + UID);
     assert.deepEqual(pv.fightJournal.f1.entries, ENTRIES);
 
@@ -133,8 +136,18 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const all = (r) => decodeURIComponent(r.url) + '\n' + r.body + '\n' + r.headers;
     for (const s of SECRETS) assert.equal(JSON.stringify(sh).includes(s), false, 'shared state has ' + s);
     const carrying = reqs.filter((r) => SECRETS.some((s) => all(r).includes(s)));
-    assert.ok(carrying.length > 0, 'the owner backup carries the private tier');
-    for (const r of carrying) assert.ok(r.method === 'PUT' && r.url === 'https://box.test/backup', 'text in ' + r.method + ' ' + r.url);
+    assert.ok(reqs.some((r) => r.method === 'PUT' && r.url === 'https://box.test/backup'), 'a backup did go out');
+    assert.deepEqual(carrying, [], 'the text leaves the device by no request');
+    const out = await page.evaluate(() => CycleStore.rawExport());
+    assert.ok(out.includes('priv.u-me'));
+    for (const s of SECRETS) assert.equal(out.includes(s), false, 'export has ' + s);
+    // A restore from the box copy, which has no journal key, keeps this device's cache.
+    box.status = 200;
+    box.backup = { fights: [{ at: 1 }], nudges: [], nudge_sends: [], prefs: {}, savedAt: Date.now() + HOUR };
+    await page.evaluate(async () => { await CycleStore.pullPriv(); await CycleStore.persistNow(); });
+    const restored = await stored(page, 'priv.' + UID);
+    assert.equal(restored.fights.length, 1, 'the box copy was taken');
+    assert.deepEqual(restored.fightJournal.f1.entries, ENTRIES);
     assert.deepEqual(reqs.filter((r) => r.url.startsWith('https://x.test') && r.method !== 'GET'), []);
     for (const s of SECRETS) assert.equal(logs.join('\n').includes(s), false, 'console has ' + s);
     await context.close();
@@ -152,6 +165,56 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(Object.keys(pv.fightJournal || {}).length, 0);
     assert.deepEqual(reqs.filter((r) => r.method !== 'GET' && r.method !== 'OPTIONS'), []);
     assert.deepEqual((await stored(page, 'shared.' + UID)).outbox, []);
+    assert.equal(await page.evaluate(() => (document.body.textContent + Object.values(localStorage).join('')).includes('fight-journal:')), false, 'the 404 surfaced as an error');
+    await context.close();
+  });
+
+  test('with entries cached, Talk and Chat send none of it', async () => {
+    const cached = { f1: { at: 1, entries: ENTRIES } };
+    const { context, page, reqs } = await open({ status: 404 }, 390, { uid: OLIVER, cached });
+    await openFight(page);
+    await page.waitForSelector('.fd .jr');
+    await page.locator('.fd [data-a^="talk:"]').first().click();
+    await page.fill('[data-t="tk"]', 'INVENTED typed turn');
+    const talked = page.waitForResponse('https://box.test/talk');
+    await page.click('[data-a="tksend"]');
+    await talked;
+    await page.goto(URL_, { waitUntil: 'domcontentloaded' }); // Talk has no tab bar
+    await page.click('[data-a="tab:insights"]');
+    await page.fill('[data-d="ins_msg"]', 'INVENTED chat question');
+    const asked = page.waitForRequest((r) => r.url() === 'https://box.test/insights' && r.method() === 'POST');
+    await page.click('[data-a="inssend"]');
+    await asked;
+    await page.evaluate(() => CycleStore.backup());
+    for (const u of ['/talk', '/insights', '/backup']) assert.ok(reqs.some((r) => r.method !== 'GET' && r.url === 'https://box.test' + u), 'nothing was sent to ' + u);
+    for (const r of reqs) for (const s of SECRETS) assert.equal((decodeURIComponent(r.url) + r.body + r.headers).includes(s), false, s + ' in ' + r.method + ' ' + r.url);
+    await context.close();
+  });
+
+  test('a 404 leaves the cached entries showing', async () => {
+    const { context, page } = await open({ status: 404 }, 390, { cached: { f1: { at: 1, entries: ENTRIES } } });
+    const answered = page.waitForResponse((r) => r.url().startsWith('https://box.test/fight-journal') && r.request().method() === 'GET');
+    await openFight(page);
+    await answered;
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('.fd .jr .fn').count(), 2);
+    assert.deepEqual((await stored(page, 'priv.u-me')).fightJournal.f1.entries, ENTRIES);
+    await context.close();
+  });
+
+  // The error is what reaches the error bar and the on-device log, so it must name the failure and never quote the body.
+  for (const [what, raw, error] of [
+    ['an unreadable body', '{"entries":[{"text": INVENTEDUNQUOTEDWORD}]}', 'fight-journal: unreadable body'],
+    ['entries that are not a list', '{"entries":"INVENTEDSTRING"}', 'fight-journal: bad body'],
+    ['a null body', 'null', 'fight-journal: bad body'],
+  ]) test(what + ' stores nothing and names no content', async () => {
+    const { context, page, logs } = await open({ status: 200, raw });
+    await openFight(page);
+    await page.waitForFunction((e) => document.body.textContent.includes(e) || (localStorage.getItem('cycle:errlog.u-me') || '').includes(e), error, { timeout: 5000 });
+    const seen = await page.evaluate(() => document.body.textContent + Object.values(localStorage).join('\n'));
+    assert.equal((seen + logs.join('\n')).includes('INVENTED'), false, 'the body is quoted');
+    assert.equal(await page.locator('.fd .jr').count(), 0);
+    assert.equal(Object.keys((await stored(page, 'priv.u-me')).fightJournal || {}).length, 0);
     await context.close();
   });
 
