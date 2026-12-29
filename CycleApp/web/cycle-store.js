@@ -208,7 +208,7 @@ var CycleStore = (function () {
 
   // Me nudges live here, never in Supabase: `nudges` shaped like the shared table, `nudge_sends` like
   // nudge_sends (recipient = me) so the UI treats both tiers with one code path.
-  function emptyPriv() { return { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], paused: [], drafts: {}, vents: [], ventSeen: {}, ventFollow: {}, upsets: [], after: {}, chatUpsets: {}, chatFights: {}, chatFightDone: {}, chatCkOffers: {}, checkins: {}, viewChange: {}, tt: { started: {}, at: {}, applied: {}, reqs: {} } }; }
+  function emptyPriv() { return { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], paused: [], drafts: {}, vents: [], ventSeen: {}, ventFollow: {}, upsets: [], after: {}, chatUpsets: {}, chatFights: {}, chatFightDone: {}, chatCkOffers: {}, checkins: {}, fightJournal: {}, viewChange: {}, tt: { started: {}, at: {}, applied: {}, reqs: {} } }; }
 
   // ---- HTTP ------------------------------------------------------------------
   function authHeaders(extra) {
@@ -371,6 +371,8 @@ var CycleStore = (function () {
     // Never St.insert/upsert/patch or the outbox: these exist only here, and reach only the box's /backup (owner-only). checkinOk is set by St.checkins on a 200.
     if (!p.checkins) p.checkins = {};
     if (!p.viewChange) p.viewChange = {};
+    // Oliver's own journal entries about a fight (fightJournal[fightId] = { at, entries: [{ key, at, text }] }, from the box). Same rules as checkins.
+    if (!p.fightJournal) p.fightJournal = {};
     // Oliver's fight follow-ups (followups[fightId] = { at, items }: the box's to-do proposals) and the ids of box-delivered vents already merged into
     // vents (ventImported[id]), so a vent he deletes here is not re-added. Same rules as checkins; followupsOk is set by St.followups on a 200.
     if (!p.followups) p.followups = {};
@@ -865,6 +867,25 @@ var CycleStore = (function () {
       savePriv();
     } catch (e) { if (!(e instanceof TypeError)) throw e; }
     finally { delete checkinBusy[fightId]; }
+  }
+  // ---- journal entries about a fight --------------------------------------------------------
+  // GET /fight-journal, gated like /checkins (404 to anyone but Oliver on his tailnet). The body is journal text: it lives only in
+  // S.priv and is never logged, shown in an error or queued. A 404 leaves the cache alone, so the entries still read away from the tailnet.
+  var journalBusy = {};
+  async function fightJournal(fightId) {
+    if (!cfg.boxUrl || !S.session || journalBusy[fightId] || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    journalBusy[fightId] = true;
+    try {
+      await ensureFresh();
+      var r = await fetch(cfg.boxUrl + '/fight-journal?fight=' + encodeURIComponent(fightId), { headers: { Authorization: 'Bearer ' + S.session.access_token } });
+      if (r.status !== 200) return;
+      var body; try { body = await r.json(); } catch (e) { throw new Error('fight-journal: unreadable body'); } // never the parser's message: it can quote the text
+      var old = S.priv.fightJournal[fightId];
+      if (JSON.stringify(old ? old.entries : []) === JSON.stringify(body.entries)) return;
+      S.priv.fightJournal[fightId] = { at: Date.now(), entries: body.entries };
+      savePriv();
+    } catch (e) { if (!(e instanceof TypeError)) throw e; }
+    finally { delete journalBusy[fightId]; }
   }
   // ---- after a fight (Oliver only, private tier) -----------------------------------------------------------------
   // S.priv.after[fightId] = { next, log: [{ at, ans: 'fighting'|'notwarm' }], points, doneAt, sent, opId, opPoints }.
@@ -1513,6 +1534,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, fightPoints: fightPoints, dueAfter: dueAfter, answerAfter: answerAfter, saveAfter: saveAfter, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken, clipRelease: clipRelease, clipRestore: clipRestore, shellVersion: shellVersion
+    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, fightJournal: fightJournal, fightPoints: fightPoints, dueAfter: dueAfter, answerAfter: answerAfter, saveAfter: saveAfter, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, uploadClip: uploadClip, clipDone: clipDone, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken, clipRelease: clipRelease, clipRestore: clipRestore, shellVersion: shellVersion
   };
 })();

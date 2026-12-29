@@ -2060,6 +2060,22 @@ async function fctxApply(fightId, body, change) {
   finally { St.savePriv(); render(); }
 }
 function fctxEntry(id) { return (fctxItems(ui.fightId) || []).filter(function (it) { return it.id === id; })[0]; }
+// ---- Just me: Oliver's own journal entries about a fight ----------------------------------------------------------
+// Read only, from S.priv.fightJournal (St.fightJournal). With no entries, which is every caller but Oliver, nothing renders.
+// Each text is clamped by CSS; jrFit (after every render) drops More from a text that already fits.
+function journalHtml(mk) {
+  var c = S.priv.fightJournal[mk.id];
+  if (!c || !c.entries.length) return '';
+  var open = ui.jrOpen || {};
+  return '<section class="jr"><p class="lab">Journal<span>Just me</span></p><div class="fns">' + c.entries.map(function (e, i) {
+    var ms = C.ms(e.at), on = !!open[e.key];
+    return '<div class="fn' + (on ? ' open' : '') + '"><p class="meta">' + fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fmtTime(ms) + '</p><p class="jrt">' + esc(e.text) + '</p><span class="jrm" data-a="jrmore:' + i + '">' + (on ? 'Less' : 'More') + '</span></div>';
+  }).join('') + '</div></section>';
+}
+function jrFit(fn) {
+  var t = fn.querySelector('.jrt');
+  fn.querySelector('.jrm').hidden = !fn.classList.contains('open') && t.scrollHeight <= t.clientHeight + 1;
+}
 SCREEN.fightdetail = function () {
   var mk = S.rows.fight_markers[ui.fightId];
   // An approved delete (possibly from the other phone while this page is open) takes the fight off every screen.
@@ -2117,7 +2133,7 @@ SCREEN.fightdetail = function () {
   return phone('p2 fd', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Fight</h2><p class="dl">' + noteStamp(C.ms(mk.at)) + (mk.backfilled ? ' &middot; Logged later' : '') + '</p></div></header>' +
     intensityPicker(myRating(mk), 'fightint') + (fightEditable(mk) ? fightForm(mk) : '') +
     (chips ? '<section class="meta2"><div class="rcs">' + chips + '</div></section>' : '') + ttCard(mk) +
-    story + gapHtml + qHtml + textsHtml(mk) + fctxSection(mk) + afterHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
+    journalHtml(mk) + story + gapHtml + qHtml + textsHtml(mk) + fctxSection(mk) + afterHtml(mk) + justMeHtml(mk) + followupsHtml(mk) + notesHtml + ventSection(mk) + clipsHtml() +
     '<section><p class="lab">' + (ui.d.fq ? esc(ui.d.fq) : !me && !mine && !mk.backfilled ? 'Add your version' : 'Add more') + (nkind === 'note' ? talkLink('more') : '') + '</p>' + seg([['note', 'Note'], ['analysis', 'Analysis'], ['vent', 'Vent']], nkind, 'fnkind', 'ty') + (nkind === 'vent' ? ventForm() : micTa('more', 'nt', '', 'notesave') + linkRow + whenRow('mw', noteDef(mk, nkind))) + '</section>' +
     // Save shows only once the note box has text: pinned to the screen bottom, it covered the summary while Oliver read it
     // (2026-11-03), and with no text it only went back. The input handler toggles `hidden` as he types (a re-render would drop the keyboard).
@@ -5428,7 +5444,7 @@ function render() {
   syncDraft();
   // Oliver's private check-in section: refreshed once per opening of a fight page (the cache paints meanwhile). Esme's box answers 404 and nothing shows.
   if (currentScreen() !== 'fightdetail') ui.ckFor = null;
-  else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); }
+  else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); guard(St.fightJournal)(ui.fightId); }
   if (currentScreen() !== 'fightdetail') ui.fuFor = null;
   else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; guard(St.followups)(ui.fightId); }
   // Box-delivered Me nudges ("Good things about the relationship"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
@@ -5475,6 +5491,7 @@ function render() {
   app.querySelectorAll('.ta.nt textarea').forEach(fitNote);
   app.querySelectorAll('.insbar textarea').forEach(insFit);
   app.querySelectorAll('.evp textarea').forEach(evFit);
+  app.querySelectorAll('.jr .fn').forEach(jrFit);
   flgMarks();
   var ns = document.querySelector('.scr');
   // The sheet scrolls itself (not .scr): the same sheet redrawn by a sync or the repaint keeps its place; a different one starts at the top.
@@ -7227,6 +7244,7 @@ var ACT = {
   yn: function (a) { var p = a.split(':'), k = p[0], v = p[1]; ui.d[k] = ui.d[k] === v ? null : v; render(); },
   hitn: function (a) { ui.d.hitN = hitStep(ui.d.hitN, a); render(); },
   txlook: guard(function () { St.patch('fight_markers', ui.fightId, { text_on: true }); render(); }),
+  jrmore: function (i) { var k = S.priv.fightJournal[ui.fightId].entries[+i].key; (ui.jrOpen || (ui.jrOpen = {}))[k] = !ui.jrOpen[k]; render(); },
   jmtoggle: function () { ui.jmOpen = ui.jmOpen === ui.fightId ? null : ui.fightId; render(); },
   chatsrctoggle: function () { ui.chatSrcOpen = ui.chatSrcOpen === ui.fightId ? null : ui.fightId; render(); },
   txtoggle: function () { ui.textsOpen = ui.textsOpen === ui.fightId ? null : ui.fightId; render(); },
