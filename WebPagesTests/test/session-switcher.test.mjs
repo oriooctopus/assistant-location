@@ -88,6 +88,8 @@ async function openRow(page, name) {
   await page.locator('#session-recent-list .gl-row', { hasText: name }).click();
   await page.waitForSelector('#detail-scroll .gl-msg');
 }
+// Queue, Refresh, Compact and Open in Claude sit in the panel that the chat's title drops; a second tap on the title closes it.
+const inPanel = async (page, sel) => { await page.click('#detail-title'); await page.click(sel); await page.click('#detail-title'); };
 const cellIds = (page) => page.$$eval('#sw-cells .gl-sw-cell', (els) => els.map((e) => e.dataset.sessionId));
 const curId = (page) => page.$eval('#sw-cells .gl-sw-cell.cur', (e) => e.dataset.sessionId);
 const cell = (page, id) => page.locator(`#sw-cells .gl-sw-cell[data-session-id="${id}"]`);
@@ -145,7 +147,7 @@ test('offline, tapping a cell still switches and shows the cached transcript', a
 test('queue mode: Send posts the reply for A and shows the next ready session, A shows working at once', async () => {
   const { context, page, h } = await setup(ALL);
   await openRow(page, 'together - add chips button'); // b-old, first in queue
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   assert.equal(await page.locator('#sw-count').textContent(), '1/4');
   await page.fill('#detail-reply', 'go ahead');
   await page.click('#detail-send');
@@ -174,27 +176,126 @@ test('queue mode off: Send stays on the session and shows no advance', async () 
   await context.close();
 });
 
-test('queue toggle sits at the right of the tab row, not in the bottom row, and still shows the count and Skip', async () => {
+test('queue toggle: in the title panel; the count then shows under the title too, and Skip shows', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'together - add chips button');
-  assert.equal(await page.locator('#gl-detail-tabs > #sw-toggle').count(), 1);
-  assert.equal(await page.locator('#detail-switch #sw-toggle').count(), 0);
-  assert.equal(await page.locator('#sw-count').isVisible(), false);
+  assert.equal(await page.locator('#sw-toggle').isVisible(), false);
+  assert.equal(await page.locator('#detail-queue').isVisible(), false);
   assert.equal(await page.locator('#sw-skip').isVisible(), false);
+  await page.click('#detail-title');
+  assert.equal(await page.locator('#sw-count').isVisible(), false);
   await page.click('#sw-toggle');
   assert.equal(await page.locator('#sw-toggle').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#sw-count').textContent(), '1/4');
+  await page.click('#detail-title');
+  assert.equal(await page.locator('#detail-queue').isVisible(), true);
+  assert.equal(await page.locator('#detail-queue').textContent(), '1/4');
   assert.equal(await page.locator('#sw-skip').isVisible(), true);
-  const box = await page.locator('#sw-toggle').boundingBox();
-  const tabs = await page.locator('#gl-tabs').boundingBox();
-  assert.ok(box.height >= 36 && box.x >= tabs.x + tabs.width && Math.round(box.x + box.width) === 374, 'clear of the tabs, ending on the 16px gutter');
+  await context.close();
+});
+
+test('title panel: drops under the one-row header with the full title and project; closes on the title, the dimmed chat, or a tab', async () => {
+  const long = S('long', 'superapp - collapse the three session chat header rows into one compact row', 'blocked', 2);
+  const { context, page } = await setup([long, DONE_NEW]);
+  await openRow(page, long.name);
+  const open = () => page.locator('#sw-menu').isVisible();
+  const box = (sel) => page.locator(sel).boundingBox();
+  const head = await box('#gl-detail-head');
+  assert.ok(head.height <= 55, 'one row even with a long title, was ' + head.height);
+  assert.equal(await page.$eval('#detail-name', (e) => e.scrollWidth > e.clientWidth), true, 'the row cuts the title short');
+  await page.click('#detail-title');
+  assert.equal(await page.getAttribute('#detail-title', 'aria-expanded'), 'true');
+  const menu = await box('#sw-menu');
+  assert.deepEqual([menu.x, menu.width, Math.round(menu.y)], [0, 390, Math.round(head.y + head.height)]);
+  assert.equal(await page.locator('#detail-full-name').textContent(), long.name);
+  assert.equal(await page.$eval('#detail-full-name', (e) => e.scrollWidth <= e.clientWidth), true, 'whole title in the panel');
+  for (const sel of ['#detail-compact', '#sw-toggle', '#gl-refresh-btn', '#sw-menu-icon', '#sw-menu-rename']) {
+    const b = await box(sel);
+    assert.ok(b.height >= 44 && b.width >= 44, sel + ' is a 44px target');
+  }
+  await page.click('#detail-title');
+  assert.equal(await open(), false);
+  assert.equal(await page.getAttribute('#detail-title', 'aria-expanded'), 'false');
+  await page.click('#detail-title');
+  await page.waitForTimeout(400); // the menu ignores the tail of the press that opened it
+  await page.mouse.click(200, 800);
+  assert.equal(await open(), false);
+  await page.click('#detail-title');
+  await page.click('#gl-tab-list');
+  assert.equal(await open(), false);
+  assert.equal(await page.locator('#gl-recent').isVisible(), true);
+  await context.close();
+});
+
+test('title panel: a banner that appears above the header moves the panel down with it, so the title still closes it', async () => {
+  const { context, page, h } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  await page.click('#detail-title');
+  h.offline = true;
+  await page.click('#gl-refresh-btn');
+  await page.waitForSelector('#gl-banners .gl-error-banner:not(.gl-hidden)');
+  await page.waitForFunction(() => Math.abs(document.getElementById('sw-menu').getBoundingClientRect().top - document.getElementById('gl-detail-head').getBoundingClientRect().bottom) < 1);
+  await page.click('#detail-title');
+  assert.equal(await page.locator('#sw-menu').isVisible(), false);
+  await context.close();
+});
+
+test('header icons name themselves on a long press, and that release is not a tap', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  const hold = async (sel, name) => {
+    await page.locator(sel).hover();
+    await page.mouse.down();
+    await page.waitForSelector('#gl-tip:not([hidden])');
+    assert.equal(await page.locator('#gl-tip').textContent(), name);
+    await page.mouse.up();
+    assert.equal(await page.locator('#gl-tip').isVisible(), false);
+  };
+  await hold('#gl-tab-new', 'New');
+  assert.equal(await page.locator('#detail-title').isVisible(), true, 'still in the chat');
+  await hold('#gl-tab-list', 'Sessions');
+  await hold('#detail-pin', 'Pin');
+  assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'false');
+  await page.click('#detail-title');
+  await hold('#detail-compact', 'Compact view');
+  await hold('#sw-toggle', 'Queue mode');
+  assert.equal(await page.getAttribute('#sw-toggle', 'aria-pressed'), 'false');
+  await context.close();
+});
+
+test('status line: on a narrow phone the queue count drops out whole, never cut', async () => {
+  const { context, page } = await setup(ALL);
+  await openRow(page, 'together - add chips button');
+  await inPanel(page, '#sw-toggle');
+  const inLine = () => page.evaluate(() => {
+    const r = (id) => document.getElementById(id).getBoundingClientRect();
+    const line = document.querySelector('.gl-detail-meta').getBoundingClientRect(), q = r('detail-queue');
+    return q.top >= line.bottom ? 'gone' : q.right <= line.right && q.bottom <= line.bottom + 1 ? 'whole' : 'cut';
+  });
+  assert.equal(await inLine(), 'whole');
+  await page.setViewportSize({ width: 300, height: 700 });
+  assert.equal(await inLine(), 'gone');
+  await context.close();
+});
+
+test('caught up: no title, so the queue toggle and Refresh sit in the header, and go back to the panel with the next chat', async () => {
+  const { context, page } = await setup([DONE_OLD, WORKING]);
+  await openRow(page, 'scenario simulator eval calibration');
+  await inPanel(page, '#sw-toggle');
+  await page.click('#sw-skip');
+  assert.equal(await page.locator('.gl-caught-title').isVisible(), true);
+  for (const sel of ['#gl-tab-new', '#gl-tab-list', '#sw-toggle', '#gl-refresh-btn']) assert.equal(await page.locator('#gl-detail-head ' + sel).isVisible(), true, sel);
+  for (const sel of ['#detail-title', '#detail-notify', '#detail-pin']) assert.equal(await page.locator(sel).isVisible(), false, sel);
+  await cell(page, 'w-1').click();
+  assert.equal(await page.locator('#gl-detail-head :is(#sw-toggle, #gl-refresh-btn)').count(), 0);
+  assert.equal(await page.locator('#detail-title').isVisible(), true);
   await context.close();
 });
 
 test('Skip moves to the next ready session without replying; blocked is never cleared', async () => {
   const { context, page, h } = await setup(ALL);
   await openRow(page, 'together - add chips button');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.click('#sw-skip');
   assert.equal(await curId(page), 'b-new');
   assert.deepEqual(await cellIds(page), ['b-old', 'b-new', 'd-old', 'd-new', 'w-1']);
@@ -206,7 +307,7 @@ test('Skip moves to the next ready session without replying; blocked is never cl
 test('a done session you Skip leaves the queue (dimmed), and comes back when its activityAt grows', async () => {
   const { context, page, h } = await setup([DONE_OLD, DONE_NEW, WORKING]);
   await openRow(page, 'scenario simulator eval calibration');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.click('#sw-skip');
   assert.equal(await curId(page), 'd-new');
   assert.equal(await cell(page, 'd-old').evaluate((e) => e.classList.contains('dim')), true, 'cleared');
@@ -221,7 +322,7 @@ test('a done session you Skip leaves the queue (dimmed), and comes back when its
 test('all caught up when nothing is ready; a session that becomes ready appears in the row without a jump', async () => {
   const { context, page, h } = await setup([DONE_OLD, WORKING]);
   await openRow(page, 'scenario simulator eval calibration');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.click('#sw-skip');
   assert.equal(await page.locator('.gl-caught-title').textContent(), 'All caught up');
   assert.match(await page.locator('#detail-scroll').textContent(), /Working/);
@@ -237,8 +338,8 @@ test('all caught up when nothing is ready; a session that becomes ready appears 
 test('label override persists across reload; empty value removes it; hold menu offers Project icon, Rename, Pin, Hide and Always open at bottom', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'launcher - session toggle design');
-  await page.locator('#detail-avatar').click();
-  assert.deepEqual(await page.$$eval('#sw-menu button', (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent)), ['Project icon', 'Rename label', 'Pin', '∞', '1h', '3h', 'Tmrw', '1w', 'Always open at bottom']);
+  await page.click('#detail-title');
+  assert.deepEqual(await page.$$eval('#sw-menu > button, #sw-menu-times button', (els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent)), ['Project icon', 'Rename label', '∞', '1h', '3h', 'Tmrw', '1w', 'Always open at bottom']);
   await page.click('#sw-menu-rename');
   assert.equal(await page.inputValue('#sw-rename-input'), 'toggle');
   await page.fill('#sw-rename-input', 'toggler');
@@ -257,7 +358,7 @@ test('label override persists across reload; empty value removes it; hold menu o
   await page.click('#sw-menu-pin');
   assert.ok(Object.keys(JSON.parse(await page.evaluate(() => localStorage.getItem('gl-session-pins-v1')))).includes('d-old'));
   // empty save removes the override
-  await page.locator('#detail-avatar').click();
+  await page.click('#detail-title');
   await page.click('#sw-menu-rename');
   await page.fill('#sw-rename-input', '');
   await page.click('#sw-rename-save');
@@ -269,7 +370,7 @@ test('label override persists across reload; empty value removes it; hold menu o
 const SVG = (color) => ({ id: 'svg-' + color, kind: 'svg', svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M12 2l4 8-4 12-4-12z"/></svg>', color });
 const cands = () => ['#1e3a8a', '#7c2d12', '#14532d', '#581c87'].map((c, i) => ({ ...SVG(c), id: 'cand-' + i }));
 const openIconSheetFromHeader = async (page, tab) => {
-  await page.locator('#detail-avatar').click();
+  await page.click('#detail-title');
   await page.click('#sw-menu-icon');
   if (tab) await page.click(`#ics-tabs [data-tab="${tab}"]`);
 };
@@ -283,8 +384,8 @@ test('an avatar shows the project icon from /sessions/icons (svg glyph on its co
   assert.equal(await cell(page, 'd-new').locator('.gl-av svg').count(), 1);
   assert.equal(await cell(page, 'w-1').locator('.gl-av svg').count(), 0);
   assert.equal(await cell(page, 'np').locator('.gl-av').textContent(), 'S');
-  await page.locator('#detail-avatar').click();
-  await page.click('#sw-menu-backdrop', { position: { x: 5, y: 5 } });
+  await page.click('#detail-title');
+  await page.click('#sw-menu-backdrop', { position: { x: 5, y: 700 } });
   await context.close();
 });
 
@@ -321,7 +422,7 @@ test('a session without a "project - " prefix takes its icon from its skill, els
 test('the hold menu hides the Sent-to bar; a session with no project has no Project icon item', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'together - add chips button');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.fill('#detail-reply', 'go');
   await page.click('#detail-send');
   assert.equal(await page.locator('#sw-sent').isVisible(), true);
@@ -579,7 +680,7 @@ test('hold menu: Pin becomes Unpin once pinned, and the held cell stays highligh
 test('the queue toggle shows only its icon when nothing is ready (no 0/0)', async () => {
   const { context, page } = await setup([WORKING]);
   await openRow(page, 'picnic - did we actually delete the photos');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   assert.equal(await page.locator('#sw-count').textContent(), '');
   await context.close();
 });
@@ -615,7 +716,7 @@ test('Pick: Regenerate carries the change text onto the original prompt with a n
 test('the Sent bar button says View, and the icon sheet and its emoji input are not auto-focused', async () => {
   const { context, page } = await setup(ALL);
   await openRow(page, 'together - add chips button');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.fill('#detail-reply', 'go');
   await page.click('#detail-send');
   assert.equal(await page.locator('#sw-sent-back').textContent(), 'View');
@@ -808,6 +909,7 @@ test('Refresh in a chat spins from the tap until the transcript answer is in, an
     }) });
   });
   const btn = page.locator('#gl-refresh-btn');
+  await page.click('#detail-title');
   await btn.click();
   assert.equal(await btn.evaluate((e) => e.classList.contains('spinning') && getComputedStyle(e.querySelector('svg')).animationName), 'glmicspin');
   await page.waitForTimeout(900); // past the minimum spin: still waiting on the box
@@ -823,6 +925,7 @@ test('Refresh offline still spins on the tap, then stops', async () => {
   await openRow(page, 'launcher - session toggle design');
   h.offline = true;
   const btn = page.locator('#gl-refresh-btn');
+  await page.click('#detail-title');
   await btn.click();
   assert.equal(await btn.evaluate((e) => e.classList.contains('spinning')), true);
   await page.waitForFunction(() => !document.getElementById('gl-refresh-btn').classList.contains('spinning'));
@@ -896,10 +999,10 @@ test('the row scrolls so the open session sits in the first slot, wherever it is
   assert.equal(await slot(), 0, 'tapped in the row');
   await cell(page, 'm-11').click();
   assert.equal(await slot(), 0, 'the last one too');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.waitForTimeout(100);
   assert.equal(await slot(), 0, 'queue mode on');
-  await page.click('#sw-toggle');
+  await inPanel(page, '#sw-toggle');
   await page.click('#gl-tab-new');
   await page.click('#gl-tab-list');
   await page.waitForTimeout(100);
@@ -909,7 +1012,7 @@ test('the row scrolls so the open session sits in the first slot, wherever it is
   // A poll that repaints the row leaves a scroll by hand alone; one that moves the open session's place follows it.
   const refresh = async (id, name) => {
     h.sessions.find((s) => s.sessionId === id).name = name;
-    await page.click('#gl-refresh-btn');
+    await inPanel(page, '#gl-refresh-btn');
     await page.waitForFunction((n) => [...document.querySelectorAll('#sw-cells .gl-sw-cell')].some((e) => e.getAttribute('aria-label') === n), name);
   };
   await page.evaluate(() => { document.getElementById('sw-cells').scrollLeft = 30; });

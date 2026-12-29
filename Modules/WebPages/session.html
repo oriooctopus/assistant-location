@@ -509,10 +509,6 @@
      mode the BODY becomes a fixed-height flex column so the transcript
      scrolls on its own element and the composer stays pinned beneath it
      regardless of keyboard/viewport (document scroll is disabled). */
-  /* Sessions is a tab root with no nav stack to pop, so Back exists only in the
-     detail view (it returns to the list). display:none, not
-     visibility: a hidden box would still push the tabs 38px off the left gutter. */
-  body:not(.detail-mode) #gl-back-btn { display: none; }
   /* A WKWebView keyboard overlays the page (dvh does not shrink), so the
      height follows visualViewport via --vvh and the composer rides above the
      keys; .kb drops the home-indicator padding the keyboard covers. */
@@ -523,56 +519,50 @@
      the composer a tab bar (83pt, measured via kbdiag) above the keys. */
   .kb body.detail-mode { padding-bottom: 0; }
   #gl-detail { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  /* Detail has no top bar: Back and Refresh move into this row (placeTopButtons), which also clears the status bar. */
+  /* The chat has its own one-row header (#gl-detail-head), which also clears the status bar. */
   body.detail-mode .gl-header { display: none; }
   /* Outside the chat the tab control stays on screen while New and the Sessions list scroll; below the tray (10) and menu (12) backdrops. */
   body:not(.detail-mode) .gl-header {
     position: sticky; top: 0; z-index: 4;
     background: var(--gl-bg);
-    padding-bottom: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: 10px;
   }
+  .gl-header { padding-top: max(8px, env(safe-area-inset-top, 0px)); }
   .gl-header-title { margin-right: 0; }
-  #gl-back-btn, #gl-refresh-btn { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
-  #gl-back-btn { margin-left: -10px; }
-  #gl-back-btn svg { width: 24px; height: 24px; }
+  #gl-launcher { padding-top: 10px; }
+  #gl-refresh-btn { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
   #gl-refresh-btn { margin-right: -9px; color: var(--gl-text-dim); }
   #gl-refresh-btn svg { width: 19px; height: 19px; }
   #gl-refresh-btn.spinning { color: var(--gl-accent); }
   #gl-refresh-btn.spinning svg { animation: glmicspin 0.8s linear infinite; }
-  .gl-detail-icons { flex: 0 0 auto; display: flex; align-items: center; margin-right: -7px; }
-  #detail-icons > a, #detail-icons > button { width: 32px; } /* 32px boxes leave the project label room at phone width */
-  .gl-detail-icons #gl-refresh-btn { margin-right: 0; }
-  /* Narrow box so the chevron ink sits on the 16px gutter and close to the avatar; ::before keeps the tap area wide. */
-  .gl-detail-title-row #gl-back-btn { position: relative; width: 28px; margin-left: -11px; margin-right: -8px; }
-  .gl-detail-title-row #gl-back-btn::before { content: ''; position: absolute; top: -6px; bottom: -6px; left: -16px; right: -2px; }
-  /* The tab row is the topmost row in the chat, so it carries the status-bar clearance the title row used to. */
-  #gl-detail-tabs { position: relative; flex: 0 0 auto; padding: max(14px, env(safe-area-inset-top, 0px)) 16px 0 16px; }
-  .gl-tabs { width: 220px; max-width: 100%; }
-  .gl-tabs button { position: relative; }
+  /* The chat's header, one row: the New/Sessions chip, the title (its tap drops the panel), bell and pin. */
+  #gl-detail-head { flex: 0 0 auto; display: flex; align-items: center; padding: max(8px, env(safe-area-inset-top, 0px)) 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); }
+  .gl-tabs { flex: 0 0 auto; display: flex; width: 88px; height: 36px; border-radius: 18px; background: var(--gl-surface); box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.22); }
+  .gl-tabs button { position: relative; flex: 0 0 44px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
   .gl-tabs button::before { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
-  .gl-tabs button.rec::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #e0605e; }
-  /* 12px on top: the New tab sits right above the Back chevron, and a smaller gap invites mis-taps. */
-  .gl-detail-head { padding: 12px 16px 10px 16px; border-bottom: 1px solid rgba(127, 127, 127, 0.18); flex: 0 0 auto; }
-  .gl-detail-title-row { display: flex; align-items: center; gap: 8px; }
-  .gl-detail-name { margin-top: 6px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-  #detail-pin { flex: 0 0 auto; width: 36px; height: 36px; margin: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
+  .gl-tabs button.on { background: rgba(127, 127, 127, 0.18); color: var(--gl-accent); box-shadow: inset 0 0 0 1.5px var(--gl-accent); }
+  .gl-tabs button.rec::after { content: ''; position: absolute; top: 4px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: #e0605e; }
+  .gl-tabs svg { width: 19px; height: 19px; }
+  #detail-title { flex: 1 1 auto; min-width: 0; height: 44px; margin: -4px 0 -4px 10px; padding: 0; border: 0; background: none; color: var(--gl-text); text-align: left; }
+  .gl-detail-name { font-size: 16px; font-weight: 600; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Wraps inside one line's height, so what doesn't fit disappears whole instead of being cut. */
+  .gl-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; height: 15px; overflow: hidden; font-size: 12px; line-height: 15px; color: var(--gl-text-dim); white-space: nowrap; }
+  #detail-state { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 0; background: none; font-weight: 600; }
+  #detail-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  #detail-state.blocked::before { background: #E8915A; }
+  #detail-state.done::before { background: #6FBF8E; }
+  [aria-expanded="true"] #detail-queue { visibility: hidden; } /* the panel shows the count on its queue toggle */
+  #detail-queue::before { content: '\00b7'; margin-right: 5px; }
+  #detail-queue { order: 1; } /* last, so on a phone it is what gives way to the sync chip */
+  body:not(.queue-on) #detail-queue, #detail-queue:empty { display: none; }
+  /* Left: the bell's box overlaps the title's end by its own blank side, so the title gets that width. */
+  .gl-detail-icons { flex: 0 0 auto; display: flex; align-items: center; margin: -4px -15px -4px -9px; }
+  .caught-up .gl-detail-icons { margin: -4px -12px -4px auto; }
+  .gl-detail-icons > button, .gl-detail-icons > #gl-refresh-btn { flex: 0 0 auto; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
   #detail-pin svg { width: 20px; height: 20px; }
-  #detail-pin[aria-pressed="true"] { color: var(--gl-accent); }
-  #detail-pin[aria-pressed="true"] svg { fill: currentColor; }
-  /* Per-session bell: filled accent = this session pushes every finished turn. Same box as the pin, beside it. */
-  #detail-compact { flex: 0 0 auto; width: 36px; height: 36px; margin: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
-  #detail-compact svg { width: 20px; height: 20px; }
-  #detail-compact[aria-pressed="true"] { color: var(--gl-accent); }
-  #detail-notify { flex: 0 0 auto; width: 36px; height: 36px; margin: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
   #detail-notify svg { width: 18px; height: 18px; } /* the bell glyph fills more of its box than the pin; 18px matches their ink */
-  #detail-notify[aria-pressed="true"] { color: var(--gl-accent); }
-  #detail-notify[aria-pressed="true"] svg { fill: currentColor; }
-  .gl-detail-meta { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--gl-text-dim); }
-  #detail-state { flex: 0 0 auto; }
-  #detail-project { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Open in Claude: an icon in the title row, same box as the bell and pin. */
-  #detail-open-claude { flex: 0 0 auto; width: 36px; height: 36px; color: var(--gl-text-dim); -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; }
-  #detail-open-claude svg { width: 18px; height: 18px; }
+  #detail-pin[aria-pressed="true"], #detail-notify[aria-pressed="true"] { color: var(--gl-accent); }
+  #detail-pin[aria-pressed="true"] svg, #detail-notify[aria-pressed="true"] svg { fill: currentColor; }
   #detail-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px 64px 16px; } /* bottom: the transcript's end rests clear of #detail-jump (10 + 44 + 10) */
   /* Jump to my last message: floats over the bottom-right of the transcript, shown only while that message is off-screen. */
   #detail-jump-anchor { flex: 0 0 auto; height: 0; position: relative; }
@@ -700,11 +690,8 @@
   /* Session switcher: session cells, Skip, docked above the reply row. */
   #detail-switch { display: flex; align-items: center; gap: 4px; margin: 0 -16px 4px -16px; }
   body.queue-on #detail-switch { margin-right: 0; }
-  /* Queue toggle: right end of the tab row, its ink ending on the 16px gutter. */
-  #sw-toggle {
-    position: absolute; right: 16px; bottom: 0; min-width: 36px; height: 36px; padding: 0; gap: 3px; border: 0; background: none; color: var(--gl-text-dim);
-    display: flex; align-items: center; justify-content: flex-end; font-size: 13px; font-weight: 700;
-  }
+  /* Queue toggle: in the title panel, or in the header itself once caught up. */
+  #sw-toggle { gap: 3px; font-size: 13px; font-weight: 700; }
   #sw-toggle svg { width: 20px; height: 20px; }
   #sw-toggle[aria-pressed="true"] { color: var(--gl-accent); }
   body:not(.queue-on) #sw-count, body:not(.queue-on) #sw-skip { display: none; }
@@ -755,11 +742,11 @@
   .gl-sw-label { max-width: 100%; font-size: 11px; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .gl-sw-cell.cur .gl-sw-label { color: var(--gl-accent); font-weight: 700; }
   body.queue-on #detail-send::after { content: '\00a0\203A'; }
-  #detail-avatar { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; margin: 0; border: 0; background: none; border-radius: 50%; display: flex; }
+  #detail-avatar { flex: 0 0 auto; display: flex; }
   .gl-sw-loading { display: flex; justify-content: center; padding: 24px 0; }
   /* Last in the header's meta row (so showing and hiding it never moves the project name) while a saved copy of the conversation is on screen and the box is being asked for
      the current one ("updating", with a spinner), then briefly "updated" once a changed one has replaced it. */
-  .gl-detail-sync { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--gl-text-dim); }
+  .gl-detail-sync { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; color: var(--gl-text-dim); }
   .gl-detail-sync.gl-hidden { display: none; }
   .gl-detail-sync.updating::before {
     content: ''; box-sizing: border-box; width: 10px; height: 10px;
@@ -781,7 +768,7 @@
   #sw-sent-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sw-sent-back { min-height: 44px; border: 0; background: none; color: var(--gl-accent); font-size: 15px; font-weight: 600; padding: 0 12px; }
   .caught-up #detail-composer > :not(#detail-switch):not(#sw-sent):not(#icon-bar-detail) { display: none; }
-  .caught-up .gl-detail-name, .caught-up #detail-avatar, .caught-up #detail-compact, .caught-up #detail-notify, .caught-up #detail-pin, .caught-up .gl-detail-meta, .caught-up #detail-open-claude { display: none; }
+  .caught-up #detail-title, .caught-up #detail-notify, .caught-up #detail-pin { display: none; }
   .gl-caught .gl-card { margin-left: 0; margin-right: 0; }
   .gl-caught .gl-recent-group-label { display: block; padding-bottom: 6px; }
   .gl-caught { padding: 8px 0; }
@@ -792,7 +779,6 @@
   #list-actions, #select-cancel, #select-count { display: none; }
   body[data-view="list"] .gl-header { gap: 8px; }
   body[data-view="list"] .gl-header-title { text-align: left; min-width: 0; }
-  body[data-view="list"] .gl-tabs { width: 100%; max-width: 200px; }
   body[data-view="list"] #list-actions { display: flex; align-items: center; flex: 0 0 auto; margin: -4px 0; }
   body[data-view="list"] #gl-refresh-btn { width: 44px; height: 44px; margin: -4px -10px -4px -8px; }
   .gl-hb { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--gl-text-dim); display: flex; align-items: center; justify-content: center; }
@@ -889,6 +875,21 @@
   #sw-menu #sw-menu-times button { width: auto; min-width: 44px; padding: 0 8px; border: 0; color: var(--gl-accent); text-align: center; }
   #sw-menu #sw-menu-times button:first-of-type { font-size: 20px; } /* the ∞ glyph is small for its size */
   #sw-menu-times, #sw-menu button + button, #sw-menu-times + button, #hide-menu button + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  /* Opened from the chat's title: a panel under the header, over a dimmed chat. The header stays tappable. */
+  #sw-menu-backdrop.panel { background: rgba(0, 0, 0, 0.35); }
+  .panel #sw-menu { position: absolute; left: 0; right: 0; top: 0; max-height: 100%; box-sizing: border-box; overflow-y: auto; border-width: 0 0 1px 0; border-radius: 0 0 18px 18px; background: var(--gl-bg); clip-path: inset(0 -40px -40px -40px); } /* clipped so its shadow never falls on the header */
+  #sw-menu-backdrop:not(.panel) :is(#sw-menu-head, #sw-menu-icons), .panel #sw-menu-pin { display: none; }
+  #sw-menu-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 4px 16px; }
+  #detail-full-name { font-size: 16px; font-weight: 600; line-height: 21px; overflow-wrap: anywhere; }
+  #detail-project { font-size: 13px; color: var(--gl-text-dim); }
+  #detail-project:empty { display: none; }
+  #sw-menu-icons { display: flex; padding: 4px 6px; }
+  #sw-menu #sw-menu-icons > * { flex: 1 1 0; width: auto; height: 44px; margin: 0; padding: 0; border: 0; display: flex; align-items: center; justify-content: center; color: var(--gl-text-dim); -webkit-touch-callout: none; }
+  #sw-menu #sw-menu-icons > .gl-hidden { display: none; }
+  #sw-menu #sw-menu-icons > [aria-pressed="true"], #sw-menu #sw-menu-icons > .spinning { color: var(--gl-accent); }
+  #sw-menu-icons svg { width: 20px; height: 20px; }
+  #sw-menu-icons + button { border-top: 1px solid rgba(127, 127, 127, 0.18); }
+  @media (min-width: 700px) { .panel #sw-menu { right: auto; width: 420px; border-width: 0 1px 1px 0; border-radius: 0 0 18px 0; } }
   #sw-rename .tray-sheet, #icon-sheet .tray-sheet, #icon-pick .tray-sheet { height: auto; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px; gap: 20px; }
   #icon-sheet .tray-sheet { height: min(560px, 92vh); }
   #icon-pick .tray-sheet { gap: 20px; }
@@ -1068,8 +1069,7 @@
 </head>
 <body>
 <div class="gl-header">
-  <button id="gl-back-btn" class="gl-back-btn" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-  <span class="gl-header-title" id="gl-header-title"><div class="ics-tabs gl-tabs" id="gl-tabs" role="tablist"><button id="gl-tab-new" type="button" role="tab" aria-selected="true">New</button><button id="gl-tab-list" type="button" role="tab" aria-selected="false">Sessions</button></div></span>
+  <span class="gl-header-title" id="gl-header-title"><div class="gl-tabs" id="gl-tabs" role="tablist"><button id="gl-tab-new" type="button" role="tab" aria-selected="true" aria-label="New" title="New"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 8 16l1.2-4z"/></svg></button><button id="gl-tab-list" type="button" role="tab" aria-selected="false" aria-label="Sessions" title="Sessions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button></div></span>
   <span id="select-count" class="gl-header-title" role="status"></span>
   <span id="list-actions">
     <button id="list-search-btn" class="gl-hb" type="button" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
@@ -1234,27 +1234,12 @@
 </div>
 
 <div id="gl-detail" class="gl-hidden">
-  <div id="gl-detail-tabs"><button id="sw-toggle" class="gl-sw-toggle" type="button" aria-label="Queue mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h11M3 12h8M3 20h5"/><path d="M15 13l3 3 3-3" transform="rotate(-90 18 15)"/><path d="M14 15h7"/></svg><span id="sw-count"></span></button></div>
-  <div class="gl-detail-head">
-    <div class="gl-detail-title-row">
-      <button id="detail-avatar" type="button" aria-label="Session menu"></button>
-      <div class="gl-detail-meta"><span id="detail-state" class="gl-state-pill"></span><span id="detail-project"></span><span id="detail-sync" class="gl-detail-sync gl-hidden"></span></div>
-      <div class="gl-detail-icons" id="detail-icons">
-        <a id="detail-open-claude" class="gl-hidden" target="_blank" rel="noopener" aria-label="Open in Claude">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg>
-        </a>
-        <button id="detail-compact" type="button" aria-label="Compact view" aria-pressed="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 19h16"/><path d="M9 7.5l3 3 3-3"/><path d="M9 16.5l3-3 3 3"/></svg>
-        </button>
-        <button id="detail-notify" type="button" aria-label="Notify each reply" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        </button>
-        <button id="detail-pin" type="button" aria-label="Pin" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z"/><path d="M8 4h8"/></svg>
-        </button>
-      </div>
+  <div id="gl-detail-head">
+    <button id="detail-title" type="button" aria-expanded="false" aria-controls="sw-menu"><div class="gl-detail-name" id="detail-name"></div><div class="gl-detail-meta"><span id="detail-state" class="gl-state-pill"></span><span id="detail-queue"></span><span id="detail-sync" class="gl-detail-sync gl-hidden"></span></div></button>
+    <div class="gl-detail-icons" id="detail-icons">
+      <button id="detail-notify" type="button" aria-label="Notify each reply" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+      <button id="detail-pin" type="button" aria-label="Pin" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76V4h6v6.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z"/><path d="M8 4h8"/></svg></button>
     </div>
-    <div class="gl-detail-name" id="detail-name"></div>
   </div>
   <div id="detail-scroll"></div>
   <div id="detail-jump-anchor">
@@ -1291,7 +1276,7 @@
   </div>
 </div>
 
-<div id="sw-menu-backdrop" hidden><div id="sw-menu"><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button">Unhide</button><div id="sw-menu-times"><span>Hide</span></div><button id="sw-menu-openat" type="button"></button></div></div>
+<div id="sw-menu-backdrop" hidden><div id="sw-menu"><div id="sw-menu-head"><div id="detail-avatar"></div><div><div id="detail-full-name"></div><div id="detail-project"></div></div></div><div id="sw-menu-icons"><a id="detail-open-claude" class="gl-hidden" target="_blank" rel="noopener" aria-label="Open in Claude"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a><button id="detail-compact" type="button" aria-label="Compact view" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16"/><path d="M4 19h16"/><path d="M9 7.5l3 3 3-3"/><path d="M9 16.5l3-3 3 3"/></svg></button><button id="sw-toggle" class="gl-sw-toggle" type="button" aria-label="Queue mode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h11M3 12h8M3 20h5"/><path d="M15 13l3 3 3-3" transform="rotate(-90 18 15)"/><path d="M14 15h7"/></svg><span id="sw-count"></span></button></div><button id="sw-menu-icon" type="button">Project icon</button><button id="sw-menu-rename" type="button">Rename label</button><button id="sw-menu-pin" type="button"></button><button id="sw-menu-hide" type="button">Unhide</button><div id="sw-menu-times"><span>Hide</span></div><button id="sw-menu-openat" type="button"></button></div></div>
 <div class="tray-backdrop" id="sw-rename" hidden>
   <div class="tray-sheet" role="dialog" aria-modal="true" aria-label="Rename label">
     <div class="tray-handle"></div>
@@ -1471,19 +1456,19 @@
   var errorEl = document.getElementById('gl-error');
   var errorTextEl = document.getElementById('gl-error-text');
   var tabsEl = document.getElementById('gl-tabs');
-  var backBtn = document.getElementById('gl-back-btn');
   var refreshBtn = document.getElementById('gl-refresh-btn');
-  // The detail view has no top bar: Back and Refresh sit in its title row, and return to the header on the list.
+  // The chip sits in whichever header is showing. In a chat, Refresh and the queue toggle are in the title panel;
+  // the caught-up view has no title, so there they sit in its header.
   function placeTopButtons() {
-    if (document.body.classList.contains('detail-mode')) {
-      var row = document.querySelector('.gl-detail-title-row');
-      row.insertBefore(backBtn, row.firstChild);
-      document.getElementById('detail-icons').appendChild(refreshBtn);
-      document.getElementById('gl-detail-tabs').appendChild(tabsEl);
+    var inChat = document.body.classList.contains('detail-mode');
+    var extras = document.getElementById(detailEl.classList.contains('caught-up') ? 'detail-icons' : 'sw-menu-icons');
+    extras.appendChild(document.getElementById('sw-toggle'));
+    if (inChat) {
+      extras.appendChild(refreshBtn);
+      var head = document.getElementById('gl-detail-head');
+      head.insertBefore(tabsEl, head.firstChild);
     } else {
-      var hdr = document.querySelector('.gl-header');
-      hdr.insertBefore(backBtn, hdr.firstChild);
-      hdr.appendChild(refreshBtn);
+      document.querySelector('.gl-header').appendChild(refreshBtn);
       document.getElementById('gl-header-title').appendChild(tabsEl);
     }
   }
@@ -5110,7 +5095,7 @@
     if (searchBackdropEl.hidden) return;
     var head = document.querySelector('.gl-header').getBoundingClientRect();
     document.body.style.setProperty('--head-height', head.height + 'px');
-    var top = head.bottom - 14;
+    var top = head.bottom - 4;
     if (!errorEl.classList.contains('gl-hidden')) top = errorEl.getBoundingClientRect().bottom + 8;
     searchPopEl.style.setProperty('--pop-top', top + 'px');
     // Hidden with the header while a chat is open; this runs again when the list comes back.
@@ -5545,7 +5530,8 @@
     }, true);
     el.addEventListener('click', function (e) { e.stopPropagation(); }); // Show all sits inside a header that folds on click
   }
-  ['list-search-btn', 'list-ready-btn', 'list-menu-btn', 'select-cancel', 'session-recent-search-clear', 'select-time'].forEach(function (id) { tipOnHold(document.getElementById(id)); });
+  ['list-search-btn', 'list-ready-btn', 'list-menu-btn', 'select-cancel', 'session-recent-search-clear', 'select-time',
+    'gl-tab-new', 'gl-tab-list', 'gl-refresh-btn', 'detail-notify', 'detail-pin', 'detail-open-claude', 'detail-compact', 'sw-toggle'].forEach(function (id) { tipOnHold(document.getElementById(id)); });
   paintHideTime();
 
   function unhideSession(s) {
@@ -6142,6 +6128,8 @@
   var detailNameEl = document.getElementById('detail-name');
   var detailStateEl = document.getElementById('detail-state');
   var detailProjectEl = document.getElementById('detail-project');
+  var detailFullNameEl = document.getElementById('detail-full-name');
+  var detailTitleEl = document.getElementById('detail-title');
   var openClaudeEl = document.getElementById('detail-open-claude');
   var detailPinBtn = document.getElementById('detail-pin');
   detailPinBtn.addEventListener('click', function () {
@@ -6688,7 +6676,7 @@
 
   function renderDetailHeader() {
     var info = detail.info;
-    detailNameEl.textContent = info.name || '(untitled)';
+    detailNameEl.textContent = detailFullNameEl.textContent = info.name || '(untitled)';
     detailAvatarEl.innerHTML = '';
     detailAvatarEl.appendChild(sessionAvatarEl(info, 36));
     var st = info.state || 'unknown';
@@ -6957,6 +6945,8 @@
     refreshIcons();
     caughtUp = false;
     detailEl.classList.remove('caught-up');
+    placeTopButtons(); // from the caught-up view the view itself does not change
+    closeSwitchMenu();
     clearTimeout(swPollTimer);
     hideSentBar();
     detail = {
@@ -7012,6 +7002,7 @@
   var swCellsEl = document.getElementById('sw-cells');
   var swToggleEl = document.getElementById('sw-toggle');
   var swCountEl = document.getElementById('sw-count');
+  var detailQueueEl = document.getElementById('detail-queue');
   var swSkipEl = document.getElementById('sw-skip');
   var swSentEl = document.getElementById('sw-sent');
   var swSentTextEl = document.getElementById('sw-sent-text');
@@ -7161,7 +7152,7 @@
     swToggleEl.setAttribute('aria-pressed', String(queueMode));
     var model = switcherModel();
     var curIdx = model.ready.map(function (c) { return c.id; }).indexOf(detail ? detail.sessionId : null);
-    swCountEl.textContent = model.ready.length ? (curIdx + 1) + '/' + model.ready.length : '';
+    swCountEl.textContent = detailQueueEl.textContent = model.ready.length ? (curIdx + 1) + '/' + model.ready.length : '';
     var labels = readMap(LABELS_KEY);
     var sig = JSON.stringify(model.cells.map(function (c) {
       var project = projectOf(c.s);
@@ -7226,7 +7217,7 @@
         timer = null; held = true;
         disarmClose();
         b.setPointerCapture(e.pointerId);
-        openSwitchMenu(c.s, b, true);
+        openSwitchMenu(c.s, b);
       }, SWITCH_HOLD_MS);
     });
     b.addEventListener('pointermove', function (e) {
@@ -7370,6 +7361,8 @@
     clearError('transcript');
     clearError('reply');
     detailEl.classList.add('caught-up');
+    placeTopButtons();
+    closeSwitchMenu();
     renderCaughtBody();
     renderSwitcher();
     pollCaught();
@@ -7403,14 +7396,21 @@
   var swHeldId = null;
   function closeSwitchMenu() {
     swMenuBackdropEl.hidden = true;
+    detailTitleEl.setAttribute('aria-expanded', 'false');
     swHeldId = null;
     Array.prototype.forEach.call(swCellsEl.querySelectorAll('.held'), function (c) { c.classList.remove('held'); });
   }
-  function openSwitchMenu(s, anchor, above) {
+  /** Keeps the open panel right under the chat's header, which a banner above it moves. */
+  function placePanel() {
+    if (swMenuBackdropEl.hidden || !swMenuBackdropEl.classList.contains('panel')) return;
+    swMenuBackdropEl.style.top = document.getElementById('gl-detail-head').getBoundingClientRect().bottom + 'px';
+  }
+  new ResizeObserver(placePanel).observe(document.getElementById('gl-banners'));
+  /** The session menu: over a held cell (`cell`), or without one as the panel under the open chat's header. */
+  function openSwitchMenu(s, cell) {
     hideSentBar();
-    swHeldId = above ? rowSessionId(s) : null;
-    if (above) anchor.classList.add('held');
-    var r = anchor.getBoundingClientRect();
+    swHeldId = cell ? rowSessionId(s) : null;
+    if (cell) cell.classList.add('held');
     document.getElementById('sw-menu-icon').hidden = !projectOf(s);
     var pinBtn = document.getElementById('sw-menu-pin');
     pinBtn.textContent = isPinned(s) ? 'Unpin' : 'Pin';
@@ -7419,9 +7419,16 @@
     document.getElementById('sw-menu-openat').textContent = openAtBottom ? 'Always open at last message' : 'Always open at bottom';
     swMenuBackdropEl.hidden = false;
     swMenuOpenedAt = Date.now();
-    swMenuEl.style.left = Math.max(16, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 16)) + 'px';
-    if (above) { swMenuEl.style.top = 'auto'; swMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px'; }
-    else { swMenuEl.style.bottom = 'auto'; swMenuEl.style.top = (r.bottom + 6) + 'px'; }
+    swMenuBackdropEl.classList.toggle('panel', !cell);
+    detailTitleEl.setAttribute('aria-expanded', String(!cell));
+    swMenuEl.removeAttribute('style');
+    swMenuBackdropEl.style.top = '';
+    placePanel();
+    if (cell) {
+      var r = cell.getBoundingClientRect();
+      swMenuEl.style.left = Math.max(16, Math.min(r.left, window.innerWidth - swMenuEl.offsetWidth - 16)) + 'px';
+      swMenuEl.style.bottom = (window.innerHeight - r.top + 6) + 'px';
+    }
     swMenuBackdropEl.onMenuPin = function () {
       closeSwitchMenu();
       togglePin(s);
@@ -7460,7 +7467,10 @@
     localStorage.setItem(OPEN_AT_BOTTOM_KEY, openAtBottom ? '1' : '0');
     if (detail) scrollToOpenPos();
   });
-  detailAvatarEl.addEventListener('click', function () { openSwitchMenu(detail.info, detailAvatarEl, false); });
+  detailTitleEl.addEventListener('click', function () {
+    if (swMenuBackdropEl.hidden) openSwitchMenu(detail.info); else closeSwitchMenu();
+  });
+  openClaudeEl.addEventListener('click', closeSwitchMenu);
 
   function openRename(s) {
     swRenameId = rowSessionId(s);
@@ -8122,12 +8132,6 @@
     var load = shownView === 'detail' && detail ? fetchTranscript() : loadRecent();
     Promise.all([load, shown]).then(function () { if (seq === refreshSeq) refreshBtn.classList.remove('spinning'); });
   });
-  // Sessions is a tab root (no navigation stack to pop), so Back only exists
-  // in the detail view; CSS hides it on the list via body.detail-mode.
-  backBtn.addEventListener('click', function () {
-    if (detail || caughtUp) closeDetail();
-  });
-
   if (window.visualViewport) {
     var vv = window.visualViewport;
     var fitViewport = function () {

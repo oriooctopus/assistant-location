@@ -279,7 +279,7 @@ test('Show only hides the rest; Show all leaves earlier-hidden sessions hidden a
   assert.deepEqual(await keys(page, HIDDEN), ids(B, C, D, E));
   assert.deepEqual(await keys(page, PINS), ids(A));
   assert.deepEqual([...(await store(page, ONLY)).ids].sort(), ids(B, C, D));
-  assert.match(await only(page).textContent(), /^3 until \d{1,2}:\d{2} [AP]M$/);
+  assert.match(await only(page).textContent(), /^3 until (?:\w{3} )?\d{1,2}:\d{2} [AP]M$/);
   assert.equal(await page.locator('#session-recent-list .gl-recent-group-head').first().locator('.gl-only').count(), 1);
   assert.match(await toast(page).textContent(), /^Showing only 1/);
   await showAll(page);
