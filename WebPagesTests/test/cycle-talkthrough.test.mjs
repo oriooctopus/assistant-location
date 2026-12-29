@@ -94,7 +94,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await context.addInitScript(({ uid, on }) => {
       window.__ttOn = on; // the feature is switched off in the app for now
-      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: '' };
+      window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
       // The native shell bridge, so the real mic renders on every micTa field (it only shows when the shell is there).
       window.webkit = { messageHandlers: { cycle: { postMessage: ({ id, cmd, args }) => setTimeout(() => {
         let r = null;
@@ -105,6 +105,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
         else if (cmd === 'lock.get') r = false;
         else if (cmd === 'app.info') r = { shell: 4, native: 0 };
         else if (cmd === 'speech.orphans') r = [];
+        else if (cmd === 'speech.stop') r = { audio: 'QVVESU8=', mime: 'audio/mp4', id: 'n-' + Math.random().toString(36).slice(2) };
         window.__cycleReply(id, r, null);
       }, 0) } } };
       if (!localStorage.getItem('cycle:session')) {
@@ -114,6 +115,8 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     }, { uid, on });
     await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://x.test/**', (r) => srv.handle(uid, r));
+    // srv.said is what the box hears; everything else on it is refused, as when offline.
+    await context.route('https://box.test/**', (r) => (r.request().url().endsWith('/transcribe') ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: srv.said }) }) : r.abort()));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e));
@@ -442,6 +445,42 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
       const b = await pinned(o.page, '[data-a="ttreqs"]');
       assert.ok(b.top >= 0 && b.bottom <= b.tab + 0.5 && b.bottom <= b.vh, 'Submit inside viewport above tab bar at scroll ' + y + ': ' + JSON.stringify(b));
     }
+    await close();
+  });
+
+  test('voice: Done submits the one-box steps (Not quite, my part, a request); a side has several boxes, so Done only fills its box', async () => {
+    const { srv, o, e, ph, close } = await pair();
+    const speak = async (p, k, words, end = 'recdone') => { srv.said = words; await p.page.click('[data-a="mic:' + k + '"]'); await p.page.click('[data-a="' + end + '"]'); };
+    const rows = (kind, uid) => Object.values(srv.t.talkthrough_events).filter((x) => x.kind === kind && x.author_id === uid).map((x) => x.body);
+    const until = async (fn, what) => { for (let i = 0; !fn(); i++) { assert.ok(i < 40, 'never happened: ' + what); await sync(o.page); await sync(e.page); } };
+    await o.page.click('[data-a="ttstart:fp"]');
+    await speak(o, 'ts_what', 'I felt rushed');
+    await o.page.waitForFunction(() => document.querySelector('[data-d="ts_what"]').value === 'I felt rushed');
+    await sync(o.page);
+    assert.deepEqual(rows('side_done', ME), [], 'the side is not submitted');
+    await side(o, 'I felt attacked.', 'Money.'); await sync(o.page); await sync(e.page);
+    await e.page.click('[data-a="ttgo:fp"]'); await side(e, 'I felt left out.', 'The trip.'); await sync(e.page); await sync(o.page);
+    await doHeard(o, 'You felt left out.', 'It is a lot.'); await doHeard(e, 'You felt attacked.', 'Late.');
+    await sync(o.page); await sync(e.page); await sync(o.page);
+    await e.page.click('[data-a="ttnq:open"]');
+    await speak(e, 'tv_note', 'more about', 'recins');
+    await e.page.waitForFunction(() => document.querySelector('[data-d="tv_note"]').value === 'more about');
+    await sync(e.page);
+    assert.deepEqual(rows('verdict', HER), [], 'Insert sent nothing');
+    await speak(e, 'tv_note', 'the trip');
+    await until(() => rows('verdict', HER).length, 'the Not quite');
+    assert.deepEqual(rows('verdict', HER), ['more about the trip']);
+    await o.page.click('[data-a="ttverdict:got_it"]'); await sync(o.page);
+    await o.page.fill('textarea[data-d="th_heard"]', 'The trip.'); await o.page.click('[data-a="ttheard"]'); await sync(o.page); await sync(e.page);
+    await e.page.click('[data-a="ttverdict:got_it"]'); await sync(e.page); await sync(o.page);
+    await speak(o, 'to_part', 'I shut down');
+    await until(() => rows('ownup', ME).length, 'my part');
+    assert.deepEqual(rows('ownup', ME), ['I shut down']);
+    await e.page.fill('textarea[data-d="to_part"]', 'I texted late.'); await e.page.click('[data-a="ttown"]'); await sync(e.page); await sync(o.page);
+    await speak(o, 'tr_next', 'no talks after eleven');
+    await o.page.waitForFunction(() => document.querySelector('[data-a="ttreqdel:next:0"]') && document.querySelector('[data-d="tr_next"]').value === '');
+    assert.equal(Object.keys(srv.t.items).length, 0, 'a request line is added to the list, not sent to the partner');
+    assert.deepEqual([...o.errors, ...e.errors], []);
     await close();
   });
 

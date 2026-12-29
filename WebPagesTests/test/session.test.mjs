@@ -171,6 +171,9 @@ const searchFor = async (page, q) => {
   await page.fill('#session-recent-search', q);
 };
 
+// Queue, Refresh, Compact and Open in Claude sit in the panel that the chat's title drops; a second tap on the title closes it.
+const inPanel = async (page, sel) => { await page.click('#detail-title'); await page.click(sel); await page.click('#detail-title'); };
+
 test('exactly 7 projects: all 7 appear under Recent, no All-projects section, "None" pinned first', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
@@ -864,7 +867,7 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'false');
   await page.click('#detail-pin');
   assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'true');
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   assert.deepEqual(await groups(), [['Pinned', ['Old done']], ['Working', ['Fix the bug']]]);
 
   sessions = sessions.slice(0, 1); // the box's recent list no longer carries it
@@ -877,7 +880,7 @@ test('a session pinned from its detail header shows first under Pinned, stays af
   await page.click('.gl-row-label:text("Old done")');
   await page.click('#detail-pin');
   assert.equal(await page.getAttribute('#detail-pin', 'aria-pressed'), 'false');
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   assert.deepEqual(await groups(), [['Working', ['Fix the bug']]]);
   await context.close();
 });
@@ -909,7 +912,7 @@ test('a session whose bell is on (started with the bell) shows under Pinned; unp
 
   await page.click('.gl-row-label:text("Belled")');
   await page.click('#detail-pin');
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   const recentLoaded = page.waitForResponse((r) => r.url().includes('/sessions/recent'));
   await page.reload();
   await recentLoaded;
@@ -940,7 +943,7 @@ test('a pin is dropped once the box no longer lists its session as live', async 
   await page.waitForSelector('.gl-recent-group');
   await page.click('.gl-row-label:text("Old done")');
   await page.click('#detail-pin');
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   assert.ok((await labels()).includes('Pinned'));
   assert.ok(await page.evaluate(() => 'ccc33333' in JSON.parse(localStorage.getItem('gl-session-pins-v1'))));
 
@@ -2238,13 +2241,13 @@ test('a session opens with my last message at the top; the menu item flips it to
   assert.ok(st.lastTop >= 0 && st.lastTop <= 20, 'last message at top, got ' + st.lastTop);
   assert.ok(st.fromBottom > 100, 'not at bottom, got ' + st.fromBottom);
   // (b) menu item jumps to bottom at once and persists.
-  await page.click('#detail-avatar');
+  await page.click('#detail-title');
   assert.equal(await page.locator('#sw-menu-openat').textContent(), 'Always open at bottom');
   await page.click('#sw-menu-openat');
   st = await state(page);
   assert.ok(st.fromBottom <= 2, 'at bottom, got ' + st.fromBottom);
   assert.equal(st.key, '1');
-  await page.click('#detail-avatar');
+  await page.click('#detail-title');
   assert.equal(await page.locator('#sw-menu-openat').textContent(), 'Always open at last message');
   await context.close();
   // (c) key seeded: opens at the bottom.
@@ -2296,7 +2299,7 @@ test('compact view (default) folds each run of tool calls into one line; a tap o
   assert.equal(await runs.nth(1).textContent(), '5 steps · WebSearch ×2, search_meetings, WebFetch, Bash');
 
   // Header toggle: every call back on its own line, at once and offline.
-  await page.click('#detail-compact');
+  await inPanel(page, '#detail-compact');
   assert.equal(await page.locator('#detail-compact').getAttribute('aria-pressed'), 'false');
   assert.equal(await runs.count(), 0);
   assert.equal(await page.locator('#detail-scroll .gl-tool-line').count(), 8);
@@ -2403,7 +2406,7 @@ test('keyboard up (visualViewport shrinks): the composer and reply box stay abov
   assert.ok(r.cBottom <= 500, 'composer bottom above the keyboard, got ' + r.cBottom);
   assert.ok(r.tTop >= r.cTop && r.tBottom <= r.cBottom, 'reply box fully inside the composer');
   assert.equal(r.kb, true);
-  assert.equal(await page.locator('#gl-back-btn').isVisible(), true, 'Back stays reachable while the keyboard is up');
+  assert.equal(await page.locator('#gl-tab-list').isVisible(), true, 'Sessions stays reachable while the keyboard is up');
   assert.ok(r.gap < 5, 'transcript still at the bottom, gap=' + r.gap);
   await context.close();
 });
@@ -2439,15 +2442,12 @@ test('keyboard up with a bottom safe-area inset (tab bar 83px under the stretche
   await context.close();
 });
 
-test('Back in the detail view returns to the list WITHOUT calling goBack; on the list (a tab root) Back is hidden', async () => {
+test('Sessions in the detail view returns to the list WITHOUT calling goBack', async () => {
   const { context, page } = await openDetailPage();
-  assert.equal(await page.locator('#gl-back-btn').isVisible(), true);
-  await page.click('#gl-back-btn');
   await page.click('#gl-tab-list');
-  assert.equal(await page.locator('#gl-recent').isVisible(), true, 'Back lands on the Sessions list');
+  assert.equal(await page.locator('#gl-recent').isVisible(), true, 'the Sessions list shows');
   assert.equal(await page.locator('#gl-launcher').isVisible(), false);
   assert.equal(await page.locator('#gl-detail').isVisible(), false);
-  assert.equal(await page.locator('#gl-back-btn').isVisible(), false);
   assert.equal(await page.evaluate(() => window.__glCallLog.filter((c) => c.method === 'goBack').length), 0);
   await context.close();
 });
@@ -2479,13 +2479,13 @@ test('reply to an idle session: the box\'s ~10s resume gap (transcript 404) show
   assert.equal(await page.locator('.gl-bubble').first().textContent(), 'please fix it', 'the conversation already on screen stays');
   h.transcriptStatus = 0;
   h.messages = [...h.messages, { uuid: 'm3', role: 'user', text: 'go on', tools: [], at: 'x' }];
-  await page.click('#gl-refresh-btn');
+  await inPanel(page, '#gl-refresh-btn');
   await page.waitForFunction(() => [...document.querySelectorAll('.gl-msg-user .gl-bubble')].filter((b) => b.textContent === 'go on').length === 1);
   await context.close();
 
   const fresh = await openDetailPage();
   fresh.h.transcriptStatus = 404;
-  await fresh.page.click('#gl-refresh-btn');
+  await inPanel(fresh.page, '#gl-refresh-btn');
   await fresh.page.waitForFunction(() => /^Couldn't load$/.test(document.getElementById('gl-error-text').textContent));
   await fresh.context.close();
 });
@@ -2585,7 +2585,7 @@ test('busy with 5 calls: the card shows the last 3, the newest running and the o
   assert.equal(await page.locator('#detail-scroll .gl-tool-run').count(), 0);
 
   h.sessionState = 'done';
-  await page.click('#gl-refresh-btn');
+  await inPanel(page, '#gl-refresh-btn');
   await page.waitForFunction(() => !document.querySelector('.gl-working'));
   assert.equal(await page.locator('#detail-scroll .gl-tool-run').textContent(), '5 steps \u00b7 Read, Grep, Bash, WebSearch, WebFetch');
   assert.equal(await page.locator('#detail-send').textContent(), 'Send');
@@ -2742,7 +2742,6 @@ test('reply box grows with its text up to 40% of the screen, shrinks back, and a
   await page.fill('#detail-reply', '');
   assert.equal(await h(), 44, 'back to one line');
   await page.fill('#detail-reply', 'a\nb\nc\nd');
-  await page.click('#gl-back-btn');
   await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
@@ -2755,22 +2754,28 @@ test('Open in Claude links to bridgeUrl in a new window; hidden when bridgeUrl i
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('href'), 'https://claude.ai/code/session_abc');
   assert.equal(await r.page.locator('#detail-open-claude').getAttribute('target'), '_blank');
   const box = await r.page.evaluate(() => {
-    const q = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
-    return { open: q('detail-open-claude'), bell: q('detail-notify'), pin: q('detail-pin'), av: q('detail-avatar'), name: q('detail-name'), back: q('gl-back-btn'), refresh: q('gl-refresh-btn'), state: q('detail-state') };
+    const q = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }; };
+    return { isNew: q('gl-tab-new'), list: q('gl-tab-list'), title: q('detail-title'), bell: q('detail-notify'), bellIcon: document.querySelector('#detail-notify svg').getBoundingClientRect().left, pin: q('detail-pin'), name: q('detail-name'), state: q('detail-state') };
   });
   assert.equal(await r.page.locator('.gl-header').isVisible(), false, 'no separate top bar on the detail screen');
-  // One row, left to right: back, avatar, state ... open, bell, pin, refresh.
-  const order = [box.back, box.av, box.state, box.open, box.bell, box.pin, box.refresh];
+  // One row, left to right: New, Sessions, title, bell, pin; the state under the name.
+  const order = [box.isNew, box.list, box.title, box.bell, box.pin];
   for (let i = 1; i < order.length; i++) {
-    assert.ok(order[i].left >= order[i - 1].left && order[i].top < order[0].bottom && order[i].bottom > order[0].top, 'item ' + i + ' follows on the same row');
+    const left = order[i] === box.bell ? box.bellIcon : order[i].left; // the bell's blank side overlaps the title's end
+    assert.ok(left >= order[i - 1].right && order[i].top < order[0].bottom && order[i].bottom > order[0].top, 'item ' + i + ' follows on the same row');
   }
-  assert.ok(box.refresh.right <= 390, 'refresh inside the viewport');
-  assert.ok(box.name.top >= box.av.bottom && box.name.left === 16 && box.name.right === 374, 'title on its own full-width line under the row');
-  await r.page.click('#gl-back-btn');
+  assert.ok(box.pin.right <= 390, 'pin inside the viewport');
+  for (const b of [box.title, box.bell, box.pin]) assert.ok(b.width >= 44 && b.height >= 44, '44px targets');
+  assert.ok(box.state.top >= box.name.bottom && box.state.left === box.name.left, 'state under the name');
+  assert.equal(await r.page.locator('#detail-open-claude').isVisible(), false);
+  await r.page.click('#detail-title');
+  assert.equal(await r.page.locator('#detail-open-claude').isVisible(), true);
+  await r.page.click('#gl-tab-list');
   assert.equal(await r.page.locator('.gl-header #gl-refresh-btn').isVisible(), true, 'Refresh returns to the list header');
-  assert.equal(await r.page.locator('.gl-header #gl-back-btn').count(), 1, 'Back returns to the list header');
   await r.context.close();
   r = await openDetailPage({ sess: { bridgeUrl: null } });
+  await r.page.click('#detail-title');
+  assert.equal(await r.page.locator('#sw-menu-icons').isVisible(), true);
   assert.equal(await r.page.locator('#detail-open-claude').isVisible(), false);
   await r.context.close();
 });
@@ -2795,7 +2800,7 @@ test('polling: 4s while working, stops after leaving detail and while the page i
   assert.equal(h.transcriptCalls, 3, 'refetched after 4s while working');
   for (let i = 0; i < 2; i++) { await page.clock.runFor(4100); await page.waitForTimeout(150); }
   assert.equal(h.transcriptCalls, 5, 'keeps polling at 4s cadence');
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.waitForTimeout(300);
   assert.equal(h.transcriptCalls, 5, 'the reloaded list finds the polled copy current (fetched under 15s ago, activityAt unchanged), so no refetch');
@@ -4814,7 +4819,7 @@ test('reply dictation, queued stop: the late transcript from voicePending is sen
   await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) || '{}')).some((r) => r.status === 'waiting' && r.voiceId === 'v9'), REPLY_LAUNCHES);
   assert.equal(await page.inputValue('#detail-reply'), '');
   await page.waitForSelector('.gl-bubble.pending');
-  await page.click('#gl-back-btn'); // leave the session before the transcript exists
+  await page.click('#gl-tab-list'); // leave the session before the transcript exists
   const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
   await mockVoice(page, { voicePending: { ready: [{ id: 'v9', text: 'late words', launchId }], failed: [], pending: [], waiting: 0 } });
   await pollNow(page);
@@ -4872,7 +4877,7 @@ test('reply dictation, empty transcript: typed text and screenshots come back to
 
 test('reply recording left running when the detail is closed: stopping it from the launcher mic inserts the transcript in the prompt, sends nothing', async () => {
   const { context, page, h } = await recordingReplyPage();
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   await page.click('#gl-tab-new');
   await page.waitForSelector('#gl-launcher', { state: 'visible' }); // the launcher mic does not show the reply's recording state, but its tap stops it
   await page.click('#session-record-btn');
@@ -4891,7 +4896,7 @@ test('reply dictation, failed transcription while the detail is closed: the text
   await mockVoice(page, { voiceStop: { code: 'queued', id: 'v7' } });
   await page.click('#detail-record-btn');
   await page.waitForFunction((k) => Object.values(JSON.parse(localStorage.getItem(k) || '{}')).some((r) => r.status === 'waiting'), REPLY_LAUNCHES);
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   const launchId = (await callsTo(page, 'voiceStop'))[0].launchId;
   await mockVoice(page, { voicePending: { ready: [], failed: [{ id: 'v7', error: 'asr down', launchId }], pending: [], waiting: 0 } });
   await pollNow(page);
@@ -6376,7 +6381,7 @@ for (const [fn, label] of [['startVoiceMode', 'voice'], ['focusTextMode', 'text'
     await page.waitForSelector('#detail-scroll .gl-msg');
     await page.evaluate((name) => window[name](), fn);
     assert.equal(await page.evaluate(() => document.body.classList.contains('detail-mode')), false);
-    assert.equal(await page.locator('#gl-header-title .gl-tabs button').allTextContents().then((t) => t.join('|')), 'New|Sessions');
+    assert.equal(await page.$$eval('#gl-header-title .gl-tabs button', (e) => e.map((b) => b.getAttribute('aria-label')).join('|')), 'New|Sessions');
     assert.equal(await page.locator('#session-prompt').isVisible(), true);
     if (fn === 'focusTextMode') assert.equal(await page.evaluate(() => document.activeElement.id), 'session-prompt');
     else assert.equal(await bridgeCalls(page, 'voiceStart'), 1);
@@ -6664,7 +6669,6 @@ test('OFFLINE Reply then Back then reopen (no reload): the queued reply is still
   await page.fill('#detail-reply', 'queued, then back');
   await page.click('#detail-send');
   await waitFor(() => h.replies.length >= 1, 'the first (aborted) reply attempt');
-  await page.click('#gl-back-btn');
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await page.click('#session-recent-list .gl-row');
@@ -6775,7 +6779,7 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
 test('Errors in plain words: transcript 500 says Couldn\'t load; a refused reply says Couldn\'t send, with no status or server text', async () => {
   const { context, page, h } = await openDetailPage({ replyStatus: 400, replyBody: { error: 'spawn ENOENT at /usr/bin' } });
   h.transcriptStatus = 500;
-  await page.click('#gl-refresh-btn');
+  await inPanel(page, '#gl-refresh-btn');
   await page.waitForFunction(() => document.getElementById('gl-error-text').textContent === "Couldn't load");
   h.transcriptStatus = 0;
   await page.fill('#detail-reply', 'x');
@@ -7027,7 +7031,7 @@ async function failedReplyDictation(stop) {
   await r.page.click('#detail-record-btn');
   await r.page.waitForFunction(() => document.getElementById('detail-reply').value === 'mine');
   await r.page.waitForTimeout(300);
-  await r.page.click('#gl-back-btn');
+  await r.page.click('#gl-tab-list');
   await r.page.click('#gl-tab-new');
   return r;
 }
@@ -7227,16 +7231,16 @@ async function tabsPage({ sessions = [SESS()], messages = LONG_CHAT, startHandle
   return { context, page, h, starts };
 }
 const tabState = (page) => page.evaluate(() => ({
-  on: [...document.querySelectorAll('#gl-tabs button.on')].map((b) => b.textContent),
+  on: [...document.querySelectorAll('#gl-tabs button.on')].map((b) => b.getAttribute('aria-label')),
   detailMode: document.body.classList.contains('detail-mode'),
   form: !!document.getElementById('session-prompt').offsetParent,
   list: !!document.getElementById('gl-recent').offsetParent,
   chat: !!document.getElementById('detail-scroll').offsetParent,
 }));
 
-test('tabs: New is the default and shows the form only; Sessions shows the list only; both labels are the whole control', async () => {
+test('tabs: New is the default and shows the form only; Sessions shows the list only; two named icons are the whole control', async () => {
   const { context, page } = await tabsPage();
-  assert.deepEqual(await page.locator('#gl-tabs button').allTextContents(), ['New', 'Sessions']);
+  assert.deepEqual(await page.$$eval('#gl-tabs button', (e) => e.map((b) => b.getAttribute('aria-label') + ':' + b.querySelectorAll('svg').length)), ['New:1', 'Sessions:1']);
   assert.deepEqual(await tabState(page), { on: ['New'], detailMode: false, form: true, list: false, chat: false });
   assert.equal(await page.locator('#gl-header-title #gl-tabs').count(), 1, 'the control sits in the header title slot');
   await page.click('#gl-tab-list');
@@ -7251,13 +7255,13 @@ test('tabs: the control follows into the chat (topmost row, clear of the status 
   await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
   await page.waitForSelector('#detail-scroll .gl-msg');
-  assert.equal(await page.locator('#gl-detail-tabs #gl-tabs').count(), 1);
+  assert.equal(await page.locator('#gl-detail-head > #gl-tabs').count(), 1);
   assert.deepEqual(await tabState(page), { on: ['Sessions'], detailMode: true, form: false, list: false, chat: true });
   const box = await page.locator('#gl-tab-new').boundingBox();
   const hit = await page.evaluate(() => { const b = document.getElementById('gl-tab-new'); const r = b.getBoundingClientRect(); const x = r.left + 4, y = r.top - 3; return document.elementFromPoint(x, y) === b; });
-  assert.ok(box.height + 8 >= 44 && hit, 'hit area is at least 44px tall');
-  const padTop = await page.$eval('#gl-detail-tabs', (e) => parseFloat(getComputedStyle(e).paddingTop));
-  assert.ok(padTop >= 8, 'the tab row carries the top clearance');
+  assert.ok(box.height + 8 >= 44 && box.width >= 44 && hit, 'hit area is at least 44px tall');
+  const padTop = await page.$eval('#gl-detail-head', (e) => parseFloat(getComputedStyle(e).paddingTop));
+  assert.ok(padTop >= 8, 'the header row carries the top clearance');
   await context.close();
 });
 
@@ -7409,7 +7413,7 @@ test('tabs: tapping the already-selected Sessions tab with a chat open shows the
   await context.close();
 });
 
-test('tabs: the control top edge is at the same y in New, Sessions and the chat; New has >= 19px under it; the rec dot clears the label by >= 6px', async () => {
+test('tabs: the control top edge is at the same y in New, Sessions and the chat; New has >= 19px under it; the rec dot clears the icon', async () => {
   const { context, page } = await tabsPage({ viewport: { width: 390, height: 844 } });
   const topY = () => page.$eval('#gl-tabs', (e) => e.getBoundingClientRect().top);
   const y1 = await topY();
@@ -7426,14 +7430,13 @@ test('tabs: the control top edge is at the same y in New, Sessions and the chat;
   await page.click('#gl-tab-new');
   const clear = await page.evaluate(() => {
     const b = document.getElementById('gl-tab-list');
-    const r = document.createRange(); r.selectNodeContents(b);
-    const label = r.getBoundingClientRect();
+    const icon = b.querySelector('svg path').getBoundingClientRect();
     const dot = getComputedStyle(b, '::after');
     const br = b.getBoundingClientRect();
     const dotLeft = br.right - parseFloat(dot.right) - parseFloat(dot.width);
-    return dotLeft - label.right;
+    return dotLeft - icon.right;
   });
-  assert.ok(clear >= 6, 'dot to label gap was ' + clear);
+  assert.ok(clear >= 2, 'dot to icon gap was ' + clear);
   await context.close();
 });
 
@@ -7480,6 +7483,7 @@ test('a hub link renders as a chip with the tab title and host; other links stay
 test('tapping the chip opens the sheet at once with a spinner, frames the bare demo page, and closes via the control and the backdrop', async () => {
   const { context, page, hub } = await openDemoDetail();
   let release; hub.gate = new Promise((r) => { release = r; });
+  await page.waitForTimeout(400); // past the ghost-tap guard: the chip sits where the row was tapped
   await page.locator('a.gl-demo-chip').click();
   assert.equal(await page.locator('#demo-sheet').isVisible(), true);
   assert.equal(await page.locator('#demo-spin').isVisible(), true, 'spinner until the iframe loads');
@@ -7656,11 +7660,11 @@ async function navList(extra) {
 const viewOf = (page) => page.evaluate(() => document.body.dataset.view);
 const openName = (page) => page.locator('#detail-name').textContent();
 
-test('a double tap on Back does not open the row that appears under the finger; a later tap does', async () => {
+test('a double tap on Sessions in a chat shows the list and opens no row; a later tap on it changes nothing', async () => {
   const { context, page } = await navList();
   await page.touchscreen.tap(150, 420);
   await page.waitForSelector('#detail-scroll .gl-msg');
-  const bb = await page.locator('#gl-back-btn').boundingBox();
+  const bb = await page.locator('#gl-tab-list').boundingBox();
   const x = bb.x + bb.width / 2, y = bb.y + bb.height / 2;
   await page.touchscreen.tap(x, y);
   await page.waitForTimeout(100);
@@ -7668,8 +7672,9 @@ test('a double tap on Back does not open the row that appears under the finger; 
   await page.waitForTimeout(300);
   assert.equal(await viewOf(page), 'list');
   await page.waitForTimeout(300);
-  await page.touchscreen.tap(x, y); // deliberate: past the window
-  await page.waitForFunction(() => document.body.dataset.view === 'detail');
+  await page.touchscreen.tap(x, y); // past the window; the chip is in the same place on the list
+  await page.waitForTimeout(100);
+  assert.equal(await viewOf(page), 'list');
   await context.close();
 });
 
@@ -7689,9 +7694,11 @@ test('a push tap on a slow network shows the chat on that frame and never replac
   await context.route(`${API_BASE}/sessions/recent*`, async (r) => { await new Promise((s) => setTimeout(s, 1500)); await r.fallback(); });
   // synchronous: the view must have switched before any response can arrive
   assert.equal(await page.evaluate(() => { window.openSessionChat({ sessionId: 'nav-30' }); return document.body.dataset.view; }), 'detail');
-  await page.click('#gl-back-btn');
+  await page.waitForTimeout(400); // past the ghost-tap guard: Sessions was tapped right before the push
+  await page.click('#gl-tab-list');
   await page.waitForTimeout(400);
   await page.touchscreen.tap(150, 420);
+  await page.waitForFunction(() => document.body.dataset.view === 'detail');
   const chosen = await openName(page);
   assert.notEqual(chosen, 'Nav session 30');
   await page.fill('#detail-reply', 'typing in this one');
@@ -7709,7 +7716,7 @@ test('a reload with a chat open comes back to that chat, and Back to the list wh
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.view === 'detail');
   assert.equal(await openName(page), name);
-  await page.click('#gl-back-btn');
+  await page.click('#gl-tab-list');
   assert.equal(await page.evaluate(() => window.scrollY), 900);
   // Back to the list was a choice: the next reload opens on New as usual.
   await page.reload();
