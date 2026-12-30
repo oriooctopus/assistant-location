@@ -96,7 +96,9 @@ enum Notifications {
             for n in wanted {
                 let fire = n.at.addingTimeInterval(grace)
                 // the link is compared too: one added or changed after scheduling must reach the pending backup
-                if let existing = have[n.id], existing.content.body == n.title, existing.content.userInfo["link"] as? String == n.link { continue }
+                // and the occurrence: two repeats can share a nag time, and Done on an alert with the old number would be ignored
+                if let existing = have[n.id], existing.content.body == n.title, existing.content.userInfo["link"] as? String == n.link,
+                   (existing.content.userInfo["occ"] as? NSNumber)?.intValue == n.occ { continue }
                 if n.at <= now { continue }
                 let c = UNMutableNotificationContent()
                 c.title = "Due"
