@@ -54,24 +54,33 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     return [self.voiceDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%@%@", kClipPrefix, clipID, kClipSuffix]];
 }
 
-- (void)startWithCompletion:(void (^)(NSString *))done {
++ (NSDictionary *)recorderSettings {
+    return @{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @96000, AVEncoderAudioQualityKey: @(AVAudioQualityHigh) };
+}
+- (BOOL)receiptClip:(NSString *)clipID { return NO; }
+- (NSDictionary *)ledger { return nil; }
+- (BOOL)activateSession:(NSError **)error { return YES; }
+- (AVAudioRecorder *)recorderForURL:(NSURL *)url error:(NSError **)error {
+    return [[AVAudioRecorder alloc] initWithURL:url settings:CycleSpeech.recorderSettings error:error];
+}
+
+- (void)startWithCompletion:(void (^)(NSDictionary *, NSString *))done {
     [self finishClip]; // a recording still running here belongs to a page that died: its file is kept for -orphanClips, not deleted
     NSUInteger gen = self.generation;
     [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!granted) { NSLog(@"[Cycle] microphone permission denied"); done(@"Mic off"); return; }
-            if (gen != self.generation) { done(@"Speech stopped"); return; }
-            done([self beginRecording]);
+            if (!granted) { done(nil, @"Mic off"); return; }
+            if (gen != self.generation) { done(nil, @"Speech stopped"); return; }
+            NSDictionary *started = nil; NSString *failure = [self beginRecording:&started]; done(started, failure);
         });
     }];
 }
 
 /// Returns nil once recording, else the short reason.
-- (NSString *)beginRecording {
+- (NSString *)beginRecording:(NSDictionary **)started {
     NSError *error = nil;
     AVAudioSession *session = AVAudioSession.sharedInstance;
-    if (![session setCategory:AVAudioSessionCategoryRecord mode:AVAudioSessionModeMeasurement options:AVAudioSessionCategoryOptionDuckOthers error:&error] ||
-        ![session setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&error]) {
+    if (![self activateSession:&error]) {
         NSLog(@"[Cycle] audio session failed: %@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code);
         return @"Mic busy";
     }
@@ -83,11 +92,7 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     }
     NSString *clipID = NSUUID.UUID.UUIDString;
     NSURL *url = [self urlForClipID:clipID];
-    // 48kHz mono AAC at 96kbps. 16kHz at AVAudioQualityMedium (~32kbps) cost accuracy: in a 2026-11-06 bake-off on real phone
-    // voice memos, the 48k/96k variant had fewer misheard words for nearly every model (nova-3 11 -> 7, gemini-3.5-transcribe
-    // 6 -> 3). About 12KB per second uploaded, far under the box's 25MB cap.
-    NSDictionary *settings = @{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @96000, AVEncoderAudioQualityKey: @(AVAudioQualityHigh) };
-    AVAudioRecorder *recorder = [[AVAudioRecorder alloc] initWithURL:url settings:settings error:&error];
+    AVAudioRecorder *recorder = [self recorderForURL:url error:&error];
     if (!recorder || ![recorder prepareToRecord] || ![recorder record]) {
         NSLog(@"[Cycle] recorder failed: %@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code);
         [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
@@ -101,6 +106,7 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     // Last, so the recorder already owns the input: if the engine tap conflicts, the recorder wins and only live text fails.
     [self.liveTranscriber start];
     if (self.setAwake) self.setAwake(YES);
+    *started = @{ @"id": clipID };
     return nil;
 }
 
@@ -244,10 +250,11 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
 }
 
 /// Stops recording and moves the file to the kept folder. Safe when idle.
-- (void)cancel {
+- (BOOL)cancel {
     NSString *clipID = self.clipID;
     [self finishClip];
     if (clipID) [self keepClip:clipID why:@"canceled"];
+    return YES;
 }
 
 - (void)interrupt {

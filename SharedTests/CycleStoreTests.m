@@ -78,4 +78,33 @@
     XCTAssertNil([store valueForKey:@"n"]);
 }
 
+// The new bytes cannot be written (the temporary file's name is taken by a folder): the old file, the value in memory and a
+// later write all survive.
+- (void)testAWriteThatFailsBeforeTheRenameKeepsTheOldFile {
+    CycleStore *store = [self open];
+    NSError *error = nil;
+    XCTAssertTrue([store setValue:@"keep" forKey:@"k" error:&error], @"%@", error);
+    NSURL *tmp = [self.dir URLByAppendingPathComponent:@"cycle-store.json.tmp"];
+    XCTAssertTrue([NSFileManager.defaultManager createDirectoryAtURL:tmp withIntermediateDirectories:NO attributes:nil error:&error], @"%@", error);
+    XCTAssertFalse([store setValue:@"lost" forKey:@"k" error:&error]);
+    XCTAssertEqualObjects(error.domain, CycleStoreErrorDomain);
+    XCTAssertEqualObjects([store valueForKey:@"k"], @"keep");
+    XCTAssertEqualObjects([[self open] valueForKey:@"k"], @"keep");
+    XCTAssertTrue([NSFileManager.defaultManager removeItemAtURL:tmp error:&error], @"%@", error);
+    XCTAssertTrue([store setValue:@"next" forKey:@"k" error:&error], @"%@", error);
+    XCTAssertEqualObjects([[self open] valueForKey:@"k"], @"next");
+}
+
+// A kill between writing the temporary file and renaming it leaves a partial one behind.
+- (void)testALeftoverTemporaryFileIsNeitherReadNorInTheWay {
+    CycleStore *store = [self open];
+    NSError *error = nil;
+    XCTAssertTrue([store setValue:@"keep" forKey:@"k" error:&error], @"%@", error);
+    XCTAssertTrue([@"{\"k\":\"ha" writeToURL:[self.dir URLByAppendingPathComponent:@"cycle-store.json.tmp"] atomically:NO encoding:NSUTF8StringEncoding error:&error], @"%@", error);
+    CycleStore *reopened = [self open];
+    XCTAssertEqualObjects([reopened valueForKey:@"k"], @"keep");
+    XCTAssertTrue([reopened setValue:@"next" forKey:@"k" error:&error], @"%@", error);
+    XCTAssertEqualObjects([[self open] valueForKey:@"k"], @"next");
+}
+
 @end

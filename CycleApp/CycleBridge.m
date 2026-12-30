@@ -133,7 +133,7 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
         done(NSNull.null, nil);
     } else if ([cmd isEqualToString:@"speech.start"]) {
         if (!self.speechStart) { done(nil, @"speech.start: no speech handler wired"); return; }
-        self.speechStart(^(NSString *error) { if (error) done(nil, error); else done(NSNull.null, nil); });
+        self.speechStart(^(NSDictionary *started, NSString *error) { if (error) done(nil, error); else done(NSNull.null, nil); });
     } else if ([cmd isEqualToString:@"speech.stop"]) {
         if (!self.speechStop) { done(nil, @"speech.stop: no speech handler wired"); return; }
         NSDictionary *clip = self.speechStop();

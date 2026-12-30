@@ -483,14 +483,16 @@
 
 - (void)testSpeechStartRunsTheHandlerAndRepliesNullWhenRecording {
     __block int starts = 0;
-    self.bridge.speechStart = ^(void (^done)(NSString *)) { starts++; done(nil); };
+    NSDictionary *started = @{ @"id": @"C1", @"seq": @4, @"install": @"I" };
+    self.bridge.speechStart = ^(void (^done)(NSDictionary *, NSString *)) { starts++; done(started, nil); };
     NSDictionary *out = [self run:@"speech.start" args:@{}];
     XCTAssertEqual(starts, 1);
     XCTAssertEqualObjects(out[@"error"], NSNull.null);
+    XCTAssertEqualObjects(out[@"result"], started);
 }
 
 - (void)testSpeechStartDeniedSurfacesTheReasonAsTheError {
-    self.bridge.speechStart = ^(void (^done)(NSString *)) { done(@"Mic off"); };
+    self.bridge.speechStart = ^(void (^done)(NSDictionary *, NSString *)) { done(nil, @"Mic off"); };
     NSDictionary *out = [self run:@"speech.start" args:@{}];
     XCTAssertEqualObjects(out[@"error"], @"Mic off");
     XCTAssertEqualObjects(out[@"result"], NSNull.null);
@@ -499,11 +501,11 @@
 - (void)testSpeechStopRepliesTheClipAsBase64WithItsMime {
     __block int stops = 0;
     NSData *clip = [@"m4a-bytes" dataUsingEncoding:NSUTF8StringEncoding];
-    self.bridge.speechStop = ^NSDictionary *{ stops++; return @{ @"id": @"C1", @"audio": clip }; };
+    self.bridge.speechStop = ^NSDictionary *{ stops++; return @{ @"id": @"C1", @"seq": @4, @"audio": clip, @"mime": @"audio/aac" }; };
     NSDictionary *out = [self run:@"speech.stop" args:@{}];
     XCTAssertEqual(stops, 1);
     XCTAssertEqualObjects(out[@"error"], NSNull.null);
-    XCTAssertEqualObjects(out[@"result"], (@{ @"id": @"C1", @"audio": [clip base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" }));
+    XCTAssertEqualObjects(out[@"result"], (@{ @"id": @"C1", @"seq": @4, @"audio": [clip base64EncodedStringWithOptions:0], @"mime": @"audio/aac" }));
 }
 
 - (void)testSpeechStopWithNothingRecordedRepliesNull {
@@ -511,6 +513,28 @@
     NSDictionary *out = [self run:@"speech.stop" args:@{}];
     XCTAssertEqualObjects(out[@"error"], NSNull.null);
     XCTAssertEqualObjects(out[@"result"], NSNull.null);
+}
+
+- (void)testSpeechStopWithNoAudioIsAnError {
+    self.bridge.speechStop = ^NSDictionary *{ return @{ @"error": @"No audio" }; };
+    NSDictionary *out = [self run:@"speech.stop" args:@{}];
+    XCTAssertEqualObjects(out[@"error"], @"No audio");
+    XCTAssertEqualObjects(out[@"result"], NSNull.null);
+}
+
+- (void)testSpeechReceiptAndLedger {
+    __block NSString *receipted = nil;
+    self.bridge.speechReceipt = ^BOOL(NSString *clipID) { receipted = clipID; return YES; };
+    XCTAssertEqualObjects([self run:@"speech.receipt" args:@{ @"id": @"C1" }][@"error"], NSNull.null);
+    XCTAssertEqualObjects(receipted, @"C1");
+    XCTAssertTrue([[self run:@"speech.receipt" args:@{ @"id": @5 }][@"error"] containsString:@"must be a string"]);
+    self.bridge.speechReceipt = ^BOOL(NSString *clipID) { return NO; };
+    XCTAssertTrue([[self run:@"speech.receipt" args:@{ @"id": @"C1" }][@"error"] containsString:@"could not record"]);
+    NSDictionary *ledger = @{ @"install": @"I", @"highestSeq": @2, @"cancelled": @[@1], @"clips": @[@{ @"id": @"A", @"seq": @1, @"state": @"cancelled" }] };
+    self.bridge.speechLedger = ^NSDictionary *{ return ledger; };
+    XCTAssertEqualObjects([self run:@"speech.ledger" args:@{}][@"result"], ledger);
+    self.bridge.speechLedger = ^NSDictionary *{ return nil; };
+    XCTAssertTrue([[self run:@"speech.ledger" args:@{}][@"error"] containsString:@"cannot be read"]);
 }
 
 - (void)testSpeechAckPassesTheIdAndRejectsAnythingElse {
@@ -525,11 +549,11 @@
 
 - (void)testSpeechOrphansRepliesEveryKeptClipAsBase64 {
     NSData *a = [@"one" dataUsingEncoding:NSUTF8StringEncoding], *b = [@"two" dataUsingEncoding:NSUTF8StringEncoding];
-    self.bridge.speechOrphans = ^NSArray<NSDictionary *> *{ return @[ @{ @"id": @"A", @"audio": a }, @{ @"id": @"B", @"audio": b } ]; };
+    self.bridge.speechOrphans = ^NSArray<NSDictionary *> *{ return @[ @{ @"id": @"A", @"audio": a, @"mime": @"audio/mp4" }, @{ @"id": @"B", @"audio": b, @"mime": @"audio/aac" } ]; };
     NSDictionary *out = [self run:@"speech.orphans" args:@{}];
     XCTAssertEqualObjects(out[@"error"], NSNull.null);
     XCTAssertEqualObjects(out[@"result"], (@[ @{ @"id": @"A", @"audio": [a base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" },
-                                              @{ @"id": @"B", @"audio": [b base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" } ]));
+                                              @{ @"id": @"B", @"audio": [b base64EncodedStringWithOptions:0], @"mime": @"audio/aac" } ]));
 }
 
 - (void)testSpeechKeptListsAndReadsOneRecording {
@@ -537,7 +561,7 @@
     self.bridge.speechKept = ^NSArray<NSDictionary *> *{ return @[ row ]; };
     XCTAssertEqualObjects([self run:@"speech.kept" args:@{}][@"result"], @[row]);
     NSData *audio = [@"one" dataUsingEncoding:NSUTF8StringEncoding];
-    self.bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [clipID isEqualToString:@"A"] ? @{ @"id": @"A", @"audio": audio } : nil; };
+    self.bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [clipID isEqualToString:@"A"] ? @{ @"id": @"A", @"audio": audio, @"mime": @"audio/mp4" } : nil; };
     XCTAssertEqualObjects([self run:@"speech.keptRead" args:@{ @"id": @"A" }][@"result"],
                           (@{ @"id": @"A", @"audio": [audio base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" }));
     XCTAssertTrue([[self run:@"speech.keptRead" args:@{ @"id": @"../x" }][@"error"] containsString:@"no kept recording"]);
@@ -554,9 +578,11 @@
 
 - (void)testSpeechCancelRunsTheHandler {
     __block int cancels = 0;
-    self.bridge.speechCancel = ^{ cancels++; };
+    self.bridge.speechCancel = ^BOOL { cancels++; return YES; };
     XCTAssertEqualObjects([self run:@"speech.cancel" args:@{}][@"error"], NSNull.null);
     XCTAssertEqual(cancels, 1);
+    self.bridge.speechCancel = ^BOOL { return NO; };
+    XCTAssertTrue([[self run:@"speech.cancel" args:@{}][@"error"] containsString:@"could not save"]);
 }
 
 - (void)testSpeechCommandsWithoutAHandlerAreLoudErrors {
@@ -564,6 +590,8 @@
     XCTAssertTrue([[self run:@"speech.stop" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.cancel" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.ack" args:@{ @"id": @"A" }][@"error"] containsString:@"no speech handler"]);
+    XCTAssertTrue([[self run:@"speech.receipt" args:@{ @"id": @"A" }][@"error"] containsString:@"no speech handler"]);
+    XCTAssertTrue([[self run:@"speech.ledger" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.orphans" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.kept" args:@{}][@"error"] containsString:@"no speech handler"]);
     XCTAssertTrue([[self run:@"speech.keptRead" args:@{ @"id": @"A" }][@"error"] containsString:@"no speech handler"]);
@@ -609,7 +637,7 @@
     __block int interrupts = 0, stops = 0, cancels = 0;
     self.bridge.speechInterrupt = ^{ interrupts++; };
     self.bridge.speechStop = ^NSDictionary *{ stops++; return nil; };
-    self.bridge.speechCancel = ^{ cancels++; };
+    self.bridge.speechCancel = ^BOOL { cancels++; return YES; };
     [self.bridge speechInterrupted];
     XCTAssertEqual(interrupts, 1);
     XCTAssertEqual(stops + cancels, 0, @"the clip is kept for the page's pending speech.stop");

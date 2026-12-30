@@ -2,9 +2,10 @@
 #import "CycleLiveTranscriber.h"
 
 /// Voice capture for a page field or Talk (bridge `speech.start` / `speech.stop` / `speech.cancel`): records the microphone
-/// to an m4a (AAC, 16 kHz mono). The page uploads the clip to the Cycle box, which transcribes it with Deepgram, so no
+/// to an ADTS AAC file (.aac, 48 kHz mono), readable up to its last frame if the app is killed. The page uploads the clip to the Cycle box, which transcribes it with Deepgram, so no
 /// recognition happens on the device. The recording lives in Application Support/CycleVoice until `ackClip:` or `cancel` moves it to
-/// Application Support/CycleVoiceKept, where it stays for at least 30 days.
+/// Application Support/CycleVoiceKept. It is deleted only 30 days after `receiptClip:` or a cancel.
+/// CycleVoice/ledger.jsonl numbers every recording and is only ever appended to.
 @interface CycleSpeech : NSObject
 
 /// Main queue. Once speech has been heard and then silence has held for a while (thresholds are guesses, see the .m).
@@ -21,31 +22,40 @@
 /// never depends on it (the clip is the source of truth), so it is started last and its failures stay out of `onError`.
 @property (nonatomic, strong, nullable) id<CycleLiveTranscribing> liveTranscriber;
 
-/// Asks for the microphone permission on first use, then starts recording. `done(nil)` once recording, else
-/// `done(@"Mic off")` when denied or `done(<short reason>)` ("Mic busy"). Main queue, exactly once.
-- (void)startWithCompletion:(void (^)(NSString *error))done;
+/// The AVAudioRecorder settings every clip is written with.
++ (NSDictionary *)recorderSettings;
+/// Asks for the microphone permission on first use, then starts recording. `done({id, seq, install}, nil)` once recording, else
+/// `done(nil, @"Mic off")` when denied or `done(nil, <short reason>)` ("Mic busy", "Can't save"). Main queue, exactly once.
+- (void)startWithCompletion:(void (^)(NSDictionary *started, NSString *error))done;
 /// Where recordings live (default Application Support/CycleVoice). Settable for tests; set before the first recording.
 @property (nonatomic, strong) NSURL *voiceDirectory;
 /// Where acked and canceled recordings are kept (default: CycleVoiceKept beside the voice folder). Settable for tests.
 @property (nonatomic, strong) NSURL *keptDirectory;
-/// Stops recording and returns {id: NSString, audio: NSData}; nil when nothing was recording (or it was empty). The file is
-/// kept until -ackClip: with that id. Releases the microphone and the audio session.
+/// Stops recording and returns {id: NSString, seq: NSNumber, audio: NSData, mime: NSString}; {error: NSString} when the
+/// recording holds nothing readable; nil when nothing was recording. The file is kept until -ackClip: with that id.
+/// Releases the microphone and the audio session.
 - (NSDictionary *)finishClip;
 /// The page has saved its own copy: moves the clip to the kept folder. NO for an id that is not a plain clip id, or when the
 /// move failed (the file stays where it was); YES when already moved.
 - (BOOL)ackClip:(NSString *)clipID;
-/// Every clip nobody acked (the page died first, or the app was killed mid-recording), as {id, audio}. The recording in
-/// progress is not listed. Empty files are deleted.
+/// The server has this clip: records it and starts the 30-day clock. NO when that could not be saved.
+- (BOOL)receiptClip:(NSString *)clipID;
+/// {install, highestSeq, cancelled: [seq], clips: [{id, seq, state: waiting|kept|receipted|cancelled}]}; nil when the ledger
+/// cannot be read or written.
+- (NSDictionary *)ledger;
+/// Every clip nobody acked (the page died first, or the app was killed mid-recording), as {id, audio, mime}. The recording in
+/// progress and empty files are not listed.
 - (NSArray<NSDictionary *> *)orphanClips;
-/// Stops recording and moves the file to the kept folder. Safe when idle.
-- (void)cancel;
+/// Records the cancel, stops, and moves the file to the kept folder. Safe when idle. NO when that could not be saved.
+- (BOOL)cancel;
 /// Kept recordings, newest first: {id, at (ms kept), bytes, seconds (NSNull when unreadable), why: "sent" | "canceled"}. No audio.
 - (NSArray<NSDictionary *> *)keptClips;
-/// One kept recording as {id, audio}; nil for an id that is not a plain clip id or is not kept.
+/// One kept recording as {id, audio, mime}; nil for an id that is not a plain clip id or is not kept.
 - (NSDictionary *)keptClip:(NSString *)clipID;
-/// Deletes kept recordings that were kept more than 30 days ago. Never touches the voice folder (un-acked clips).
+/// Deletes kept recordings whose receipt or cancel is more than 30 days old; nothing else, however old. Never touches the
+/// voice folder (un-acked clips).
 - (void)pruneKept;
-/// The app went to the background: iOS stops the microphone, so finalize the file and keep it for the pending `finishClip`,
+/// The app went to the background, a call came in or the input was unplugged: close the file and keep it for the pending `finishClip`,
 /// and report silence so Talk ends its turn. A dictated field keeps its mic lit until the person taps it.
 - (void)interrupt;
 

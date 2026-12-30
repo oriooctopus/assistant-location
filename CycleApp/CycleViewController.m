@@ -97,13 +97,15 @@
     live.onError = ^(NSString *message) { NSLog(@"[Cycle] live text unavailable: %@", message); };
     self.speech.liveTranscriber = live;
     CycleSpeech *speech = self.speech;
-    self.bridge.speechStart = ^(void (^done)(NSString *)) { [speech startWithCompletion:done]; };
+    self.bridge.speechStart = ^(void (^done)(NSDictionary *, NSString *)) { [speech startWithCompletion:done]; };
+    self.bridge.speechReceipt = ^BOOL(NSString *clipID) { return [speech receiptClip:clipID]; };
+    self.bridge.speechLedger = ^NSDictionary *{ return [speech ledger]; };
     self.bridge.speechStop = ^NSDictionary *{ return [speech finishClip]; };
     self.bridge.speechAck = ^BOOL(NSString *clipID) { return [speech ackClip:clipID]; };
     self.bridge.speechOrphans = ^NSArray<NSDictionary *> *{ return [speech orphanClips]; };
     self.bridge.speechKept = ^NSArray<NSDictionary *> *{ return [speech keptClips]; };
     self.bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [speech keptClip:clipID]; };
-    self.bridge.speechCancel = ^{ [speech cancel]; };
+    self.bridge.speechCancel = ^BOOL { return [speech cancel]; };
     self.bridge.speechInterrupt = ^{ [speech interrupt]; };
     self.bridge.lockChanged = ^{ [weakSelf lockSettingChanged]; };
     [self installCover];

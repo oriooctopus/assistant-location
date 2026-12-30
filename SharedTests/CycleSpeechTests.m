@@ -1,5 +1,6 @@
-// The clip file lifecycle of CycleSpeech (orphan sweep, ack, cancel, the 30-day kept folder) and the level callback. The recorder
-// itself needs a mic and is not started here: clips are files dropped into an injected voice folder.
+// The clip file lifecycle of CycleSpeech (ledger, orphan sweep, ack, receipt, cancel, the kept folder), the audio format and the
+// level callback. The real recorder needs a mic: clips are files dropped into an injected voice folder, or a fake recorder.
+#import <AVFoundation/AVFoundation.h>
 #import <XCTest/XCTest.h>
 #import "CycleSpeech.h"
 
@@ -14,16 +15,43 @@
 
 @interface CycleSpeech (LevelTest)
 - (void)poll;
+- (NSString *)beginRecording:(NSDictionary **)started;
+- (BOOL)activateSession:(NSError **)error;
+- (AVAudioRecorder *)recorderForURL:(NSURL *)url error:(NSError **)error;
 @end
 
 /// The three AVAudioRecorder calls -poll makes.
 @interface FakeRecorder : NSObject
 @property (nonatomic, assign) float db;
+@property (nonatomic, assign) BOOL broken;
 @end
 @implementation FakeRecorder
+- (BOOL)prepareToRecord { return !self.broken; }
+- (BOOL)record { return YES; }
+- (void)stop {}
+- (void)setDelegate:(id)delegate {}
+- (void)setMeteringEnabled:(BOOL)on {}
 - (BOOL)isRecording { return YES; }
 - (void)updateMeters {}
 - (float)averagePowerForChannel:(NSUInteger)channel { return self.db; }
+@end
+
+/// Everything real except the audio session and the recorder. Writes `audio` where the recorder would.
+@interface MiclessSpeech : CycleSpeech
+@property (nonatomic, strong) FakeRecorder *fake;
+@property (nonatomic, strong) NSMutableArray<NSURL *> *urls;
+@property (nonatomic, copy) NSString *audio;
+@property (nonatomic, copy) void (^onRecorder)(void);
+@end
+@implementation MiclessSpeech
+- (BOOL)activateSession:(NSError **)error { return YES; }
+- (AVAudioRecorder *)recorderForURL:(NSURL *)url error:(NSError **)error {
+    if (!self.urls) self.urls = [NSMutableArray array];
+    [self.urls addObject:url];
+    [[self.audio ?: @"sound" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:url atomically:NO];
+    if (self.onRecorder) self.onRecorder();
+    return (AVAudioRecorder *)self.fake;
+}
 @end
 
 @interface CycleSpeechTests : XCTestCase
@@ -63,21 +91,283 @@
     return url;
 }
 
+/// A new object over the same folders, as after the app was killed.
+- (MiclessSpeech *)launch {
+    MiclessSpeech *speech = [[MiclessSpeech alloc] init];
+    speech.voiceDirectory = self.dir;
+    speech.keptDirectory = self.kept;
+    speech.fake = [[FakeRecorder alloc] init];
+    return speech;
+}
+
+- (NSDictionary *)record:(CycleSpeech *)speech {
+    NSDictionary *started = nil;
+    XCTAssertNil([speech beginRecording:&started]);
+    XCTAssertNotNil(started);
+    return started;
+}
+
+- (NSURL *)ledgerURL {
+    return [self.dir URLByAppendingPathComponent:@"ledger.jsonl"];
+}
+
+- (NSString *)ledgerText {
+    return [NSString stringWithContentsOfURL:self.ledgerURL encoding:NSUTF8StringEncoding error:NULL];
+}
+
+- (void)appendRaw:(NSString *)text {
+    if (![NSFileManager.defaultManager fileExistsAtPath:self.ledgerURL.path]) XCTAssertNotNil([self.speech ledger]);
+    NSFileHandle *handle = [NSFileHandle fileHandleForWritingAtPath:self.ledgerURL.path];
+    [handle seekToEndOfFile];
+    [handle writeData:[text dataUsingEncoding:NSUTF8StringEncoding]];
+    [handle closeFile];
+}
+
+- (void)fact:(NSString *)type clip:(NSString *)clipID daysAgo:(double)days {
+    long long ms = (long long)((NSDate.date.timeIntervalSince1970 - days * 86400) * 1000);
+    [self appendRaw:[NSString stringWithFormat:@"{\"t\":\"%@\",\"id\":\"%@\",\"at\":%lld}\n", type, clipID, ms]];
+}
+
+- (NSDictionary *)states:(CycleSpeech *)speech {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    for (NSDictionary *clip in [speech ledger][@"clips"]) out[clip[@"id"]] = clip[@"state"];
+    return out;
+}
+
+#pragma mark - The format
+
+/// Ten seconds written with the recorder's settings into a file of that extension (which picks the container, as it does for
+/// AVAudioRecorder), then only its first 60% of bytes.
+- (NSURL *)truncatedRecording:(NSString *)extension {
+    NSURL *whole = [self.dir URLByAppendingPathComponent:[@"whole." stringByAppendingString:extension]];
+    @autoreleasepool {
+        NSError *error = nil;
+        AVAudioFile *file = [[AVAudioFile alloc] initForWriting:whole settings:CycleSpeech.recorderSettings error:&error];
+        XCTAssertNotNil(file, @"%@", error);
+        AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:4800];
+        buffer.frameLength = 4800;
+        for (int i = 0; i < 100; i++) {
+            for (int j = 0; j < 4800; j++) buffer.floatChannelData[0][j] = 0.3f * sinf((i * 4800 + j) * 0.05f) + 0.1f * ((float)arc4random_uniform(1000) / 1000.0f - 0.5f);
+            XCTAssertTrue([file writeFromBuffer:buffer error:&error], @"%@", error);
+        }
+    }
+    NSData *data = [NSData dataWithContentsOfURL:whole];
+    XCTAssertGreaterThan(data.length, 50000u);
+    NSURL *cut = [self.dir URLByAppendingPathComponent:[@"cut." stringByAppendingString:extension]];
+    XCTAssertTrue([[data subdataWithRange:NSMakeRange(0, data.length * 6 / 10)] writeToURL:cut atomically:NO]);
+    return cut;
+}
+
+- (double)secondsReadFrom:(NSURL *)url {
+    NSError *error = nil;
+    AVAudioFile *file = [[AVAudioFile alloc] initForReading:url error:&error];
+    if (!file) return 0;
+    AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat frameCapacity:4096];
+    long long frames = 0;
+    while ([file readIntoBuffer:buffer error:&error] && buffer.frameLength) frames += buffer.frameLength;
+    return frames / file.processingFormat.sampleRate;
+}
+
+- (void)testARecordingCutOffByAKillStillReads {
+    [self record:[self launch]];
+    NSString *extension = [self.dir URLByAppendingPathComponent:@"x"].pathExtension;
+    for (NSURL *file in [NSFileManager.defaultManager contentsOfDirectoryAtURL:self.dir includingPropertiesForKeys:nil options:0 error:NULL]) {
+        if ([file.lastPathComponent hasPrefix:@"cycle-voice-"]) extension = file.pathExtension;
+    }
+    XCTAssertEqualObjects(extension, @"aac");
+    XCTAssertGreaterThan([self secondsReadFrom:[self truncatedRecording:extension]], 5.0, @"60% of a 10 s recording");
+}
+
+// Why the format changed: the same cut leaves an .m4a without its index.
+- (void)testAnM4aCutOffByAKillDoesNotRead {
+    XCTAssertEqual([self secondsReadFrom:[self truncatedRecording:@"m4a"]], 0.0);
+}
+
+#pragma mark - The ledger
+
+- (void)testTheSequenceNumberIsOnDiskBeforeTheRecorderExists {
+    MiclessSpeech *speech = [self launch];
+    __block NSString *atRecorder = nil;
+    __weak CycleSpeechTests *weakSelf = self;
+    speech.onRecorder = ^{ atRecorder = [weakSelf ledgerText]; };
+    NSDictionary *started = [self record:speech];
+    XCTAssertEqualObjects(started[@"seq"], @1);
+    XCTAssertEqualObjects(started[@"install"], [speech ledger][@"install"]);
+    XCTAssertTrue([atRecorder containsString:started[@"id"]], @"%@", atRecorder);
+    XCTAssertTrue([atRecorder containsString:@"\"seq\":1"], @"%@", atRecorder);
+    NSDictionary *clip = [speech finishClip];
+    XCTAssertEqualObjects(clip[@"id"], started[@"id"]);
+    XCTAssertEqualObjects(clip[@"seq"], @1);
+    XCTAssertEqualObjects(clip[@"mime"], @"audio/aac");
+}
+
+- (void)testSequenceNumbersAreNeverReusedAcrossRelaunchOrCancel {
+    MiclessSpeech *first = [self launch];
+    NSDictionary *a = [self record:first]; // killed while recording
+    MiclessSpeech *second = [self launch];
+    NSDictionary *b = [self record:second];
+    XCTAssertTrue([second cancel]);
+    NSDictionary *c = [self record:[self launch]];
+    XCTAssertEqualObjects((@[a[@"seq"], b[@"seq"], c[@"seq"]]), (@[@1, @2, @3]));
+    XCTAssertEqualObjects(c[@"install"], a[@"install"]);
+    NSDictionary *ledger = [[self launch] ledger];
+    XCTAssertEqualObjects(ledger[@"highestSeq"], @3);
+    XCTAssertEqualObjects(ledger[@"cancelled"], @[@2]);
+    XCTAssertEqualObjects([ledger[@"clips"] valueForKey:@"state"], (@[@"waiting", @"cancelled", @"waiting"]));
+}
+
+- (void)testATornLastLineLosesNeitherNumbersNorTheNextLine {
+    MiclessSpeech *speech = [self launch];
+    NSDictionary *a = [self record:speech];
+    [speech finishClip];
+    [self appendRaw:@"{\"t\":\"start\",\"id\":\"TORN\",\"se"];
+    NSDictionary *b = [self record:[self launch]];
+    XCTAssertEqualObjects(b[@"seq"], @2);
+    XCTAssertEqualObjects(b[@"install"], a[@"install"]);
+    NSDictionary *c = [self record:[self launch]];
+    XCTAssertEqualObjects(c[@"seq"], @3, @"the line written after the torn one was not swallowed by it");
+}
+
+- (void)testAnUnreadableLedgerIsKeptAsideAndANewInstallStarts {
+    NSDictionary *a = [self record:[self launch]];
+    XCTAssertTrue([@"\0garbage" writeToURL:self.ledgerURL atomically:NO encoding:NSUTF8StringEncoding error:NULL]);
+    NSDictionary *b = [self record:[self launch]];
+    XCTAssertNotEqualObjects(b[@"install"], a[@"install"]);
+    XCTAssertEqualObjects(b[@"seq"], @1);
+    NSArray<NSString *> *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:self.dir.path error:NULL];
+    NSArray<NSString *> *aside = [names filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'ledger.jsonl.unreadable-'"]];
+    XCTAssertEqual(aside.count, 1u, @"%@", names);
+    XCTAssertEqualObjects([NSString stringWithContentsOfFile:[self.dir.path stringByAppendingPathComponent:aside.firstObject ?: @""] encoding:NSUTF8StringEncoding error:NULL], @"\0garbage");
+}
+
+- (void)testNothingRecordsWhenTheSequenceNumberCannotBeSaved {
+    MiclessSpeech *speech = [self launch];
+    XCTAssertNotNil([speech ledger]);
+    XCTAssertTrue([NSFileManager.defaultManager setAttributes:@{ NSFilePosixPermissions: @0400 } ofItemAtPath:self.ledgerURL.path error:NULL]);
+    NSDictionary *started = nil;
+    XCTAssertEqualObjects([speech beginRecording:&started], @"Can't save");
+    XCTAssertNil(started);
+    XCTAssertEqual(speech.urls.count, 0u, @"no recorder was made");
+    XCTAssertNil([speech finishClip]);
+}
+
+- (void)testARecorderThatWillNotStartLeavesItsNumberExplained {
+    MiclessSpeech *speech = [self launch];
+    speech.fake.broken = YES;
+    NSDictionary *started = nil;
+    XCTAssertEqualObjects([speech beginRecording:&started], @"Mic busy");
+    XCTAssertEqualObjects([speech ledger][@"cancelled"], @[@1]);
+}
+
+- (void)testStopWithNoAudioIsAnErrorAndKeepsTheFile {
+    MiclessSpeech *speech = [self launch];
+    speech.audio = @"";
+    [self record:speech];
+    XCTAssertEqualObjects([speech finishClip], (@{ @"error": @"No audio" }));
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:speech.urls.firstObject.path]);
+}
+
+- (void)testAckThenRelaunchStillListsTheClipAsKept {
+    MiclessSpeech *speech = [self launch];
+    NSString *clipID = [self record:speech][@"id"];
+    [speech finishClip];
+    XCTAssertEqualObjects([self states:[self launch]], (@{ clipID: @"waiting" }));
+    XCTAssertTrue([speech ackClip:clipID]);
+    MiclessSpeech *relaunched = [self launch];
+    XCTAssertEqualObjects([self states:relaunched], (@{ clipID: @"kept" }));
+    XCTAssertEqualObjects([[relaunched keptClips] valueForKey:@"id"], @[clipID]);
+    XCTAssertTrue([relaunched receiptClip:clipID]);
+    XCTAssertEqualObjects([self states:[self launch]], (@{ clipID: @"receipted" }));
+    XCTAssertEqual([relaunched keptClips].count, 1u, @"a receipt starts a clock, it does not delete");
+}
+
+#pragma mark - What may be deleted
+
+- (void)testOnlyReceiptedOrCancelledRecordingsOverThirtyDaysArePruned {
+    NSURL *waited = [self dropKept:@"UNCONFIRMED" daysAgo:60];
+    NSURL *receiptedLong = [self dropKept:@"R31" daysAgo:60];
+    NSURL *receiptedLately = [self dropKept:@"R29" daysAgo:60];
+    NSURL *cancelledLong = [self dropKept:@"C31" daysAgo:31];
+    NSURL *cancelledLately = [self dropKept:@"C29" daysAgo:29];
+    [self fact:@"receipted" clip:@"R31" daysAgo:31];
+    [self fact:@"receipted" clip:@"R29" daysAgo:29];
+    [self fact:@"cancelled" clip:@"C31" daysAgo:31];
+    [self fact:@"cancelled" clip:@"C29" daysAgo:29];
+    [[self launch] pruneKept];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    XCTAssertTrue([fm fileExistsAtPath:waited.path], @"never confirmed: kept however old");
+    XCTAssertFalse([fm fileExistsAtPath:receiptedLong.path]);
+    XCTAssertTrue([fm fileExistsAtPath:receiptedLately.path]);
+    XCTAssertFalse([fm fileExistsAtPath:cancelledLong.path]);
+    XCTAssertTrue([fm fileExistsAtPath:cancelledLately.path]);
+}
+
+- (void)testASecondReceiptDoesNotRestartTheClock {
+    NSURL *file = [self dropKept:@"A" daysAgo:60];
+    [self fact:@"receipted" clip:@"A" daysAgo:31];
+    XCTAssertTrue([self.speech receiptClip:@"A"]);
+    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:file.path]);
+}
+
+- (void)testAReceiptThatCannotBeSavedSaysSo {
+    XCTAssertNotNil([self.speech ledger]);
+    XCTAssertTrue([NSFileManager.defaultManager setAttributes:@{ NSFilePosixPermissions: @0400 } ofItemAtPath:self.ledgerURL.path error:NULL]);
+    XCTAssertFalse([self.speech receiptClip:@"A"]);
+}
+
+#pragma mark - Interruptions
+
+- (void)post:(NSNotificationName)name key:(NSString *)key value:(NSUInteger)value {
+    [NSNotificationCenter.defaultCenter postNotificationName:name object:AVAudioSession.sharedInstance userInfo:@{ key: @(value) }];
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+}
+
+- (void)testACallOrAnUnpluggedMicFinishesTheRecordingAndKeepsIt {
+    NSArray *events = @[ @[AVAudioSessionInterruptionNotification, AVAudioSessionInterruptionTypeKey, @(AVAudioSessionInterruptionTypeBegan)],
+                         @[AVAudioSessionRouteChangeNotification, AVAudioSessionRouteChangeReasonKey, @(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)] ];
+    for (NSArray *event in events) {
+        MiclessSpeech *speech = [self launch];
+        __block int silences = 0;
+        speech.onSilence = ^{ silences++; };
+        NSString *clipID = [self record:speech][@"id"];
+        [self post:event[0] key:event[1] value:[event[2] unsignedIntegerValue]];
+        XCTAssertEqual(silences, 1, @"%@", event[0]);
+        XCTAssertNil([speech valueForKey:@"recorder"], @"%@", event[0]);
+        XCTAssertEqualObjects([speech finishClip][@"id"], clipID, @"%@", event[0]);
+        XCTAssertEqualObjects([speech ledger][@"cancelled"], @[], @"%@", event[0]);
+        XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:speech.urls.firstObject.path], @"%@", event[0]);
+    }
+}
+
+- (void)testOtherRouteChangesLeaveTheRecordingRunning {
+    MiclessSpeech *speech = [self launch];
+    [self record:speech];
+    [self post:AVAudioSessionRouteChangeNotification key:AVAudioSessionRouteChangeReasonKey value:AVAudioSessionRouteChangeReasonCategoryChange];
+    [self post:AVAudioSessionRouteChangeNotification key:AVAudioSessionRouteChangeReasonKey value:AVAudioSessionRouteChangeReasonNewDeviceAvailable];
+    [self post:AVAudioSessionInterruptionNotification key:AVAudioSessionInterruptionTypeKey value:AVAudioSessionInterruptionTypeEnded];
+    XCTAssertNotNil([speech valueForKey:@"recorder"]);
+    [speech finishClip];
+}
+
+#pragma mark - Files
+
 - (void)testOrphansListEveryUnackedClipWithItsIdAndBytes {
     [self drop:@"cycle-voice-AAA.m4a" bytes:@"one"];
-    [self drop:@"cycle-voice-BBB.m4a" bytes:@"two"];
+    [self drop:@"cycle-voice-BBB.aac" bytes:@"two"];
     NSArray<NSDictionary *> *orphans = [[self.speech orphanClips] sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"id" ascending:YES]]];
     XCTAssertEqual(orphans.count, 2u);
     XCTAssertEqualObjects(orphans[0][@"id"], @"AAA");
     XCTAssertEqualObjects(orphans[0][@"audio"], [@"one" dataUsingEncoding:NSUTF8StringEncoding]);
+    XCTAssertEqualObjects(orphans[0][@"mime"], @"audio/mp4");
     XCTAssertEqualObjects(orphans[1][@"id"], @"BBB");
+    XCTAssertEqualObjects(orphans[1][@"mime"], @"audio/aac");
 }
 
-- (void)testOrphansIgnoreOtherFilesAndDeleteEmptyOnes {
+- (void)testOrphansIgnoreOtherFilesAndNeverDeleteEmptyOnes {
     [self drop:@"notes.txt" bytes:@"x"];
     NSURL *empty = [self drop:@"cycle-voice-EMPTY.m4a" bytes:@""];
     XCTAssertEqual([self.speech orphanClips].count, 0u);
-    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:empty.path], @"an empty recording is deleted");
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:empty.path]);
     XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:[self.dir URLByAppendingPathComponent:@"notes.txt"].path]);
 }
 
@@ -123,16 +413,6 @@
     [self.speech setValue:@"AAA" forKey:@"clipID"];
     [self.speech cancel];
     XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:a.path]);
-}
-
-- (void)testPruneRemovesOnlyWhatWasKeptOverThirtyDaysAgo {
-    NSURL *old = [self dropKept:@"OLD" daysAgo:30.1];
-    NSURL *young = [self dropKept:@"YOUNG" daysAgo:29.9];
-    // The file's own dates say nothing: a moved file keeps them.
-    XCTAssertTrue([NSFileManager.defaultManager setAttributes:@{ NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:0] } ofItemAtPath:young.path error:NULL]);
-    [self.speech pruneKept];
-    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:old.path]);
-    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:young.path]);
 }
 
 - (void)testAnUnackedRecordingIsNeverPrunedHoweverOld {
@@ -186,8 +466,7 @@
     XCTAssertEqualObjects([[self.speech orphanClips] valueForKey:@"id"], @[@"OLD"]);
     XCTAssertFalse([self.speech ackClip:@"LIVE"], @"an ack never deletes the live file");
     XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:live.path]);
-    XCTAssertFalse([NSFileManager.defaultManager fileExistsAtPath:justStarted.path], @"an empty file nobody is recording is removed");
-    [self drop:@"cycle-voice-NEW.m4a" bytes:@""];
+    XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:justStarted.path]);
     [self.speech setValue:@"NEW" forKey:@"clipID"];
     [self.speech orphanClips];
     XCTAssertTrue([NSFileManager.defaultManager fileExistsAtPath:justStarted.path], @"a recording with no bytes yet is not removed");
