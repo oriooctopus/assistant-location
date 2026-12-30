@@ -174,6 +174,9 @@ test.add_file_references([group.new_reference("Modules/GLTabDoubleTap.m")])
 # Foundation: the Growth quiet-window max/never-shortens bookkeeping.
 test.add_file_references([group.new_reference("Modules/Growth/GLGrowthQuietWindow.m")])
 
+# GLVPNWifiRule.m (Modules/VPNAlert/, synced group, fresh reference). Pure: plain values in, answer out.
+test.add_file_references([group.new_reference("Modules/VPNAlert/GLVPNWifiRule.m")])
+
 # AutoJournalLiveText.m (Modules/AutoJournal/, synced group, fresh reference). Pure Foundation: the Journal live
 # transcript's tail truncation and the stale-reply guard.
 test.add_file_references([group.new_reference("Modules/AutoJournal/AutoJournalLiveText.m")])
@@ -219,7 +222,7 @@ test.build_configurations.each do |c|
   # "QuotesModels.h"/"QuotesRuleEngine.h"/"QuotesImportParser.h" flat.
   # "Modules" itself for GLDefaultTabArbiterTests.m's "GLDefaultTabArbiter.h".
   # "Modules/WebBridge" for GLWebBackSwipeTests.m's "GLWebBackSwipe.h".
-  c.build_settings["HEADER_SEARCH_PATHS"] = ["$(inherited)", "$(SRCROOT)/App", "$(SRCROOT)/Shared", "$(SRCROOT)/Modules/Todos", "$(SRCROOT)/Modules/Esme", "$(SRCROOT)/QuotesApp/Sources", "$(SRCROOT)/ListenApp", "$(SRCROOT)/ListenShare","$(SRCROOT)/Modules", "$(SRCROOT)/Modules/WebBridge", "$(SRCROOT)/Modules/CrashReporter", "$(SRCROOT)/Modules/Growth", "$(SRCROOT)/CycleApp", "$(SRCROOT)/CycleNSE"]
+  c.build_settings["HEADER_SEARCH_PATHS"] = ["$(inherited)", "$(SRCROOT)/App", "$(SRCROOT)/Shared", "$(SRCROOT)/Modules/Todos", "$(SRCROOT)/Modules/Esme", "$(SRCROOT)/QuotesApp/Sources", "$(SRCROOT)/ListenApp", "$(SRCROOT)/ListenShare","$(SRCROOT)/Modules", "$(SRCROOT)/Modules/WebBridge", "$(SRCROOT)/Modules/CrashReporter", "$(SRCROOT)/Modules/Growth", "$(SRCROOT)/Modules/VPNAlert", "$(SRCROOT)/CycleApp", "$(SRCROOT)/CycleNSE"]
   # Deliberately no TEST_HOST / BUNDLE_LOADER: a standalone "logic test"
   # bundle needs no host app to launch, and no dependency edge onto
   # Overland -- which matters because a dependency edge would make the
