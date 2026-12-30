@@ -62,7 +62,7 @@ enum Notifications {
     /// Identifiers a notification tap can come back with that are ours (not the default tap or dismiss), from either category.
     static var actionIds: Set<String> { Set((cached(actionsKey) + cached(checkinActionsKey)).map { $0["id"]! }) }
 
-    struct Nag { let id: String; let reminderId: String; let at: Date; let dueAt: Double; let title: String; let timeSensitive: Bool; let link: String?; let category: String }
+    struct Nag { let id: String; let reminderId: String; let at: Date; let dueAt: Double; let occ: Int; let updatedAt: Double; let title: String; let timeSensitive: Bool; let link: String?; let category: String }
 
     /// Make the pending set equal the given nags (nearest first). Existing alerts for still-wanted nags are kept untouched;
     /// a nag whose time has passed never gets a new alert (only its already-pending one survives).
@@ -73,9 +73,9 @@ enum Notifications {
         let taps = Intents.undrainedTaps(), nowMs = Date().timeIntervalSince1970 * 1000
         let nags: [Nag] = raw.map {
             Nag(id: $0["id"] as! String, reminderId: $0["reminderId"] as! String,
-                at: Date(timeIntervalSince1970: ($0["at"] as! Double) / 1000), dueAt: $0["dueAt"] as! Double, title: $0["title"] as! String,
+                at: Date(timeIntervalSince1970: ($0["at"] as! Double) / 1000), dueAt: $0["dueAt"] as! Double, occ: $0["occ"] as! Int, updatedAt: $0["updatedAt"] as! Double, title: $0["title"] as! String,
                 timeSensitive: ($0["level"] as? String) == "timeSensitive", link: $0["link"] as? String, category: $0["category"] as! String)
-        }.filter { !Resolved.covers(reminderId: $0.reminderId, dueAt: $0.dueAt, taps: taps, settled: [:], now: nowMs) }
+        }.filter { !Resolved.covers(reminderId: $0.reminderId, dueAt: $0.dueAt, updatedAt: $0.updatedAt, taps: taps, settled: [:], now: nowMs) }
         let wanted = Array(nags.sorted { $0.at < $1.at }.prefix(maxPending))
         queue.async {
             let center = UNUserNotificationCenter.current()
@@ -104,7 +104,7 @@ enum Notifications {
                 c.sound = .default
                 c.categoryIdentifier = n.category
                 c.threadIdentifier = n.reminderId
-                c.userInfo = ["reminderId": n.reminderId, "nagId": n.id, "dueAt": n.dueAt]
+                c.userInfo = ["reminderId": n.reminderId, "nagId": n.id, "dueAt": n.dueAt, "occ": n.occ, "updatedAt": n.updatedAt]
                 if let link = n.link { c.userInfo["link"] = link }
                 if n.timeSensitive { c.interruptionLevel = .timeSensitive }
                 let req = UNNotificationRequest(identifier: n.id, content: c,

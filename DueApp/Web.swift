@@ -32,8 +32,11 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     var onReady: (() -> Void)?
     var onIntentsApplied: (() -> Void)?
+    /// Set when a headless run is over. A message it had already sent must not write to storage the real page now owns.
+    var closed = false
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        if closed { return replyHandler(nil, "closed") }
         guard let m = message.body as? [String: Any], let cmd = m["cmd"] as? String else { return replyHandler(nil, "malformed message") }
         do {
             switch cmd {
@@ -41,7 +44,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             case "kvSet": try Storage.set(m["key"] as! String, m["value"] as! String); replyHandler(true, nil)
             case "schedule":
                 Notifications.replace(with: m["nags"] as! [[String: Any]], live: m["live"] as! [String: Double])
-                try Resolved.save(settled: (m["settled"] as! [String: Any]).mapValues { ($0 as? NSNumber)?.doubleValue }) // null = closed
+                try Resolved.save(settled: (m["settled"] as! [String: [String: Any]]).mapValues { Resolved.Unsent(dueAt: ($0["dueAt"] as? NSNumber)?.doubleValue, at: $0["at"] as! Double) }) // dueAt null = closed
                 replyHandler(true, nil)
             case "notificationActions": Notifications.registerCategories(m["actions"] as! [[String: String]], checkin: m["checkinActions"] as! [[String: String]]); replyHandler(true, nil)
             case "haptic": UIImpactFeedbackGenerator(style: .light).impactOccurred(); replyHandler(true, nil)
@@ -84,20 +87,26 @@ enum WebFactory {
 /// Applies pending notification intents when no UI exists (the app was killed, or woken by the action in the background):
 /// loads the same web app invisibly in headless mode, which drains intents, syncs, then reports back.
 final class HeadlessRunner {
-    static var active = false
+    private static var current: HeadlessRunner?
+    static var active: Bool { current != nil }
+    /// End the run now, because the app was opened and the page is waiting for the storage. Nothing is lost: each step is on disk
+    /// before the next, and a tap not yet acked is applied again by the page.
+    static func stop() { current?.stopNow() }
     private var web: WKWebView?
     private let bridge = Bridge()
-    private var finished = false
+    private var stopNow: () -> Void = {}
 
     func run(timeout: TimeInterval = 20, done: @escaping () -> Void) {
-        HeadlessRunner.active = true
+        HeadlessRunner.current = self
         let finish = { [self] in
-            guard !finished else { return }
-            finished = true
-            HeadlessRunner.active = false
+            guard HeadlessRunner.current === self else { return } // already finished
+            HeadlessRunner.current = nil
+            stopNow = {} // it holds self
+            bridge.closed = true
             web = nil
             done()
         }
+        stopNow = finish
         bridge.onIntentsApplied = { DispatchQueue.main.async(execute: finish) }
         web = WebFactory.make(headless: true, bridge: bridge)
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: finish)

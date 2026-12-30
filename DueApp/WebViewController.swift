@@ -3,7 +3,7 @@ import WebKit
 
 /// Native top strip (status bar area, follows the page's theme-color) above the web view. The strip is its own view so
 /// the page colour never touches `view`/`webView`/`scrollView` backgrounds.
-final class WebViewController: UIViewController {
+final class WebViewController: UIViewController, WKNavigationDelegate {
     static let ash = UIColor(red: 0x54 / 255, green: 0x54 / 255, blue: 0x54 / 255, alpha: 1)
     let bridge = Bridge()
     private(set) var webView: WKWebView!
@@ -27,6 +27,7 @@ final class WebViewController: UIViewController {
             }
         }
         webView = WebFactory.make(headless: false, bridge: bridge)
+        webView.navigationDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
@@ -47,6 +48,13 @@ final class WebViewController: UIViewController {
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+    }
+
+    /// iOS killed the page's process (memory, usually in the background). Without a reload the page stays dead and every waiting
+    /// tap with it; loading it again also applies them.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        storeReady = false
+        webView.reload()
     }
 
     /// Open the New Reminder sheet (lock-screen button). Before the store is ready, window.dueCompose may not exist yet, so the

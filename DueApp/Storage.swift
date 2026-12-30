@@ -37,7 +37,7 @@ enum Storage {
 /// goes two ways: `post` sends it to the server, and the web layer applies it to its own snapshot (`takeIntents` / `ackIntents`).
 /// Both compute from `tappedAt`, so the order and any repeat do not matter. An entry leaves the file only when BOTH are done:
 /// dropping it after one let the other bring the alert back (a stale snapshot re-scheduled its backups; a lost op left the server nagging).
-/// Entries from builds before this one have no `dueAt`, `posted` or `drained`; they are still posted and drained.
+/// Entries from builds before this one have no `dueAt`, `occ`, `posted` or `drained`; they are still posted and drained.
 enum Intents {
     private static let file = Storage.dir.appendingPathComponent("intents.json")
     private static let queue = DispatchQueue(label: "due.intents")
@@ -61,9 +61,10 @@ enum Intents {
     private static func needsPost(_ i: [String: Any]) -> Bool { !flag(i, "posted") && i["action"] as? String != "todo" }
 
     /// The action id is stored as is: the web layer looks it up in the same REMINDER_ACTIONS list the buttons were registered from.
-    static func append(action: String, reminderId: String, dueAt: Double?, now: Date = Date()) {
+    static func append(action: String, reminderId: String, dueAt: Double?, occ: Int?, now: Date = Date()) {
         var intent: [String: Any] = ["id": UUID().uuidString, "reminderId": reminderId, "action": action, "tappedAt": Int(now.timeIntervalSince1970 * 1000)]
         if let dueAt = dueAt { intent["dueAt"] = dueAt }
+        if let occ = occ { intent["occ"] = occ } // which repeat the alert was for, so a late tap cannot finish the next one
         queue.sync { write(read() + [intent]) }
     }
 
@@ -93,7 +94,9 @@ enum Intents {
         guard let i = rest.first else { return done(true) }
         let id = i["reminderId"] as! String, action = i["action"] as! String
         let path = "/api/reminders/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)/tap"
-        Registration.send(Registration.request(path, ["action": action, "tappedAt": i["tappedAt"]!])) { err in
+        var body: [String: Any] = ["action": action, "tappedAt": i["tappedAt"]!]
+        if let occ = i["occ"] { body["occ"] = occ }
+        Registration.send(Registration.request(path, body)) { err in
             if let err = err {
                 Registration.report("tapWaiting", "\(action) \(id): \(err)")
                 return err.hasPrefix("HTTP 4") ? post(rest.dropFirst(), done: done) : done(false)

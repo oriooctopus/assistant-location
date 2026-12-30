@@ -93,27 +93,33 @@ enum Resolved {
     /// A Done / snooze / todo tap on the alert of `reminderId` that was due at `dueAt`. Times are epoch ms.
     struct Tap: Codable, Equatable { let reminderId: String; let dueAt: Double; let tappedAt: Double }
 
-    /// A tap stops hiding alerts after this long. If it still has not gone through by then something is broken, and a reminder
+    /// A tap or unsent change stops hiding alerts after this long. If it still has not gone through by then something is broken, and a reminder
     /// that alerts once too often is better than one that is silent forever. A guess, not measured.
     static let maxAge: Double = 24 * 3_600_000
 
-    /// `taps` match one occurrence exactly, so a repeating reminder's next alert still sounds. `settled` comes from the web layer's
-    /// unsent changes: nil = closed (nothing may alert), a time = moved there, so only alerts for an earlier due time are over.
-    static func covers(reminderId: String, dueAt: Double, taps: [Tap], settled: [String: Double?], now: Double) -> Bool {
-        if taps.contains(where: { $0.reminderId == reminderId && $0.dueAt == dueAt && now - $0.tappedAt < maxAge }) { return true }
-        guard let entry = settled[reminderId] else { return false }
-        guard let movedTo = entry else { return true }
-        return dueAt < movedTo
+    /// An unsent change made in the app at `at`: moved to `dueAt`, or closed when that is nil.
+    struct Unsent: Codable, Equatable { let dueAt: Double?; let at: Double }
+
+    /// Is the alert of `reminderId` due at `dueAt` over? `updatedAt` is the reminder's last edit as known by whoever made the alert:
+    /// an edit newer than what was done here (reopened or rescheduled on the Mac) always alerts. A tap covers its own due time
+    /// only, so a repeating reminder's next alert still sounds; an unsent change covers everything (closed) or earlier times (moved).
+    static func covers(reminderId: String, dueAt: Double, updatedAt: Double, taps: [Tap], settled: [String: Unsent], now: Double) -> Bool {
+        func holds(_ at: Double) -> Bool { updatedAt <= at && now - at < maxAge }
+        if taps.contains(where: { $0.reminderId == reminderId && $0.dueAt == dueAt && holds($0.tappedAt) }) { return true }
+        guard let change = settled[reminderId], holds(change.at) else { return false }
+        return change.dueAt.map { dueAt < $0 } ?? true
     }
 
+    /// The same question about a notification's userInfo. An alert from before `updatedAt` was sent counts as never edited.
     static func covers(_ info: [AnyHashable: Any]) -> Bool {
         guard let id = info["reminderId"] as? String, let dueAt = (info["dueAt"] as? NSNumber)?.doubleValue else { return false }
-        return covers(reminderId: id, dueAt: dueAt, taps: load("resolvedTaps") ?? [], settled: settled, now: Date().timeIntervalSince1970 * 1000)
+        return covers(reminderId: id, dueAt: dueAt, updatedAt: (info["updatedAt"] as? NSNumber)?.doubleValue ?? 0,
+                      taps: load("resolvedTaps") ?? [], settled: settled, now: Date().timeIntervalSince1970 * 1000)
     }
 
-    static var settled: [String: Double?] { load("resolvedUnsent") ?? [:] }
+    static var settled: [String: Unsent] { load("resolvedUnsent") ?? [:] }
     static func save(taps: [Tap]) throws { try store("resolvedTaps", taps, empty: taps.isEmpty) }
-    static func save(settled: [String: Double?]) throws { try store("resolvedUnsent", settled, empty: settled.isEmpty) }
+    static func save(settled: [String: Unsent]) throws { try store("resolvedUnsent", settled, empty: settled.isEmpty) }
     static func clear() throws { try save(taps: []); try save(settled: [:]) }
 
     static func decode<T: Decodable>(_ text: String) -> T? { try? JSONDecoder().decode(T.self, from: Data(text.utf8)) }

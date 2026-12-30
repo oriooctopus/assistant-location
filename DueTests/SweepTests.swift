@@ -36,29 +36,37 @@ final class SweepTests: XCTestCase {
 /// Which pushes the extension silences because he already resolved the reminder on this phone.
 final class ResolvedTests: XCTestCase {
     private let now: Double = 1_800_000_000_000
-    private func covers(_ id: String, _ dueAt: Double, taps: [Resolved.Tap] = [], settled: [String: Double?] = [:]) -> Bool {
-        Resolved.covers(reminderId: id, dueAt: dueAt, taps: taps, settled: settled, now: now)
+    private func covers(_ id: String, _ dueAt: Double, updatedAt: Double = 0, taps: [Resolved.Tap] = [], settled: [String: Resolved.Unsent] = [:]) -> Bool {
+        Resolved.covers(reminderId: id, dueAt: dueAt, updatedAt: updatedAt, taps: taps, settled: settled, now: now)
+    }
+    private var taps: [Resolved.Tap] { [Resolved.Tap(reminderId: "a", dueAt: 1000, tappedAt: now - 60_000)] }
+    private var settled: [String: Resolved.Unsent] {
+        ["closed": Resolved.Unsent(dueAt: nil, at: now - 60_000), "moved": Resolved.Unsent(dueAt: 5000, at: now - 60_000)]
     }
 
     func testTapCoversOnlyThatOccurrence() {
-        let taps = [Resolved.Tap(reminderId: "a", dueAt: 1000, tappedAt: now - 60_000)]
         XCTAssertTrue(covers("a", 1000, taps: taps))
         XCTAssertFalse(covers("a", 2000, taps: taps)) // the next day of a repeating reminder must sound
         XCTAssertFalse(covers("b", 1000, taps: taps))
     }
-    func testTapStopsCoveringAfterADay() {
-        XCTAssertFalse(covers("a", 1000, taps: [Resolved.Tap(reminderId: "a", dueAt: 1000, tappedAt: now - Resolved.maxAge)]))
-    }
     func testUnsentChanges() {
-        let settled: [String: Double?] = ["closed": .some(nil), "moved": 5000]
         XCTAssertTrue(covers("closed", 1000, settled: settled))
         XCTAssertTrue(covers("moved", 4000, settled: settled))
         XCTAssertFalse(covers("moved", 5000, settled: settled)) // the alert for the new time
         XCTAssertFalse(covers("other", 1000, settled: settled))
     }
+    func testAnEditMadeLaterElsewhereStillAlerts() {
+        XCTAssertFalse(covers("a", 1000, updatedAt: now - 1000, taps: taps))
+        XCTAssertFalse(covers("closed", 1000, updatedAt: now - 1000, settled: settled))
+        XCTAssertFalse(covers("moved", 4000, updatedAt: now - 1000, settled: settled))
+    }
+    func testStopsCoveringAfterADay() {
+        let old = now - Resolved.maxAge
+        XCTAssertFalse(covers("a", 1000, taps: [Resolved.Tap(reminderId: "a", dueAt: 1000, tappedAt: old)]))
+        XCTAssertFalse(covers("closed", 1000, settled: ["closed": Resolved.Unsent(dueAt: nil, at: old)]))
+    }
     func testClosedSurvivesStorage() throws {
-        let settled: [String: Double?] = ["closed": .some(nil), "moved": 5000]
-        let back: [String: Double?] = try XCTUnwrap(Resolved.decode(Resolved.encode(settled)))
+        let back: [String: Resolved.Unsent] = try XCTUnwrap(Resolved.decode(Resolved.encode(settled)))
         XCTAssertEqual(back, settled)
         XCTAssertTrue(covers("closed", 1, settled: back))
     }

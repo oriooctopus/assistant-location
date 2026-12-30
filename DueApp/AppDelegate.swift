@@ -34,7 +34,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         // would have pruned them are best-effort, this is not. Waiting taps go first, so the sweep sees their result.
         Intents.post { _ in Notifications.sweep {} }
         scheduleRefresh()
-        if live == nil && !HeadlessRunner.active { buildUI() }
+        // Stopping a headless run builds the UI (runHeadless); waiting for it could mean 20 s of black on a bad connection.
+        if live == nil { if HeadlessRunner.active { HeadlessRunner.stop() } else { buildUI() } }
     }
 
     // MARK: applying taps
@@ -56,7 +57,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         webWaiting = []
         HeadlessRunner().run {
             batch.forEach { $0() }
-            // Opened while this ran: applicationDidBecomeActive skipped the UI because of the shared storage, so it is due now.
             if self.live == nil, UIApplication.shared.applicationState == .active { self.buildUI() }
             if self.webWaiting.isEmpty { return }
             if self.live == nil { return self.runHeadless() } // a tap recorded after this run had read the list
@@ -67,7 +67,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     }
 
     /// Any wake is a chance to deliver what is still waiting: taps the server never got, and changes made in the app while offline.
+    /// `done` is called once, after 25 s at the latest: iOS allows a push wake about 30 s and wakes an app that overruns less often.
+    /// Work still going then may finish or be cut off; what it did not send stays on disk.
     private func sendWaiting(then sweep: Bool, done: @escaping () -> Void) {
+        var called = false
+        let once = { if !called { called = true; done() } } // main thread only
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: once)
         let group = DispatchGroup()
         group.enter()
         Intents.post { reached in
@@ -78,7 +83,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             group.enter()
             DispatchQueue.main.async { self.drainWeb { group.leave() } }
         }
-        group.notify(queue: .main, execute: done)
+        group.notify(queue: .main, execute: once)
     }
 
     // MARK: background refresh
@@ -191,7 +196,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         }
         guard let reminderId = info["reminderId"] as? String, Notifications.actionIds.contains(action) else { return completionHandler() }
         let dueAt = (info["dueAt"] as? NSNumber)?.doubleValue
-        Intents.append(action: action, reminderId: reminderId, dueAt: dueAt)
+        Intents.append(action: action, reminderId: reminderId, dueAt: dueAt, occ: (info["occ"] as? NSNumber)?.intValue)
         var bg = UIBackgroundTaskIdentifier.invalid
         var finished = false
         let finish = { // main thread: from the group below, or when iOS is about to suspend the app
