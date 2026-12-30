@@ -135,7 +135,7 @@ After the fight (web, Oliver only, `C.isInsightsUser`): a fight's follow-up asks
 Web OTA (`CycleWebUpdater`): the bundle is the offline floor, and on launch and foreground (throttled to 10 min) the shell
 fetches `<boxUrl>/app/manifest.json` (`{version, minShell, files: {path: sha256}}`, served by cycle-server from the dir
 `server/deploy-web.sh` fills). `version` is the commit time of the last change under `CycleApp/web`: deploy-web.sh writes it to
-`version.json` on the box, and the ota/testflight workflows stamp it into the bundle (gitignored). A newer manifest whose `minShell`
+`version.json` on the box, and the ota/testflight workflows stamp it into the bundle (gitignored), each with a `version.js` beside it that tells the page the same number (it cannot fetch from `file://`). A newer manifest whose `minShell`
 (committed `CycleApp/web/shell.json`) is <= the app's `CycleShellVersion` (Info.plist; bump it with any bridge change that new web code
 needs) is downloaded into `Application Support/web-ota/staging` (unchanged files reused from the active copy or bundle, each sha256
 checked, bundled `config.js` copied in), moved to `v<version>/` and activated by an atomic `active.txt` write. Any failure leaves the

@@ -41,7 +41,9 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
 
       - name: Stamp CycleApp/web/version.json
-        run: printf '{"version":%s}\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.json
+        run: |
+          printf '{"version":%s}\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.json
+          printf 'window.CYCLE_WEB_VERSION=%s;\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.js
 
       - name: Add SharedTests target
         run: |

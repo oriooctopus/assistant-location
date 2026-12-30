@@ -797,7 +797,7 @@ async function finishRec(submit) {
   if (submit && key && rec.go) meta.go = rec.go; // kept with the clip: a tapped Retry finishes the send Done asked for
   ui.rec = null; ui.busy = f; render();
   var text;
-  try { text = await St.transcribe(meta); } catch (e) { await refreshClips(); throw e; } finally { ui.busy = null; render(); }
+  try { text = await St.transcribe(meta); } catch (e) { await clipFailed(meta); throw e; } finally { ui.busy = null; render(); }
   var el = document.querySelector('[data-d="' + f + '"]');
   var here = !!el && draftKey() === key;
   if (text) {
@@ -848,6 +848,12 @@ function clipRetryArm() {
   var base = (window.CYCLE_CONFIG && window.CYCLE_CONFIG.clipRetryMs) || 15000;
   clipRetryTimer = setTimeout(function () { clipRetryTimer = null; guard(recoverClips)(true); }, base * Math.min(Math.pow(2, clipRetryN), 20));
   clipRetryN++;
+}
+// A recording whose first upload failed, as it stopped: shown with Retry, and handed to the timer. Without the timer it would
+// wait for a relaunch, foreground or `online`, and a box that is down while the phone has a connection raises none of them.
+async function clipFailed(meta) {
+  await refreshClips();
+  if (meta.empty) emptyClips[meta.id] = true; else clipRetryArm();
 }
 // Where the words of a recording with no surface of its own go (a shell orphan, a restored one): the newest fight's note.
 function newestFight() { var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }); return marks[marks.length - 1]; }
@@ -3451,7 +3457,7 @@ async function vmEndTurn() {
   if (!v || !(ui.rec && ui.rec.field === 'vm')) return;
   var meta = { field: 'ins_msg', key: draftKey(), dur: ui.rec.t0 ? Math.round((Date.now() - ui.rec.t0) / 1000) : null }, text, turn = ui.turn = {};
   ui.rec = null; v.busy = true; ui.busy = 'vm'; render();
-  try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await refreshClips(); throw e; } finally { ui.busy = null; v.busy = false; render(); }
+  try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await clipFailed(meta); throw e; } finally { ui.busy = null; v.busy = false; render(); }
   if (meta.dup) { render(); return; }
   if (turn.cut && text) { await lateWords(meta.key, 'ins_msg', text, meta.id); return; }
   if (ui.vm !== v) { if (text) return lateWords(meta.key, 'ins_msg', text, meta.id); if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } } return; } // closed meanwhile: his words wait in the draft
@@ -5906,7 +5912,8 @@ async function talkHalt(t, quiet) {
   if (!(ui.rec && ui.rec.field === 'talk')) return;
   ui.rec = null; t.listen = false;
   if (ui.talk === t) render(); // else the mic stays lit after typing or backgrounding
-  var meta = talkMeta(t), h = (await St.transcribe(meta)).trim();
+  var meta = talkMeta(t), h;
+  try { h = (await St.transcribe(meta)).trim(); } catch (e) { await clipFailed(meta); throw e; }
   // `quiet` (typing took over): keep the words but stay on the pill, since Retry/Use my words would replace the field being typed in.
   if (h) { t.msgs.push({ role: 'user', text: h }); t.failed = !quiet; await talkSave(t); await St.clipDone(meta.id); }
   if (ui.talk === t) render();
@@ -5929,7 +5936,7 @@ async function talkEndTurn() {
   if (!t || !(ui.rec && ui.rec.field === 'talk')) return;
   ui.rec = null; t.listen = false; t.pending = true; render();
   var h, meta = talkMeta(t), turn = ui.turn = {};
-  try { h = (await St.transcribe(meta)).trim(); } catch (e) { t.pending = false; await refreshClips(); if (ui.talk === t) render(); throw e; }
+  try { h = (await St.transcribe(meta)).trim(); } catch (e) { t.pending = false; await clipFailed(meta); if (ui.talk === t) render(); throw e; }
   if (turn.cut && h) { await lateWords(meta.key, meta.field, h, meta.id); t.pending = false; if (ui.talk === t) render(); return; }
   // Saved in the conversation before the clip is let go, including when Talk was closed meanwhile.
   if (h) { t.msgs.push({ role: 'user', text: h }); await talkSave(t); await St.clipDone(meta.id); }

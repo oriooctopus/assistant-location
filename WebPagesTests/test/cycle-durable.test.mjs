@@ -147,7 +147,9 @@ async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid
   await context.route('https://app.test/**', (route) => {
     let p = new URL(route.request().url()).pathname.slice(1) || 'index.html';
     if (p === 'config.js') return route.fulfill({ contentType: 'text/javascript', body: 'window.CYCLE_CONFIG=' + JSON.stringify({ supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', transcribeTimeoutMs: 1500, clipRetryMs: 600000, countAfterMs: 100, journalMs: 50, ...cfg }) });
-    if (p === 'version.json') return route.fulfill({ contentType: 'application/json', body: '{"version":123}' });
+    if (p === 'version.js') return route.fulfill({ contentType: 'text/javascript', body: 'window.CYCLE_WEB_VERSION=123;' });
+    // In the shell the page is a file:// document, which may load scripts beside it but may not fetch anything.
+    if (route.request().resourceType() === 'fetch') return route.abort('accessdenied');
     const f = path.join(WEB, p);
     if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
     let body = fs.readFileSync(f);
@@ -494,6 +496,20 @@ test('check-in is sent on open and foreground with nothing waiting', async (t) =
   await until(() => s.box.checkins.length > n, 'on foreground');
 });
 
+test('the check-in says what was refused and why, never the words', async (t) => {
+  const s = await setup(t);
+  await s.page.evaluate((refused) => {
+    const sh = JSON.parse(localStorage.getItem('cycle:shared.u-me'));
+    sh.deadLetters = [{ ...refused, status: 403, error: 'POST todos: 403 {"code":"42501","message":"Water the plants"}' }, { id: 'd2', at: refused.at, error: 'Changed since your edit', status: null, entry: { table: 'items', op: 'patch', id: 'i1', patch: { body: 'secret' } } }];
+    localStorage.setItem('cycle:shared.u-me', JSON.stringify(sh));
+  }, refused);
+  const n = s.box.checkins.length;
+  s.page = await s.relaunch(s.page);
+  const c = await until(() => s.box.checkins.slice(n).find((x) => x.refused === 2), 'check-in with both');
+  assert.deepEqual(c.refusals, [{ table: 'todos', op: 'insert', row: 'x', status: 403, code: '42501', at: refused.at }, { table: 'items', op: 'patch', row: 'i1', status: null, code: null, at: refused.at }]);
+  assert.doesNotMatch(JSON.stringify(c), /plants|secret/);
+});
+
 test('numbers the server is missing show in the not backed up line', async (t) => {
   const box = fakeBox();
   box.checkinReply = (b) => ({ install: b.install, held: 0, missing: [[1, 2]], missingCount: 2, notHeld: [], priv: { missing: [], missingCount: 0 } });
@@ -561,8 +577,8 @@ test('a record the server refuses stays, is counted, says why, and holds nothing
   await until(async () => (await s.page.evaluate(() => CycleStore.S.notBacked)) === 1, 'counted');
   await sleep(500);
   const posts = box.privPosts;
-  await sleep(1000);
-  assert.equal(box.privPosts, posts, 'a refusal is not retried on the timer');
+  for (let i = 0; i < 4; i++) { await s.page.evaluate(() => CycleStore.persist()); await sleep(250); } // what the 5 s sync does
+  assert.equal(box.privPosts, posts, 'a refusal is retried neither on the timer nor by a save');
   assert.deepEqual(await unheld(), [['upsets/no', 'bad at']]);
   await s.page.evaluate((u) => { CycleStore.S.priv.upsets.push(u); CycleStore.savePriv(); }, upset('later', 'typed after'));
   await until(() => winner(box, 'upsets/later'), 'a later entry still goes out');
@@ -966,6 +982,17 @@ test('a long backlog of long entries goes in batches the box accepts', async (t)
   const { box } = await setup(t, { box: fakeBox({ maxBody: 60000 }), priv, cfg: { privBatchBytes: 50000 } });
   await until(() => privRecs(box, /^checkins\//).length === 30, 'all 30 sent');
 });
+test('with nothing to send, saving again asks the box nothing', async (t) => {
+  const s = await setup(t, { priv: { ...PRIV, upsets: [upset('a', 'first')] } });
+  await until(() => s.box.records.some((r) => r.path === 'upsets/a'), 'entry stored');
+  await sleep(600);
+  const n = s.box.privPosts;
+  for (let i = 0; i < 4; i++) { await s.page.evaluate(() => CycleStore.persist()); await sleep(250); } // what the 5 s sync does
+  assert.equal(s.box.privPosts, n);
+  await s.page.evaluate(() => { CycleStore.S.priv.upsets[0].text = 'edited'; CycleStore.persist(); });
+  await until(() => s.box.records.filter((r) => r.path === 'upsets/a').length === 2, 'an edit still goes out');
+});
+
 test('typing while the box is failing does not resend the backlog on every pass', async (t) => {
   const box = fakeBox({ privStatus: 500 });
   const s = await setup(t, { box, priv: many(2), cfg: { privRetryMs: 600000, journalMs: 20, draftMs: 0 } });
@@ -993,7 +1020,7 @@ for (const [name, again] of [['foreground', foreground], ['online', (p) => p.eva
 for (const key of ['privj.', 'voiceclips']) {
   test(`a full disk on ${key} at boot still opens the app, says so and overwrites nothing`, async (t) => {
     const s = await setup(t);
-    await s.page.goto('https://app.test/version.json'); // the old page's first send would write the journal back under the test
+    await s.page.goto('https://app.test/version.js'); // the old page's first send would write the journal back under the test
     await s.page.evaluate((key) => {
       localStorage.setItem('mock:kvfail', key);
       localStorage.removeItem('cycle:privj.u-me');
@@ -1013,7 +1040,7 @@ for (const key of ['privj.', 'voiceclips']) {
 
 test('a corrupt recording ledger does not stop the app opening, and is shown', async (t) => {
   const s = await setup(t);
-  await s.page.goto('https://app.test/version.json'); // same storage without the app running, which could write the ledger back
+  await s.page.goto('https://app.test/version.js'); // same storage without the app running, which could write the ledger back
   await s.page.evaluate(() => localStorage.setItem('cycle:voiceledger', '{not json'));
   const page = await s.relaunch(s.page);
   await until(async () => (await page.locator('.errbar').count()) === 1, 'shown');
@@ -1553,6 +1580,33 @@ test('coming back online sends the kept clips', async (t) => {
   await s.page.evaluate(() => window.dispatchEvent(new Event('online')));
   await allStored(s.page, s.box, 1);
 });
+// Nothing here reopens the app, foregrounds it or fires `online`: a server that was briefly away raises none of them.
+for (const [name, record, shown] of [
+  ['a field', recordInsert, true],
+  ['a Talk turn', async (page) => { await page.click('[data-a="talk:more"]'); await until(async () => (await made(page)).length === 1, 'listening'); await page.evaluate(() => window.cycleNative.speechSilence()); }, false],
+  ['closing Talk', async (page) => { await page.click('[data-a="talk:more"]'); await until(async () => (await made(page)).length === 1, 'listening'); await page.click('[data-a="tkx"]'); }, false],
+]) {
+  test(`an upload that fails as the recording stops is retried by the timer: ${name}`, async (t) => {
+    const s = await setup(t, { shell: 7, box: fakeBox({ mode: 'offline' }), cfg: { clipRetryMs: 300 } });
+    await openFight(s.page);
+    await record(s.page);
+    await until(() => s.box.posts.length, 'upload tried');
+    s.box.mode = 'ok';
+    await allStored(s.page, s.box, 1);
+    if (shown) await until(async () => (await box$(s.page)) === 'said audio-1', 'words in the box, once');
+    else await until(async () => ((await ls(s.page, 'cycle:priv.u-me')).drafts['fightdetail:fp'] || { d: {} }).d.more === 'said audio-1', 'words in the draft Talk came from');
+  });
+}
+
+test('a first stop the box hears no words in starts no timer', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: 'empty' }), cfg: { clipRetryMs: 100 } });
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await s.page.waitForSelector('[data-a^="clipretry:"]');
+  await sleep(1000);
+  assert.equal(s.box.posts.length, 1); // counted from the start: a wrongly armed timer uploads just once more, at once
+});
+
 test('the retry timer leaves a clip with no words alone', async (t) => {
   const box = fakeBox({ modeFor: (audio) => (audio === 'audio-1' ? 'empty' : '500') });
   const s = await setup(t, { box, cfg: { clipRetryMs: 100 } });

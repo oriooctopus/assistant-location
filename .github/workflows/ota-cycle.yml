@@ -65,6 +65,7 @@ jobs:
         run: |
           # Commit time of the built commit (deploy-web.sh uses the same scheme), so a newer bundle beats an older downloaded copy.
           printf '{"version":%s}\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.json
+          printf 'window.CYCLE_WEB_VERSION=%s;\n' "$(git log -1 --format=%ct)" > CycleApp/web/version.js
           cat CycleApp/web/version.json
 
       - name: Stamp CycleNativeVersion into Info.plist

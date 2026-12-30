@@ -223,8 +223,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     const { context, page } = await open({ sd: sd(), native: { rejectSchedule: "notify.schedule: 'at' 1 is not in the future (0.4s ago)" }, pageErrors: errs, offline: true });
     await ready(page); await wait(page, 1500);
     assert.equal(await page.locator('.errbar').count(), 0, 'no false Try again');
-    // This page is loaded from file://, where WebKit reports the check-in's version.json read as a page error.
-    assert.deepEqual(errs.map(String).filter((e) => !/version\.json due to access control/.test(e)), []);
+    assert.deepEqual(errs.map(String), []);
     assert.ok(await page.evaluate(() => window.__calls.some((c) => c.cmd === 'notify.schedule')), 'the schedule call was really attempted');
     await context.close();
     const b = await open({ sd: sd(), native: { rejectSchedule: 'notify.schedule: UNUserNotificationCenter exploded' }, pageErrors: [], offline: true });

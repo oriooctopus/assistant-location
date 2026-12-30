@@ -1008,7 +1008,9 @@ var CycleStore = (function () {
   // Sends unnamed records; frees only the ids in `held`. Resolves true when the server has the records route.
   // A failed send is tried again on its own timer (doubling up to 5 minutes), as well as on foreground and `online`: nothing
   // else may happen on this phone for days.
-  var sending = null, sendTimer = 0, sendWait = 0;
+  // `answered`: the account whose last pass the box answered in full. sync() saves the document every 5 seconds and each save
+  // ends up here: without this every one of them posted, with nothing new to send.
+  var sending = null, sendTimer = 0, sendWait = 0, answered = null;
   function sendPriv() {
     if (sending) return sending;
     clearTimeout(sendTimer);
@@ -1029,6 +1031,9 @@ var CycleStore = (function () {
         for (var known = owner === '1' && !!j; ; known = true) {
           var batch = known ? nextBatch(j.rec.filter(unsent)) : [];
           if (me() !== uid) return false; // signed out meanwhile: these are not the new account's to send
+          // Nothing the box has not already answered for: only records it refused by name are left (they go with the next new one,
+          // and once per launch).
+          if (known && answered === uid && batch.every(function (x) { return x.why; })) return true;
           var r = await boxFetch('/priv/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ install: acct.install, highestSeq: known ? j.seq : 0,
             records: batch.map(function (x) { return { id: x.id, seq: x.seq, path: x.path, value: x.value, deleted: x.deleted, at: x.at }; }) }) });
           if (r.status === 403) { backupAllowed = false; await ownerSet(false); return false; }
@@ -1051,6 +1056,7 @@ var CycleStore = (function () {
         }
         await countBacked();
         failed = refused;
+        answered = refused ? null : uid;
         return !refused;
       } catch (e) { failed = true; if (!netDown(e)) logErr('priv send', e); return false; }
     })().finally(function () {
@@ -1704,6 +1710,7 @@ var CycleStore = (function () {
   }
   // Stops the recording and returns its words. The clip is saved in kv first (meta.id names it); the caller calls clipDone(meta.id)
   // once the words are durably saved. meta.quiet (Talk): hearing nothing returns '' instead of throwing; the clip is kept either way.
+  // meta.empty is set when the box heard no words, so the caller can tell that from an upload worth retrying.
   async function transcribe(meta) {
     var got = await stopSave(meta);
     if (!got) throw new Error('Recording lost'); // never silent: the person just spoke
@@ -1713,7 +1720,7 @@ var CycleStore = (function () {
     countBacked();
     // An empty transcript is a failure, never a reason to drop the clip: it stays kept with Retry / Discard (2026-12-17 a
     // 422 'no speech' auto-deleted a whole voice message).
-    if (!reply.text) { clipRelease(meta.id); if (meta.quiet) return ''; throw new Error('No words heard'); }
+    if (!reply.text) { meta.empty = true; clipRelease(meta.id); if (meta.quiet) return ''; throw new Error('No words heard'); }
     return reply.text;
   }
   // A failed ack leaves the file for the next orphan sweep, which acks it again once it sees the kv copy.
@@ -1892,6 +1899,14 @@ var CycleStore = (function () {
     S.notBacked = S.items.length; emit(); // the row goes on this frame
     return ledgerChange(function (led) { var d = led.dismissed || (led.dismissed = {}); (d[install] || (d[install] = [])).push(seq); }).then(countBacked);
   }
+  // What the database refused and why, so it can be found from the box without the phone in hand. The table, the row and the
+  // error code only: the error text can quote the row's content, which stays on the phone. The newest 50 keep the body small.
+  function refusals() {
+    return S.deadLetters.slice(-50).map(function (d) {
+      var code = /"code":"(\w+)"/.exec(d.error || ''), e = d.entry;
+      return { table: e.table, op: e.op, row: e.id || (e.row && e.row.id) || null, status: d.status, code: code ? code[1] : null, at: d.at };
+    });
+  }
   // Reports what this phone has to the box, so a recording or entry that never arrived shows as a hole. Sent on every open,
   // foreground and reconnect, even with nothing waiting. Resolves true when something was put back for upload.
   var checking = null;
@@ -1920,8 +1935,6 @@ var CycleStore = (function () {
         }); await countBacked(); }
         var installs = nativeLed && acct.highestSeq === 0 && !(await kv.get(privjKey())) ? [] : [acct.install];
         if (nativeLed) installs.push(nativeLed.install);
-        var version = null, v = await fetch('version.json', { cache: 'no-store' }).catch(function (e) { if (netDown(e)) return null; throw e; });
-        if (v && v.ok) { var vj = await jsonOf(v); version = vj ? vj.version : null; }
         var raw = await kv.get(privjKey()), j = raw ? JSON.parse(raw) : null;
         var owner = await ownerGet() === '1';
         for (var i = 0; i < installs.length; i++) {
@@ -1929,10 +1942,10 @@ var CycleStore = (function () {
           var gone = mineNative && nativeLed.missing || [];
           var cancelled = (led.cancelled[id] || []).concat(mineNative ? nativeLed.cancelled : []).filter(function (s) { return gone.indexOf(s) < 0; });
           var r = await boxFetch('/durable/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-            install: id, build: { native: nativeBuild, shell: shell, web: version }, highestSeq: mineNative ? nativeLed.highestSeq : acct.highestSeq,
+            install: id, build: { native: nativeBuild, shell: shell, web: window.CYCLE_WEB_VERSION }, highestSeq: mineNative ? nativeLed.highestSeq : acct.highestSeq,
             cancelled: cancelled.filter(function (s, n) { return cancelled.indexOf(s) === n; }),
             waiting: clips.filter(function (c) { return c.install === id && !c.held; }).map(function (c) { return { clip: c.clip, seq: c.seq }; }),
-            outbox: S.outbox.length, refused: S.deadLetters.length,
+            outbox: S.outbox.length, refused: S.deadLetters.length, refusals: refusals(),
             priv: { highestSeq: priv ? j.seq : 0, waiting: priv ? j.rec.filter(function (x) { return !x.held; }).length : 0 } }) });
           var body = r.ok ? await jsonOf(r) : null;
           if (!body || !Array.isArray(body.missing)) continue; // old server or not the server at all

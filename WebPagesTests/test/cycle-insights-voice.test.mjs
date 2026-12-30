@@ -36,8 +36,8 @@ let box;
 async function open(opts = {}) {
   box = { said: '', tstatus: 200, delay: 0, net: true, asks: [], tts: [], uploads: 0, ttsFail: false, answer: null };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript((ms) => { window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [], clipRetryMs: ms }; }, opts.clipRetryMs);
   await context.addInitScript((sd) => {
-    window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test', insAutoDelays: [] };
     if (!localStorage.getItem('cycle:session')) for (const k in sd) localStorage.setItem('cycle:' + k, JSON.stringify(sd[k]));
     Object.defineProperty(Navigator.prototype, 'onLine', { get() { return !window.__off; }, configurable: true });
     window.__bridge = []; window.__played = []; window.__paused = 0;
@@ -440,6 +440,19 @@ test('voice mode: a failed upload keeps the clip with Retry, nothing is sent, an
   assert.equal(box.asks.length, 1);
   assert.equal(box.asks[0].message, 'retry me');
   assert.equal(await clips(page), 0);
+  await context.close();
+});
+
+test('voice mode: a failed upload is retried by the timer, its words wait in the box, and nothing is asked', async () => {
+  const { context, page } = await open({ clipRetryMs: 300 });
+  box.tstatus = 503;
+  await voiceTurn(page, 'sent later');
+  await page.waitForSelector('[data-a="vmretry"]');
+  box.tstatus = 200;
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 0);
+  assert.equal(box.asks.length, 0);
+  await page.click('[data-a="vmx"]');
+  await page.waitForFunction(() => document.querySelector('[data-d="ins_msg"]')?.value === 'sent later');
   await context.close();
 });
 

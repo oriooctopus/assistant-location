@@ -74,6 +74,8 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 <!-- config.js is generated at build time and gitignored; see config.example.js -->
 <script src="config.js"></script>
+<!-- Stamped at deploy and build: sets CYCLE_WEB_VERSION. A script, since the shell loads this page from file://, where it cannot fetch version.json. -->
+<script src="version.js"></script>
 <script src="cycle-core.js"></script>
 <script src="cycle-store.js"></script>
 <script src="cycle-motion.js"></script>
