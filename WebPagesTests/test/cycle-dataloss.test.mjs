@@ -60,7 +60,12 @@ describe('webkit', { skip: !haveWebkit }, () => {
       return route.fulfill({ status: rec.method === 'POST' ? 201 : 204, body: '' });
     });
     const page = await context.newPage();
-    if (pageErrors) page.on('pageerror', (e) => pageErrors.push(e)); else page.on('pageerror', (e) => { throw e; });
+    page.on('pageerror', (e) => {
+      // The install link has no server on a file:// page, and WebKit reports that fetch as a page error.
+      if (/\/install due to access control checks/.test(e.message)) return;
+      if (!pageErrors) throw e;
+      pageErrors.push(e);
+    });
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
     return { context, page, sent };
   }
@@ -197,16 +202,20 @@ describe('webkit', { skip: !haveWebkit }, () => {
   test('7 pagehide and visibility-hidden flush pending writes at once; sign-out persists first', async () => {
     const { context, page } = await open();
     await ready(page);
-    const flushed = await page.evaluate(() => {
+    // A page being closed still runs the promise steps its handler queued, but no timer. Fifty awaits run those steps and
+    // stay ahead of the 50 ms save timer, so only the flush can have written the title.
+    const flushed = await page.evaluate(async () => {
       CycleStore.patch('todos', 't1', { title: 'A' });
       window.dispatchEvent(new Event('pagehide'));
+      for (let i = 0; i < 50; i++) await null;
       return JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.todos.t1.title;
     });
     assert.equal(flushed, 'A', 'pagehide');
-    const hid = await page.evaluate(() => {
+    const hid = await page.evaluate(async () => {
       CycleStore.patch('todos', 't1', { title: 'B' });
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
+      for (let i = 0; i < 50; i++) await null;
       return JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.todos.t1.title;
     });
     assert.equal(hid, 'B', 'visibilitychange');
@@ -238,8 +247,8 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await goFight(page);
     await page.fill('textarea[data-d="note"]', 'Draft text');
     await page.waitForTimeout(300);
-    await page.reload({ waitUntil: 'domcontentloaded' }); await ready(page);
-    await goFight(page);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('textarea[data-d="note"]'); // the reload comes back to Log a fight itself
     assert.equal(await page.inputValue('textarea[data-d="note"]'), 'Draft text');
     await context.close();
   });

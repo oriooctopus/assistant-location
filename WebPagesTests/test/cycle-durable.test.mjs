@@ -1250,12 +1250,12 @@ test('the pill keeps clear of every control and text on every screen', async (t)
           texts.push(...[...r.getClientRects()].map((rect) => ({ rect, name: 'text ' + n.data.trim().slice(0, 24) })));
         }
         const name = (e) => e.tagName + '.' + e.className + ' ' + e.textContent.trim().slice(0, 24);
-        chips.forEach((c, i) => {
+        chips.forEach((c) => {
           const b = c.getBoundingClientRect(), me = c.classList[0];
           if (b.left < 0 || b.right > innerWidth || b.top < 0) out.push(me + ' off screen');
           if (c !== pill) { texts.forEach((x) => { if (gap(b, x.rect) < 0) out.push(me + ' over ' + x.name); }); return; }
           controls.forEach((e) => { const g = gap(b, e.getBoundingClientRect()); if (g < 8) out.push(me + ' ' + g.toFixed(1) + 'px from ' + name(e)); });
-          texts.concat(chips.slice(i + 1).map((e) => ({ rect: e.getBoundingClientRect(), name: e.className }))).forEach((x) => { const g = gap(b, x.rect); if (g < 4) out.push(me + ' ' + g.toFixed(1) + 'px from ' + x.name); });
+          texts.concat(chips.filter((e) => e !== c).map((e) => ({ rect: e.getBoundingClientRect(), name: e.className }))).forEach((x) => { const g = gap(b, x.rect); if (g < 4) out.push(me + ' ' + g.toFixed(1) + 'px from ' + x.name); });
         });
         if (pill) { // absent only on the Not sent screen itself
           const b = pill.getBoundingClientRect(), a = getComputedStyle(pill, '::after');

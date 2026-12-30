@@ -1851,6 +1851,10 @@ span.st:not(.im){font:700 12px "Space Grotesk",sans-serif;letter-spacing:.06em;t
 .nbk::after{content:"";position:absolute;inset:-16px -4px 0}
 .off.nb + .nbk{top:calc(var(--st) - 22px)}
 .nbk:has(~ main .back){left:auto;right:22px}
+/* Offline holds that same corner (z-index 4, so the pill would cover it): the pill sits to its left. 94 = 22 + its 60px + 12. */
+.off + .nbk:has(~ main .back){right:94px}
+/* On the narrowest phones that place touches the longer back links, so the pill shrinks. */
+@media (max-width:340px){.off + .nbk:has(~ main .back){right:86px;padding:5px 6px;font-size:12px}}
 .nbk:has(~ main .back):has(~ main .plus){top:calc(var(--st) - 26px)}
 .scr .txtbtn.back,.scr p.back{width:max-content}
 /* Not sent: waiting recordings and refused writes, one card each, spaced to the brief's minimums. */
