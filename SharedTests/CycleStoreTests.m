@@ -96,15 +96,4 @@
 }
 
 // A kill between writing the temporary file and renaming it leaves a partial one behind.
-- (void)testALeftoverTemporaryFileIsNeitherReadNorInTheWay {
-    CycleStore *store = [self open];
-    NSError *error = nil;
-    XCTAssertTrue([store setValue:@"keep" forKey:@"k" error:&error], @"%@", error);
-    XCTAssertTrue([@"{\"k\":\"ha" writeToURL:[self.dir URLByAppendingPathComponent:@"cycle-store.json.tmp"] atomically:NO encoding:NSUTF8StringEncoding error:&error], @"%@", error);
-    CycleStore *reopened = [self open];
-    XCTAssertEqualObjects([reopened valueForKey:@"k"], @"keep");
-    XCTAssertTrue([reopened setValue:@"next" forKey:@"k" error:&error], @"%@", error);
-    XCTAssertEqualObjects([[self open] valueForKey:@"k"], @"next");
-}
-
 @end

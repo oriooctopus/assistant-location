@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#import "CycleBridge.h"
 #import "CycleStore.h"
 
 // Silence detection polls the recorder's average power. Both numbers are guesses (dB, 0 = full scale): speech above
@@ -239,7 +240,7 @@ static long long CycleNowMs(void) {
 - (void)startWithCompletion:(void (^)(NSDictionary *, NSString *))done {
     [self finishClip]; // a recording still running here belongs to a page that died: its file is kept for -orphanClips, not deleted
     NSUInteger gen = self.generation;
-    [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
+    [self requestMic:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!granted) { NSLog(@"[Cycle] microphone permission denied"); done(nil, @"Mic off"); return; }
             if (gen != self.generation) { done(nil, @"Speech stopped"); return; }
@@ -248,6 +249,10 @@ static long long CycleNowMs(void) {
             done(started, failure);
         });
     }];
+}
+
+- (void)requestMic:(void (^)(BOOL granted))done {
+    [AVAudioSession.sharedInstance requestRecordPermission:done];
 }
 
 - (BOOL)activateSession:(NSError **)error {
@@ -470,6 +475,24 @@ static long long CycleNowMs(void) {
     if (!clipID) return YES;
     BOOL recorded = [self appendClip:clipID fact:@"cancelled"];
     return [self keepClip:clipID why:@"canceled"] && recorded;
+}
+
+- (void)wireBridge:(CycleBridge *)bridge {
+    self.onSilence = ^{ [bridge deliverSpeechSilence]; };
+    self.onInterrupt = ^{ [bridge deliverSpeechInterrupted]; };
+    self.onError = ^(NSString *message) { [bridge deliverSpeechError:message]; };
+    self.onLevel = ^(float db) { [bridge deliverSpeechLevel:db]; };
+    CycleSpeech *speech = self; // the bridge owns the recorder; the recorder's callbacks hold the bridge, as before
+    bridge.speechStart = ^(void (^done)(NSDictionary *, NSString *)) { [speech startWithCompletion:done]; };
+    bridge.speechReceipt = ^BOOL(NSString *clipID) { return [speech receiptClip:clipID]; };
+    bridge.speechLedger = ^NSDictionary *{ return [speech ledger]; };
+    bridge.speechStop = ^NSDictionary *{ return [speech finishClip]; };
+    bridge.speechAck = ^BOOL(NSString *clipID) { return [speech ackClip:clipID]; };
+    bridge.speechOrphans = ^NSArray<NSDictionary *> *{ return [speech orphanClips]; };
+    bridge.speechKept = ^NSArray<NSDictionary *> *{ return [speech keptClips]; };
+    bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [speech keptClip:clipID]; };
+    bridge.speechCancel = ^BOOL { return [speech cancel]; };
+    bridge.speechInterrupt = ^{ [speech interrupt]; };
 }
 
 - (void)interrupt {

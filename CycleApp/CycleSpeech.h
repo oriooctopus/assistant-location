@@ -1,12 +1,17 @@
 #import <Foundation/Foundation.h>
 #import "CycleLiveTranscriber.h"
 
+@class CycleBridge;
+
 /// Voice capture for a page field or Talk (bridge `speech.start` / `speech.stop` / `speech.cancel`): records the microphone
 /// to an ADTS AAC file (.aac, 48 kHz mono), readable up to its last frame if the app is killed. The page uploads the clip to the Cycle box, which transcribes it with Deepgram, so no
 /// recognition happens on the device. The recording lives in Application Support/CycleVoice until `ackClip:` or `cancel` moves it to
 /// Application Support/CycleVoiceKept. It is deleted only 30 days after `receiptClip:` or a cancel.
 /// CycleVoice/ledger.jsonl numbers every recording and is only ever appended to.
 @interface CycleSpeech : NSObject
+
+/// Connects the bridge's speech commands and this recorder's callbacks, both ways.
+- (void)wireBridge:(CycleBridge *)bridge;
 
 /// Main queue. Once speech has been heard and then silence has held for a while (thresholds are guesses, see the .m).
 @property (nonatomic, copy) void (^onSilence)(void);
