@@ -85,7 +85,7 @@ async function open(opts = {}) {
       if (box.delay) await new Promise((r) => setTimeout(r, box.delay));
       if (!box.net) return route.abort();
       if (box.tstatus >= 500) return route.fulfill({ status: box.tstatus, contentType: 'application/json', body: '{"error":"down"}' });
-      return box.said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: box.said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
+      return box.said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: box.said, held: [new URL(req.url()).searchParams.get('clip')] }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
     }
     if (p === '/insights/journal') {
       if (!box.net) return route.abort();

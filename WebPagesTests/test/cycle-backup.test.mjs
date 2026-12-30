@@ -9,16 +9,18 @@ import { fileURLToPath } from 'node:url';
 import './cycle-load.mjs';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web');
+// These cases are about a server from before private records: that route does not exist there.
+const NO_ROUTE = { status: 404, ok: false };
 function loadStore(getStatus) {
   const calls = [];
   const store = {};
   globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; }, key: i => Object.keys(store)[i], get length() { return Object.keys(store).length; } };
   globalThis.window = globalThis;
   globalThis.window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
-  globalThis.fetch = async (url, o) => { calls.push(o.method + ' ' + url); return { status: o.method === 'GET' ? getStatus : 200, ok: o.method === 'GET' ? getStatus === 200 : true }; };
+  globalThis.fetch = async (url, o) => { if (url.includes('/priv/records')) return NO_ROUTE; calls.push(o.method + ' ' + url); return { status: o.method === 'GET' ? getStatus : 200, ok: o.method === 'GET' ? getStatus === 200 : true }; };
   vm.runInThisContext(fs.readFileSync(path.join(dir, 'cycle-store.js'), 'utf8') + '\n;globalThis.__store = CycleStore;', { filename: 'cycle-store.js' });
   const st = globalThis.__store;
-  st.S.session = { access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600 };
+  st.S.session = { access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { id: 'u1' } };
   st.S.priv = { secret: 'vent text' };
   return { st, calls };
 }
@@ -40,6 +42,7 @@ function loadStoreWithBody(status, body, priv) {
   const calls = [];
   const { st } = loadStore(200);
   globalThis.fetch = async (url, o) => {
+    if (url.includes('/priv/records')) return NO_ROUTE;
     calls.push(o.method + ' ' + url);
     if (o.method === 'GET') return { status, ok: status === 200, text: async () => JSON.stringify(body) };
     return { status: 200, ok: true };
@@ -75,7 +78,7 @@ const JOURNAL = { fightJournal: { f1: { at: 1, entries: [{ key: 'k', at: 'x', te
 test('the PUT body leaves the journal cache out', async () => {
   const bodies = [];
   const { st } = loadStore(200);
-  globalThis.fetch = async (url, o) => { if (o.method === 'PUT') bodies.push(JSON.parse(o.body)); return { status: 200, ok: true, text: async () => '{}' }; };
+  globalThis.fetch = async (url, o) => { if (url.includes('/priv/records')) return NO_ROUTE; if (o.method === 'PUT') bodies.push(JSON.parse(o.body)); return { status: 200, ok: true, text: async () => '{}' }; };
   st.S.priv = { ...EMPTY, fights: [{ at: 2 }], ...JOURNAL };
   await st.backup();
   assert.deepEqual(bodies, [{ ...EMPTY, fights: [{ at: 2 }] }]);

@@ -67,7 +67,7 @@ async function open({ uid = OLIVER, items = [], chats = [], clips = null, cfg = 
     if (net.offline) return route.abort();
     const req = route.request(), u = new URL(req.url()), m = /^\/insights\/conversations(?:\/(.+))?$/.exec(u.pathname);
     if (net.hangBox) return; // never answers
-    if (u.pathname === '/transcribe') { box.transcribes++; return json(route, 200, { text: 'spoken words' }); }
+    if (u.pathname === '/transcribe') { box.transcribes++; return json(route, 200, { text: 'spoken words', held: [u.searchParams.get('clip')] }); }
     if (u.pathname === '/insights' && req.method() === 'POST') {
       box.posts.push(JSON.parse(req.postData()));
       if (net.holdAnswer) { net.holdAnswer = false; return; } // the first send stalls on a dead link

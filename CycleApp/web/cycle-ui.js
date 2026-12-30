@@ -561,7 +561,7 @@ function errScreen(home) {
 // Every screen gets the tab bar, active tab from the route; opts.tab=false only for modal flows (auth, editors, Week).
 function phone(cls, inner, o) {
   o = o || {};
-  if (inner.indexOf('class="vclip"') < 0) inner += clipsHtml(); // a kept clip shows Retry / Discard on whatever screen owns it
+  if (inner.indexOf('class="vclip"') < 0 && ui.route !== 'deadletters') inner += clipsHtml(); // a kept clip shows Retry / Discard on whatever screen owns it
   var band = o.band === false ? '' : '<div class="band" aria-hidden="true"></div>';
   var dl = S.deadLetters.length, shown = ui.err || S.persistError || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
   // Refused writes sit in S.deadLetters until the person reads/exports them; the bar opens that list when nothing more urgent shows.
@@ -572,7 +572,7 @@ function phone(cls, inner, o) {
   if (!err) ui.errHid = null; else if (err === ui.errHid) err = null;
   ui.errShown = err; // what the X hides (actions only get their data-a argument, not the element)
   var off = !navigator.onLine || (S.outbox && S.outbox.length) ? '<span class="off' + (o.band === false ? ' nb' : '') + '">Offline</span>' : '';
-  return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
+  return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + (S.notBacked && ui.route !== 'deadletters' && ui.route !== 'auth' ? '<div class="nbk" data-a="deadletters" role="button">' + S.notBacked + ' not backed up</div>' : '') + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
     (o.tab === false ? '' : tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err ? '<div class="errbar' + (o.sheet ? ' top' : '') + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
 }
 function tabbar(active) {
@@ -728,11 +728,15 @@ function noteSaveSync() {
   if (ts) ts.hidden = !val('th_note').trim();
   Array.prototype.forEach.call(document.querySelectorAll('[data-a^="thcm:"]'), function (el) { el.hidden = !val('th_cm_' + el.getAttribute('data-a').split('|')[1]).trim(); });
 }
-// Drops the recording unsent: a Save of its own field is already underway.
-function stopRec() {
-  if (!ui.rec) return Promise.resolve();
+// Stops the live recording and KEEPS it: whatever interrupted (a Save, a spoken reply, a recorder error) never throws audio
+// away, only the person's Cancel / Discard does. Nothing is submitted; the words go to the draft where the recording began.
+async function stopRec() {
+  var r = ui.rec; if (!r) return;
   ui.rec = null;
-  return St.native.speechCancel();
+  await r.started;
+  var to = r.field === 'talk' ? ui.talk && { field: ui.talk.field, key: ui.talk.dkey } : r.field === 'vm' ? { field: 'ins_msg', key: r.key } : r.key ? r : looseClipTarget() || r;
+  await St.keepRecording({ field: to && to.field, key: to && to.key, dur: r.t0 ? Math.round((Date.now() - r.t0) / 1000) : null });
+  guard(recoverClips)(true); // not awaited: the upload must not hold up what interrupted
 }
 // While a field records, the whole screen is the recording: what was already typed, the full live transcript, the level and
 // Cancel / Insert / Done (Insert only where Done would also submit). Voice mode and Talk have their own screens.
@@ -800,6 +804,7 @@ async function finishRec(submit) {
   }
   // The clip goes only once its words are on disk.
   if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } }
+  await refreshClips(); // a server that sent no receipt leaves the clip listed
   if (text && here && submit && rec.go) micSend(rec.go, key, f);
 }
 // Runs a dictated field's submit button. The surface is checked again because saving the clip took time: one he has left keeps the
@@ -819,6 +824,13 @@ function addToDraft(key, field, text) {
   St.persist();
   if (field === 'vchg' && key.indexOf('fightdetail:') === 0) vcMirror(key.slice(12), dr.d[field]);
 }
+// Words nobody is there to send (the surface closed, or something interrupted the turn): saved in the field's draft, and only
+// then is the clip let go.
+async function lateWords(key, field, text, id) {
+  addToDraft(key, field, text);
+  render();
+  try { await St.persistNow(); await St.clipDone(id); } finally { St.clipRelease(id); }
+}
 // Clips the page never got words back for (it died mid-upload, or the upload failed): transcribe and put them in their draft.
 // ui.clips mirrors the kept clips whose upload is not running, so the fight detail can offer Retry / Discard for them.
 async function refreshClips() { ui.clips = await St.strandedClips(); render(); }
@@ -834,10 +846,13 @@ function clipRetryArm() {
 }
 // Where the words of a recording with no surface of its own go (a shell orphan, a restored one): the newest fight's note.
 function newestFight() { var marks = L('fight_markers').slice().sort(function (a, b) { return C.ms(a.at) - C.ms(b.at); }); return marks[marks.length - 1]; }
+// Reports to the box what this phone holds; anything the box turns out to lack is put back in the list and uploaded.
+async function durableSweep() { if (await St.checkin()) await recoverClips(true); }
 function looseClipTarget() { var last = newestFight(); return last ? { field: 'more', key: 'fightdetail:' + last.id } : null; }
 async function recoverClips(auto) {
   if (recovering || ui.busy || !S.session) { if (auto) clipRetryArm(); return; }
-  recovering = true;
+  var done;
+  recovering = new Promise(function (r) { done = r; });
   var thrown = false;
   try {
     // A clip the shell kept with no surface (the page died before saving it) goes to the newest fight's note draft.
@@ -847,7 +862,11 @@ async function recoverClips(auto) {
     for (var i = 0; i < clips.length; i++) {
       var c = clips[i], text;
       if (auto && emptyClips[c.id]) continue;
-      try { text = await St.uploadClip(c); } catch (e) { thrown = true; St.logErr('voice clip', e); if (ui.clipRetry === c.id) showErr('Couldn\u2019t transcribe'); continue; } // a tapped Retry that fails says so
+      if (!St.clipTake(c.id)) continue; // a stop took it over since the list was read
+      try {
+      // Its words are saved and only the receipt is missing: upload again, insert nothing.
+      if (c.placed) { try { await St.uploadClip(c); } catch (e) { thrown = true; St.logErr('voice clip', e); } St.clipRelease(c.id); continue; }
+      try { text = (await St.uploadClip(c)).text; } catch (e) { thrown = true; St.logErr('voice clip', e); if (ui.clipRetry === c.id) showErr('Couldn\u2019t transcribe'); continue; } // a tapped Retry that fails says so
       if (!text) { emptyClips[c.id] = true; if (ui.clipRetry === c.id) showErr('No words heard'); continue; }
       delete emptyClips[c.id]; // kept: only Discard drops a clip with no words
       {
@@ -859,16 +878,18 @@ async function recoverClips(auto) {
       await St.clipDone(c.id);
       // Only a Retry he tapped sends. The timer, a relaunch and coming back online fill the box: nobody is there to expect a send.
       if (shown && c.go && ui.clipRetry === c.id) micSend(c.go, c.key, c.field);
+      } finally { St.clipLet(c.id); }
     }
   } finally {
-    recovering = false;
+    recovering = null;
+    done();
     if (thrown) clipRetryArm(); else { if (clipRetryTimer) clearTimeout(clipRetryTimer); clipRetryTimer = null; clipRetryN = 0; }
     await refreshClips();
   }
 }
 // Retry / Discard for the clips of the draft on screen (a clip whose upload failed stays kept until one of them is chosen).
 function clipsHtml() {
-  var mine = ui.clips.filter(function (c) { return c.key === draftKey(); });
+  var mine = ui.clips.filter(function (c) { return c.key === draftKey() && !c.placed; }); // placed ones are on the Not sent screen
   if (!mine.length) return '';
   return '<section class="vclip"><p class="lab">Voice note &middot; Not sent</p>' + mine.map(function (c) {
     var spin = ui.clipRetry === c.id;
@@ -877,8 +898,17 @@ function clipsHtml() {
 }
 // Bare "0:42 · 3:41pm": length when known (clips imported from the shell have none) and when it was recorded (the id starts with that time).
 function clipLabel(c) {
-  var t = fmtTime(+String(c.id).split('-')[0]);
+  var t = fmtTime(c.at || +String(c.id).split('-')[0]);
   return c.dur == null ? t : Math.floor(c.dur / 60) + ':' + ('0' + (c.dur % 60)).slice(-2) + ' \u00b7 ' + t;
+}
+// The same pair on the Not sent screen, one card per waiting recording.
+function clipCards() {
+  return S.lost.map(function (seq) {
+    return '<div class="card"><p class="meta">Voice note &middot; Missing &middot; No. ' + seq + '</p><p><span class="lnk" data-a="lostdismiss:' + seq + '">Dismiss</span></p></div>';
+  }).join('') + ui.clips.map(function (c) {
+    var spin = ui.clipRetry === c.id;
+    return '<div class="card"><p class="meta">Voice note &middot; ' + clipLabel(c) + '</p><div class="pair"><span class="save' + (spin ? ' busy' : '') + '" data-a="clipretry:' + c.id + '">' + (spin ? '<span class="spin"></span>' : 'Retry') + '</span><span class="ghost" data-a="clipdrop:' + c.id + '">Discard</span></div></div>';
+  }).join('');
 }
 function clipDropSheet() {
   var c = ui.clips.filter(function (x) { return x.id === ui.sheet.id; })[0];
@@ -1435,10 +1465,10 @@ function noteStamp(ms) { return fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fm
 // Writes the server refused, shown as plain text with an export control and a per-entry Dismiss (the only way one is ever removed).
 SCREEN.deadletters = function () {
   return phone('p2 dl', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Not sent</h2></div></header>' +
-    '<div class="dlist">' + S.deadLetters.map(function (d) {
+    '<div class="dlist">' + clipCards() + S.deadLetters.map(function (d) {
       return '<div class="card"><p class="meta">' + esc(d.entry.table) + ' &middot; ' + esc(d.entry.op) + ' &middot; ' + esc(fmtStamp(d.at)) + '</p><p class="meta">' + esc(d.error) + '</p><pre>' + esc(JSON.stringify(d.entry.row || d.entry.patch, null, 1)) + '</pre>' +
         '<p><span class="lnk" data-a="dldismiss:' + esc(d.id) + '">Dismiss</span></p></div>';
-    }).join('') + '</div><div class="save" data-a="dlexport">Export</div>');
+    }).join('') + '</div>' + (S.deadLetters.length ? '<div class="save" data-a="dlexport">Export</div>' : ''), { sheet: ui.sheet && ui.sheet.type === 'clipdrop' ? clipDropSheet() : '' });
 };
 function fmtStamp(iso) { return new Date(iso).toLocaleString(); }
 // Every recording the shell kept in the last 30 days, newest first. Read from the shell each time the screen opens and held only
@@ -1722,7 +1752,7 @@ function upWrite() {
     if (u.done_at && !(last.kind === 'edited' && C.ms(u.updated_at) - C.ms(last.at) < 600000)) upLog(u, 'edited');
   }
   // Words dictated while the screen was away arrive as a draft (addToDraft); they are on the record now, so the draft goes.
-  if (S.priv.drafts[k]) { delete S.priv.drafts[k]; changed = true; }
+  if (S.priv.drafts[k]) { delete S.priv.drafts[k]; changed = true; St.privDelete('drafts/' + k); }
   if (changed) St.persist();
 }
 // The chat spotted him upset (answer.upsetStart, from a hidden <upset> block): a quick upset, check-ins on, made once per id.
@@ -1997,7 +2027,7 @@ function upFinish(u) {
 var vcTimer = 0;
 function vcMirror(id, text) {
   var cur = S.priv.viewChange[id];
-  if (!text.trim()) { if (cur) { delete S.priv.viewChange[id]; St.persist(); } return; }
+  if (!text.trim()) { if (cur) { delete S.priv.viewChange[id]; St.persist(); St.privDelete('viewChange/' + id); } return; }
   if (cur && cur.text === text) return;
   S.priv.viewChange[id] = { text: text, at: Date.now() };
   St.persist();
@@ -3369,10 +3399,12 @@ async function vmListen() {
 async function vmEndTurn() {
   var v = ui.vm;
   if (!v || !(ui.rec && ui.rec.field === 'vm')) return;
-  var meta = { field: 'ins_msg', key: draftKey(), dur: ui.rec.t0 ? Math.round((Date.now() - ui.rec.t0) / 1000) : null }, text;
+  var meta = { field: 'ins_msg', key: draftKey(), dur: ui.rec.t0 ? Math.round((Date.now() - ui.rec.t0) / 1000) : null }, text, turn = ui.turn = {};
   ui.rec = null; v.busy = true; ui.busy = 'vm'; render();
   try { text = (await St.transcribe(meta)).trim(); } catch (e) { v.fail = 'clip'; await refreshClips(); throw e; } finally { ui.busy = null; v.busy = false; render(); }
-  if (ui.vm !== v) { if (text) addToDraft(meta.key, 'ins_msg', text); if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } } return; } // closed meanwhile: his words wait in the draft
+  if (meta.dup) { render(); return; }
+  if (turn.cut && text) { await lateWords(meta.key, 'ins_msg', text, meta.id); return; }
+  if (ui.vm !== v) { if (text) return lateWords(meta.key, 'ins_msg', text, meta.id); if (meta.id) { try { await St.persistNow(); await St.clipDone(meta.id); } finally { St.clipRelease(meta.id); } } return; } // closed meanwhile: his words wait in the draft
   if (!text) { v.fail = 'clip'; await refreshClips(); throw new Error('No words heard'); }
   return vmSend(v, text, meta.id);
 }
@@ -3392,11 +3424,11 @@ async function vmSend(v, text, clipId) {
 async function vmRetry() {
   var v = ui.vm; if (!v || !v.fail) return;
   if (v.fail === 'ask') { v.fail = null; v.asking = true; v.streamDone = false; v.shown = ''; v.pos = 0; v.mute = false; vmStopAudio(v); render(); try { await ACT.insretry(); } finally { v.asking = false; v.streamDone = true; if (ui.vm === v) { v.fail = insFail[v.id] ? 'ask' : null; render(); vmAfter(v); } } return; }
-  var clips = await St.strandedClips(), c = clips.filter(function (x) { return x.field === 'ins_msg' && x.key === draftKey(); })[0];
+  var clips = await St.strandedClips(), c = clips.filter(function (x) { return x.field === 'ins_msg' && x.key === draftKey() && !x.placed; })[0];
   if (!c) { v.fail = null; render(); return vmListen(); }
   v.fail = null; v.busy = true; ui.busy = 'vm'; render();
   var text;
-  try { text = (await St.uploadClip(c)).trim(); } catch (e) { v.fail = 'clip'; throw e; } finally { ui.busy = null; v.busy = false; render(); }
+  try { text = (await St.uploadClip(c)).text.trim(); } catch (e) { v.fail = 'clip'; throw e; } finally { ui.busy = null; v.busy = false; render(); }
   if (!text) { v.fail = 'clip'; render(); throw new Error('No words heard'); } // the clip stays kept with Retry, as everywhere else
   return vmSend(v, text, c.id);
 }
@@ -4670,7 +4702,7 @@ SCREEN.more = function () {
   function row(label, a) { return '<div class="srow" data-a="' + a + '"><span>' + label + '</span>' + ic('chevr', 'sm') + '</div>'; }
   return phone('p2 s4 ur', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>More</h2></div></header>' +
     '<section><p class="lab">Truths</p>' + tr + '</section>' +
-    row('Cycle', 'go:cycle') + row('Raise issue', 'go:issues') + row('Dropped', 'go:dropped') + row('Settings', 'go:settings') + (S.deadLetters.length ? row('Not sent', 'go:deadletters') : ''));
+    row('Cycle', 'go:cycle') + row('Raise issue', 'go:issues') + row('Dropped', 'go:dropped') + row('Settings', 'go:settings') + (S.deadLetters.length || S.notBacked || ui.clips.length || S.lost.length ? row('Not sent', 'go:deadletters') : ''));
 };
 
 // What's new: every entry of cycle-updates.js, newest first, 30 at a time (the sentinel loads the next 30), as a bulleted list under one
@@ -5423,7 +5455,7 @@ function saveDraft(k) {
   var all = S.priv.drafts, had = all[k];
   // Only strings count: a fight's default intensity or an untouched chip is not something typed.
   var has = Object.keys(ui.d).some(function (f) { return typeof ui.d[f] === 'string' && ui.d[f].trim(); });
-  if (!has) { if (had) { delete all[k]; St.persist(); } return; }
+  if (!has) { if (had) { delete all[k]; St.persist(); St.privDelete('drafts/' + k); } return; }
   var name = currentScreen(), dr = { d: ui.d, ui: {} };
   (DRAFT_UI[name] || []).forEach(function (f) { dr.ui[f] = ui[f]; });
   if (ui.sheet && ui.sheet.type === 'newtodo') dr.sheet = ui.sheet;
@@ -5433,12 +5465,19 @@ function saveDraft(k) {
   St.persist(); // not savePriv: its emit() re-renders, and this runs inside render()
 }
 // A save worked: the draft is spent. Call after validation, while ui.route / ui.sheet still name the surface.
-function draftSent(k) { k = k || draftKey(); if (k && S.priv.drafts[k]) { delete S.priv.drafts[k]; St.persist(); } }
+function draftSent(k) { k = k || draftKey(); if (k && S.priv.drafts[k]) { delete S.priv.drafts[k]; St.persist(); St.privDelete('drafts/' + k); } }
+// A recording whose screen has gone (a notification, back, a closed sheet) is stopped; its words go to the draft it began in.
+// Deferred: this is called from inside render().
+function stopStrayRec() {
+  var r = ui.rec;
+  if (r && r.orig !== undefined && !r.stopping && r.key && draftKey() !== r.key) setTimeout(function () { if (ui.rec === r && !r.stopping && draftKey() !== r.key) guard(recStop)(false); });
+}
 // Runs at the top of render(). Same surface: keep an existing draft current (chips, steppers change without an input
 // event). New surface: seed over whatever the opener put in ui.d, so an unsaved edit beats the row's stored text.
 // Only emptying the fields discards a draft. A tab tap or a new chat swaps in a fresh empty ui.d on the same surface:
 // that one is seeded from the draft, never saved over it.
 function syncDraft() {
+  stopStrayRec();
   var k = draftKey(), wiped = ui.d !== ui.dobj && !Object.keys(ui.d).some(function (f) { return typeof ui.d[f] === 'string' && ui.d[f].trim(); });
   if (k === ui.dkey && !wiped) { if (k && S.priv.drafts[k]) saveDraft(k); ui.dobj = ui.d; return; }
   ui.dkey = k;
@@ -5649,7 +5688,7 @@ function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.t
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
-window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
+window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
 window.addEventListener('offline', function () { if (ui.ready) render(); });
 St.on(function () {
   if (pendingRoute && ui.ready && S.session && S.couple) { var pr = pendingRoute; pendingRoute = null; guard(applyRoute)(pr); }
@@ -5806,11 +5845,13 @@ async function talkHalt(t, quiet) {
   if (!(ui.rec && ui.rec.field === 'talk')) return;
   ui.rec = null; t.listen = false;
   if (ui.talk === t) render(); // else the mic stays lit after typing or backgrounding
-  var h = (await St.transcribe()).trim();
+  var meta = talkMeta(t), h = (await St.transcribe(meta)).trim();
   // `quiet` (typing took over): keep the words but stay on the pill, since Retry/Use my words would replace the field being typed in.
-  if (h) { t.msgs.push({ role: 'user', text: h }); t.failed = !quiet; talkSave(t); }
+  if (h) { t.msgs.push({ role: 'user', text: h }); t.failed = !quiet; await talkSave(t); await St.clipDone(meta.id); }
   if (ui.talk === t) render();
 }
+// A Talk turn's clip belongs to the field Talk was opened from: if the turn is never heard, a Retry files it there.
+function talkMeta(t) { return { field: t.field, key: t.dkey, quiet: true }; }
 // Begin a listening turn (native only). Cuts any speech first; the tap that got here is the user gesture.
 async function talkListen() {
   var t = ui.talk;
@@ -5826,11 +5867,14 @@ async function talkEndTurn() {
   var t = ui.talk;
   if (!t || !(ui.rec && ui.rec.field === 'talk')) return;
   ui.rec = null; t.listen = false; t.pending = true; render();
-  var h;
-  try { h = (await St.transcribe()).trim(); } catch (e) { t.pending = false; if (ui.talk === t) render(); throw e; }
+  var h, meta = talkMeta(t), turn = ui.turn = {};
+  try { h = (await St.transcribe(meta)).trim(); } catch (e) { t.pending = false; await refreshClips(); if (ui.talk === t) render(); throw e; }
+  if (turn.cut && h) { await lateWords(meta.key, meta.field, h, meta.id); t.pending = false; if (ui.talk === t) render(); return; }
+  // Saved in the conversation before the clip is let go, including when Talk was closed meanwhile.
+  if (h) { t.msgs.push({ role: 'user', text: h }); await talkSave(t); await St.clipDone(meta.id); }
   if (ui.talk !== t) return;
   t.pending = false;
-  if (h) await talkSend(h, false); else render();
+  if (h) await talkSend('', false); else render();
 }
 // One request. A failure keeps the user's turn on screen with Retry; a stale answer (Closed meanwhile) is dropped.
 async function talkSend(text, finish) {
@@ -5851,12 +5895,12 @@ async function talkSend(text, finish) {
   return talkSpeak(t, r.reply);
 }
 // Speak the reply, then listen again. No speechSynthesis, an error, or an `end` that never comes all land on idle with the
-// mic tappable and no error: the text is on screen regardless. Any recording is cancelled (awaited) first because it holds the audio session.
+// mic tappable and no error: the text is on screen regardless. A live recording is stopped and kept (awaited) first because it holds the audio session.
 async function talkSpeak(t, text) {
   var ss = window.speechSynthesis;
   if (!St.hasNative || !ss || typeof SpeechSynthesisUtterance === 'undefined') return;
   var id = ++t.spk;
-  await St.native.speechCancel();
+  await stopRec();
   if (ui.talk !== t || t.spk !== id) return;
   var voice = talkPickVoice(await talkVoices(ss));
   if (ui.talk !== t || t.spk !== id) return;
@@ -6451,7 +6495,8 @@ var ACT = {
     return St.hasNative ? St.native.share({ filename: 'cycle-not-sent.json', text: text }) : St.native.copy(text);
   }),
   // Drops one refused write on the person's tap; once none are left the screen has nothing to show, so it goes back.
-  dldismiss: function (id) { St.dismissDeadLetter(id); if (!S.deadLetters.length) back(); else render(); },
+  dldismiss: function (id) { St.dismissDeadLetter(id); if (!S.deadLetters.length && !ui.clips.length && !S.lost.length) back(); else render(); },
+  lostdismiss: function (seq) { var kept = St.dismissLost(+seq); if (!S.deadLetters.length && !ui.clips.length && !S.lost.length) back(); else render(); return kept; },
   updopen: function (i) { ui.updOpen = ui.updOpen === +i ? -1 : +i; render(); },
   back: back,
   go: function (r) {
@@ -6583,17 +6628,18 @@ var ACT = {
   clipretry: guard(async function (id) {
     if (ui.clipRetry) return;
     ui.clipRetry = id; render();
-    try { await recoverClips(); } finally { ui.clipRetry = null; render(); }
+    // A background pass may be mid-upload: wait for it with the spinner up, then run the retry he asked for.
+    try { while (recovering) await recovering; await recoverClips(); } finally { ui.clipRetry = null; render(); }
   }),
   qtip: function (k) { ui.sheet = { type: 'qtip', k: k }; render(); },
   clipdrop: function (id) { ui.sheet = { type: 'clipdrop', id: id }; render(); },
-  clipdropgo: guard(async function (id) { await St.clipDone(id); ui.sheet = null; await refreshClips(); }),
+  clipdropgo: guard(async function (id) { ui.sheet = null; ui.clips = ui.clips.filter(function (c) { return c.id !== id; }); render(); await St.clipDiscard(id); await refreshClips(); }),
   // Talk: open from a note field (restoring this fight's saved conversation), and the controls inside it.
   talk: guard(async function (field) {
     var fid = talkFid(), key = talkStoreKey(fid), sc = document.querySelector('.scr');
     var saved = JSON.parse((await St.kv.get(key)) || 'null') || { msgs: [], draft: null };
     var last = saved.msgs[saved.msgs.length - 1];
-    ui.talk = { field: field, key: key, route: ui.route, fid: fid, top: sc ? sc.scrollTop : 0, msgs: saved.msgs, draft: saved.draft, text: '', listen: false, speak: false,
+    ui.talk = { field: field, dkey: draftKey(), key: key, route: ui.route, fid: fid, top: sc ? sc.scrollTop : 0, msgs: saved.msgs, draft: saved.draft, text: '', listen: false, speak: false,
       pending: false, failed: !!last && last.role === 'user' && !saved.draft, finish: false, seq: 0, spk: 0 };
     render();
     if (St.hasNative && !ui.talk.failed) await talkListen();
@@ -6636,9 +6682,9 @@ var ACT = {
   notifoff: function () { ui.notif = false; render(); St.kv.set(notifKey(), '1'); },
   mode: function (m) { ui.mode = m; render(); },
   pwshow: function () { ui.pwShow = !ui.pwShow; render(); },
-  signin: guard(async function () { await St.signIn(ui.d.email, ui.d.password); ui.d = {}; render(); }),
+  signin: guard(async function () { await St.signIn(ui.d.email, ui.d.password); ui.d = {}; render(); guard(recoverClips)(); guard(durableSweep)(); }),
   signup: guard(async function () { await St.signUp(ui.d.email, ui.d.password); ui.d = {}; render(); }),
-  signout: guard(async function () { await St.signOut(); ui.route = 'home'; ui.stack = []; ui.d = {}; render(); }),
+  signout: guard(async function () { await St.signOut(); ui.route = 'home'; ui.stack = []; ui.d = {}; ui.clips = []; render(); }),
   create: guard(async function () {
     if (!ui.d.name) throw new Error('Name needed');
     ui.code = await St.createCouple(ui.d.name, Intl.DateTimeFormat().resolvedOptions().timeZone); render();
@@ -6958,7 +7004,8 @@ var ACT = {
     ui.sheet = null;
     back(); // first: rendering the detail of a deleted upset bounces Home
     S.priv.upsets = S.priv.upsets.filter(function (x) { return x.id !== id; });
-    ['upset:' + id, 'upsetdetail:' + id].forEach(function (k) { delete S.priv.drafts[k]; });
+    ['upset:' + id, 'upsetdetail:' + id].forEach(function (k) { delete S.priv.drafts[k]; St.privDelete('drafts/' + k); });
+    St.privDelete('upsets/' + id);
     St.savePriv(); St.reschedule(); // the follow-up notification is no longer wanted, so reschedule cancels it
   }),
   upfo: function (o) { ui.d.upfo = o; render(); },
@@ -6991,6 +7038,7 @@ var ACT = {
     if (S.priv.vents.some(function (x) { return x.id === id; })) S.priv.vents = S.priv.vents.filter(function (x) { return x.id !== id; });
     else St.patch('fight_vents', id, { deleted_at: nowIso() });
     delete S.priv.ventFollow[id];
+    St.privDelete('vents/' + id); St.privDelete('ventFollow/' + id);
     St.savePriv(); St.reschedule();
     render();
   }),
@@ -7161,10 +7209,10 @@ var ACT = {
     var p = S.priv.paused.filter(function (x) { return x.id === pid; })[0];
     if (!p) throw new Error('To-do is gone');
     createTodo(p.f, p.who, p.at > now() ? p.at : null);
-    S.priv.paused.splice(S.priv.paused.indexOf(p), 1); St.savePriv(); render();
+    S.priv.paused.splice(S.priv.paused.indexOf(p), 1); St.privDelete('paused/' + p.id); St.savePriv(); render();
   }),
   pausedcancel: guard(function (pid) {
-    S.priv.paused = S.priv.paused.filter(function (x) { return x.id !== pid; }); St.savePriv(); render();
+    S.priv.paused = S.priv.paused.filter(function (x) { return x.id !== pid; }); St.privDelete('paused/' + pid); St.savePriv(); render();
   }),
   // created_at is the delivery time and cannot change on a row (DB guard), so Send now replaces the to do through the
   // normal create route (the Send hold applies to a partner-bound one). Created first so a throw leaves the old one.
@@ -7948,19 +7996,28 @@ window.cycleNative = {
   ready: function () { while (ui.ready && routeQ.length) guard(applyRoute)(routeQ.shift()); },
   pushToken: function (t) { St.setPushToken(t); },
   shake: function (png) { if (ui.ready) openGripe(png); },
-  // The shell heard speech and then silence (also sent when the app is backgrounded mid-recording; the clip is kept for the
-  // stop). Only Talk acts on it; a dictated field waits for its mic tap.
+  // The shell heard speech and then silence. Only Talk and voice mode act on it; a dictated field waits for its mic tap.
   speechSilence: function () { if (ui.rec && ui.rec.field === 'talk') guard(talkEndTurn)(); else if (ui.rec && ui.rec.field === 'vm') guard(vmEndTurn)(); },
+  // A call, Siri, an alarm, an unplugged headset or backgrounding ended the recording (the shell keeps the file). It sends
+  // speechSilence first, which has already started a Talk or voice-mode turn, so that turn is marked here: the flag is read
+  // after its speech.stop, which cannot answer before this call has run. Either way the words go to the draft, never sent.
+  speechInterrupted: function () {
+    if (ui.turn) ui.turn.cut = true;
+    if (!ui.rec) return;
+    if (ui.talk) ui.talk.listen = false;
+    var kept = stopRec(); render(); // stopRec drops ui.rec before its first await, so this repaint has no timer or meter
+    return kept.catch(function (e) { St.logErr('speech interrupted', e); showErr(plain(e)); });
+  },
   speechLevel: hearLevel, // the mic's level in dB while recording (shell 6+; older shells never call it)
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
-  speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm'; ui.rec = null; if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return St.native.speechCancel().then(recoverClips).catch(function (e) { St.logErr('speech error', e); }); }, // the recorder is already stopped: this only lets the kept audio be picked up
-  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv().then(St.fightPoints); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
+  speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm', kept = stopRec(); if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return kept.then(function () { return recoverClips(true); }).catch(function (e) { St.logErr('speech error', e); }); }, // stopping releases the file, so it is saved here or by the orphan sweep
+  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv().then(St.fightPoints); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 
 // ---- boot --------------------------------------------------------------------------------------------------------------
-St.boot().then(function () { St.shellVersion().then(function (n) { ui.shell = n; if (ui.ready) render(); }); return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); guard(St.flushComplaints)(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)();
+St.boot().then(function () { St.shellVersion().then(function (n) { ui.shell = n; if (ui.ready) render(); }); return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); guard(St.flushComplaints)(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)();
   // No realtime channel: poll while visible (cursor-based, so a quiet poll is 9 tiny GETs), plus the
   // 15s repaint that moves countdowns and promotes a held item to "ready".
   setInterval(function () { if (document.visibilityState === 'visible' && S.session) St.sync(); }, 5000);

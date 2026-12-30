@@ -88,7 +88,7 @@ async function open(opts = {}) {
       if (box.delay) await new Promise((r) => setTimeout(r, box.delay));
       if (!box.net) return route.abort();
       if (box.tstatus >= 500) return route.fulfill({ status: box.tstatus, contentType: 'application/json', body: '{"error":"down"}' });
-      return box.said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: box.said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
+      return box.said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: box.said, held: [new URL(req.url()).searchParams.get('clip')] }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
     }
     if (p === '/insights/tts') {
       box.tts.push(JSON.parse(req.postData()).text);
@@ -320,8 +320,11 @@ test('dictation: the recording Ask mic turns pink with a dark icon, like every o
 
 test('loss window, reload mid-upload: the kept clip is transcribed on the next boot and its words wait in the Ask box', async () => {
   const { context, page } = await open();
-  box.said = 'after the reload'; box.delay = 1500;
+  box.said = 'after the reload'; box.delay = 20000; // the first page must die before its reply
+  const asked = page.waitForRequest(/\/transcribe/);
   await dictate(page);
+  await asked;
+  await page.waitForTimeout(100); // the fake box has read the delay by now
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 1);
   box.delay = 0;
   const next = await relaunch(context, page);
@@ -446,7 +449,7 @@ test('voice mode: a Retry the box hears no words in keeps the clip', async () =>
   await voiceTurn(page, 'retry me');
   await page.waitForSelector('[data-a="vmretry"]');
   box.tstatus = 200; box.said = '';
-  await Promise.all([page.waitForResponse((r) => r.url().endsWith('/transcribe') && r.status() === 422), page.click('[data-a="vmretry"]')]);
+  await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === '/transcribe' && r.status() === 422), page.click('[data-a="vmretry"]')]);
   await page.waitForSelector('text=No words heard');
   await page.waitForSelector('[data-a="vmretry"]');
   assert.equal(await clips(page), 1);

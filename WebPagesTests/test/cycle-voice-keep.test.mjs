@@ -103,13 +103,13 @@ async function open(opts = {}) { // opts: shell (the shell version app.info repo
   await context.route('https://x.test/**', (route) => route.abort());
   await context.route('https://box.test/backup', (route) => route.fulfill({ status: 404, body: '' })); // an unrouted pull would race the boot and could replace the local priv
   uploads = 0;
-  await context.route('https://box.test/transcribe', async (route) => {
+  await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, async (route) => {
     uploads++;
     if (hang) return; // never answers, like a box that is down behind the Funnel
     if (delay) await new Promise((r) => setTimeout(r, delay));
     if (status === 0) return route.abort(); // offline
     if (status >= 500) return route.fulfill({ status, contentType: 'application/json', body: '{"error":"down"}' });
-    return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
+    return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said, held: [new URL(route.request().url()).searchParams.get('clip')] }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
   });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });
@@ -348,6 +348,8 @@ test('Discard asks first: Keep leaves the clip, Discard drops it without uploadi
   await page.click('[data-a="clipdrop:1794334226134-a"]');
   await page.click('[data-a="clipdropgo:1794334226134-a"]');
   await page.waitForFunction(() => !document.querySelector('.vclip') && !document.querySelector('.bs.cf'));
+  // The row goes on the tap; the clip goes once its number is recorded as cancelled.
+  for (let i = 0; i < 100 && (await kept(page)).length; i++) await page.waitForTimeout(50);
   assert.deepEqual(await kept(page), []);
   await context.close();
 });
@@ -425,8 +427,8 @@ test('a clip the box heard no words in is not retried by the timer, and stays ke
   await toFight(page);
   await page.waitForSelector('.vclip [data-a^="clipretry"]');
   await page.waitForFunction(() => document.querySelector('.vclip'));
+  while (!uploads) await new Promise((r) => setTimeout(r, 50)); // the card is drawn before the upload goes out
   const n = uploads;
-  assert.ok(n >= 1);
   await page.waitForTimeout(1500);
   assert.equal(uploads, n, 'no timer-driven upload of a 422 clip');
   assert.equal((await kept(page)).length, 1);
@@ -452,7 +454,7 @@ test('2026-12-27: an old clip retrying on the timer never takes the recording in
 
 test('two changes to the saved clips at once both hold: neither writes back a stale list', async () => {
   const { context, page } = await open({ shell: 4, clips: ['a', 'b', 'c'].map((id) => ({ ...strand, id })), status: 502 });
-  await page.evaluate(() => Promise.all([CycleStore.clipDone('a'), CycleStore.clipDone('b')]));
+  await page.evaluate(() => Promise.all([CycleStore.clipDiscard('a'), CycleStore.clipDiscard('b')]));
   assert.deepEqual((await kept(page)).map((c) => c.id), ['c']);
   await context.close();
 });
@@ -818,16 +820,16 @@ test('shell 4: an orphan is acked (which deletes it there) only after it is save
   await context.close();
 });
 
-test('Talk with no words heard: shell 5 is not told to delete the file, shell 6 moves it to the kept folder', async () => {
-  for (const [shell, disk, acks] of [[5, 1, 0], [6, 0, 1]]) {
+test('Talk with no words heard: the recording is saved on the phone before the shell is told it may let go', async () => {
+  for (const shell of [5, 6]) {
     const { context, page } = await open({ shell });
     await page.waitForSelector('[data-a="tab:progress"]');
     const r = await page.evaluate(async () => {
       await CycleStore.native.speechStart();
-      const text = await CycleStore.transcribe();
-      return { text, disk: JSON.parse(localStorage.getItem('mock:disk')).length, acks: window.__bridge.filter((c) => c === 'speech.ack').length };
+      const text = await CycleStore.transcribe({ field: 'more', key: 'fightdetail:fp', quiet: true });
+      return { text, kept: JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length, acks: window.__bridge.filter((c) => c === 'speech.ack').length };
     });
-    assert.deepEqual(r, { text: '', disk, acks }, 'shell ' + shell);
+    assert.deepEqual(r, { text: '', kept: 1, acks: 1 }, 'shell ' + shell);
     await context.close();
   }
 });

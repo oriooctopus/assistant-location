@@ -11,6 +11,8 @@ import './cycle-load.mjs';
 const webDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../CycleApp/web');
 
 // ---- store-level cases (vm harness as in cycle-backup.test.mjs) ----
+// One user per load: an earlier store's late write would otherwise reach the next case through the shared localStorage.
+let loads = 0;
 function load(getStatus, remote, priv) {
   const calls = [];
   const store = {};
@@ -18,14 +20,17 @@ function load(getStatus, remote, priv) {
   globalThis.window = globalThis;
   globalThis.window.CYCLE_CONFIG = { supabaseUrl: 'https://x.test', supabaseAnonKey: 'k', boxUrl: 'https://box.test' };
   globalThis.fetch = async (url, o) => {
+    // These cases are about a server from before private records: that route does not exist there.
+    if (url.includes('/priv/records')) return { status: 404, ok: false };
     calls.push(o.method + ' ' + url + (o.method === 'PUT' ? ' ' + o.body : ''));
     if (o.method === 'GET') return { status: getStatus, ok: getStatus === 200, text: async () => JSON.stringify(remote) };
     return { status: 200, ok: true };
   };
   vm.runInThisContext(fs.readFileSync(path.join(webDir, 'cycle-store.js'), 'utf8') + '\n;globalThis.__store = CycleStore;', { filename: 'cycle-store.js' });
   const st = globalThis.__store;
-  st.S.session = { access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { id: 'u1' } };
+  st.S.session = { access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { id: 'u' + ++loads } };
   st.S.priv = priv;
+  st.S.loaded = true; // as in the app: nothing syncs before the person's data has loaded
   return { st, calls };
 }
 const EMPTY = { fights: [], nudges: [], nudge_sends: [], prefs: {}, queued: [], drafts: {} };

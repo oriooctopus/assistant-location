@@ -116,7 +116,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.route('**/cycle.css', (r) => r.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://x.test/**', (r) => srv.handle(uid, r));
     // srv.said is what the box hears; everything else on it is refused, as when offline.
-    await context.route('https://box.test/**', (r) => (r.request().url().endsWith('/transcribe') ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: srv.said }) }) : r.abort()));
+    await context.route('https://box.test/**', (r) => (new URL(r.request().url()).pathname === '/transcribe' ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: srv.said, held: [new URL(r.request().url()).searchParams.get('clip')] }) }) : r.abort()));
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e));

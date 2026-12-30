@@ -74,7 +74,7 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
     const sent = [];
     await context.route('https://box.test/**', (route) => route.abort());
-    await context.route('https://box.test/transcribe', (route) => said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' }));
+    await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, (route) => said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said, held: [new URL(route.request().url()).searchParams.get('clip')] }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' }));
 
     await context.route('https://x.test/**', (route) => {
       const rq = route.request();

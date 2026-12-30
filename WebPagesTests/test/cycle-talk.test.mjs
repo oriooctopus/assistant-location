@@ -89,8 +89,8 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     await context.route('https://box.test/checkins**', (route) => route.fulfill({ status: 404, headers: { 'Access-Control-Allow-Origin': '*' }, body: '' }));
     const posts = [];
     said = ''; // what the person said into the next clip; the box's /transcribe answers with it ('' = no speech, 422)
-    await context.route('https://box.test/transcribe', (route) => said
-      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) })
+    await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, (route) => said
+      ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said, held: [new URL(route.request().url()).searchParams.get('clip')] }) })
       : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' }));
     await context.route('https://box.test/talk', async (route) => {
       posts.push(route.request().postDataJSON());
@@ -169,7 +169,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.evaluate(() => window.__spoken[0].text), 'Tell me more.');
     await stateIs(page, 'speaking');
     // Ordering: the audio session is stopped (awaited) before the reply is spoken, and listening restarts only after it ends.
-    assert.deepEqual(await bridge(page), ['speech.start', 'speech.stop', 'speech.cancel']);
+    assert.deepEqual(await bridge(page), ['speech.start', 'speech.stop']); // never cancel: that is Discard's alone
     await page.evaluate(() => window.__spoken[0].onend());
     await page.waitForFunction(() => window.__bridge.filter((c) => c === 'speech.start').length === 2);
     await stateIs(page, 'listening');
@@ -179,7 +179,7 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
   test('native: silence with nothing said (422 no speech) goes back to idle and sends nothing; the clip is uploaded as audio/mp4 with the bearer', async () => {
     const { context, page, posts } = await open({ native: true });
     const uploads = [];
-    await context.route('https://box.test/transcribe', (route) => { const r = route.request(); uploads.push({ type: r.headers()['content-type'], auth: r.headers().authorization }); return route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' }); });
+    await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, (route) => { const r = route.request(); uploads.push({ type: r.headers()['content-type'], auth: r.headers().authorization }); return route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' }); });
     await logFight(page);
     await openTalk(page);
     await page.waitForFunction(() => window.__bridge.includes('speech.start'));

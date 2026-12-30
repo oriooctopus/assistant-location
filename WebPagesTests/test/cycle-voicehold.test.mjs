@@ -51,10 +51,10 @@ async function open() {
   await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
   await context.route('https://x.test/**', (route) => route.abort());
   uploads = 0;
-  await context.route('https://box.test/transcribe', async (route) => {
+  await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, async (route) => {
     uploads++;
     if (delay) await new Promise((r) => setTimeout(r, delay));
-    return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
+    return said ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: said, held: [new URL(route.request().url()).searchParams.get('clip')] }) }) : route.fulfill({ status: 422, contentType: 'application/json', body: '{"error":"no speech"}' });
   });
   const page = await context.newPage();
   page.on('pageerror', (e) => { throw e; });

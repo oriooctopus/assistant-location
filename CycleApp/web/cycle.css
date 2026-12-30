@@ -1842,3 +1842,13 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .sheetlayer .bs.aft h3{font-size:17px;min-width:0}
 /* The sheet also opens from To-dos and the fight page, where the .pts-scoped close button style doesn't reach. */
 .sheetlayer .bs.aft .xb{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid #5e5e5e;display:flex;align-items:center;justify-content:center;font-weight:700}
+
+/* Floats over the top of the header like .off, so showing it never pushes the title off the band. Its own dark fill keeps it
+   readable on the band and off it; z-index is above the band, which would otherwise take the tap. ::after makes a 44px target. */
+.nbk{position:absolute;left:50%;transform:translateX(-50%);top:calc(var(--st) - 16px);z-index:5;white-space:nowrap;background:#0a0a0a;border:1px solid var(--pk);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700;line-height:18px;color:var(--pk);cursor:pointer}
+.nbk::after{content:"";position:absolute;inset:-7px -4px}
+/* Not sent: waiting recordings and refused writes, one card each, spaced to the brief's minimums. */
+.dlist{display:flex;flex-direction:column;gap:16px;margin-bottom:24px}
+.dlist .card{border:1.5px solid var(--ln);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.45}
+.dlist pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:13px}
+.dlist .lnk{display:inline-flex;align-items:center;min-height:44px}

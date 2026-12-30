@@ -74,7 +74,7 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     }, { sd, raw: rawStorage, nat: native });
     await context.route('**/cycle.css', (route) => route.fulfill({ contentType: 'text/css', body: CSS }));
     await context.route('https://box.test/**', (route) => route.abort());
-    await context.route('https://box.test/transcribe', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: 'and then some' }) }));
+    await context.route(/^https:\/\/box\.test\/transcribe(\?|$)/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: 'and then some', held: [new URL(route.request().url()).searchParams.get('clip')] }) }));
     await context.route('https://x.test/**', async (route) => {
       const req = route.request(), u = new URL(req.url()), rec = { method: req.method(), url: req.url(), path: u.pathname.replace('/rest/v1/', ''), search: u.search, body: req.postData() ? JSON.parse(req.postData()) : null };
       sent.push(rec);
