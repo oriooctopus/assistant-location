@@ -199,26 +199,28 @@ describe('webkit', { skip: !haveWebkit }, () => {
     await page.waitForFunction(() => /boom/.test(document.querySelector('.errbar').textContent), null, { timeout: 3000 });
     await context.close();
   });
-  test('7 pagehide and visibility-hidden flush pending writes at once; sign-out persists first', async () => {
+  test('7 an edit is stored at once, pagehide and visibility-hidden flush a draft; sign-out persists first', async () => {
     const { context, page } = await open();
     await ready(page);
-    // A page being closed still runs the promise steps its handler queued, but no timer. Fifty awaits run those steps and
-    // stay ahead of the 50 ms save timer, so only the flush can have written the title.
-    const flushed = await page.evaluate(async () => {
-      CycleStore.patch('todos', 't1', { title: 'A' });
-      window.dispatchEvent(new Event('pagehide'));
-      for (let i = 0; i < 50; i++) await null;
-      return JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.todos.t1.title;
+    // A page being closed still runs the promise steps already queued, but no timer. Fifty awaits run those steps and stay
+    // ahead of the 50 ms save timer. An edit saves itself; a draft waits for that timer, so only the flush can have stored it.
+    const got = await page.evaluate(async () => {
+      const steps = async () => { for (let i = 0; i < 50; i++) await null; };
+      const draft = async (text, leave) => {
+        CycleStore.S.priv.drafts.t7 = text; CycleStore.persist(); // what saveDraft calls on each keystroke
+        leave(); await steps();
+        return JSON.parse(localStorage.getItem('cycle:priv.u-me')).drafts.t7;
+      };
+      CycleStore.patch('todos', 't1', { title: 'A' }); await steps();
+      const edit = JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.todos.t1.title;
+      const pagehide = await draft('B', () => window.dispatchEvent(new Event('pagehide')));
+      const hidden = await draft('C', () => {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      return { edit, pagehide, hidden };
     });
-    assert.equal(flushed, 'A', 'pagehide');
-    const hid = await page.evaluate(async () => {
-      CycleStore.patch('todos', 't1', { title: 'B' });
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      for (let i = 0; i < 50; i++) await null;
-      return JSON.parse(localStorage.getItem('cycle:shared.u-me')).rows.todos.t1.title;
-    });
-    assert.equal(hid, 'B', 'visibilitychange');
+    assert.deepEqual(got, { edit: 'A', pagehide: 'B', hidden: 'C' });
     await page.evaluate(async () => { CycleStore.patch('todos', 't1', { title: 'C' }); await CycleStore.signOut(); });
     await page.waitForTimeout(300);
     assert.equal((await shared(page)).rows.todos.t1.title, 'C', 'sign-out');
