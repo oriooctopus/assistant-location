@@ -117,6 +117,11 @@
 //   it). Instantiated from Location.storyboard's "WifiZoneViewController"
 //   scene (storyboardIdentifier added for exactly this).
 //
+// - `runUSShortcut {on: bool}` -> `{ok: true}` once iOS has opened the
+//   Shortcuts app to run "US on" or "US off" (fixed names, see
+//   GLUSShortcut.h); otherwise a bridge-level error. It says nothing about
+//   whether the shortcut worked.
+//
 // - `getApiToken` -> `{token: string}` -- GL_BAKED_TOKEN. Gated: replies with
 //   the token only when the REQUESTING FRAME's URL is file://, OR its
 //   scheme is http(s), its host equals GL_BAKED_HOST, AND its port is one of

@@ -19,6 +19,7 @@
 #import "GrowthModule.h"
 #import "GLTheme.h"
 #import "GLTodoOutbox.h"
+#import "GLUSShortcut.h"
 #import "GLVoiceRecordings.h"
 #import "RecentRecordingsViewController.h"
 
@@ -244,6 +245,9 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     } else if ([methodName isEqualToString:@"configureWifiZone"]) {
         [self presentWifiZoneConfiguration];
         reply(@{}, nil);
+
+    } else if ([methodName isEqualToString:@"runUSShortcut"]) {
+        [self runUSShortcutWithParams:params reply:reply];
 
     } else if ([methodName isEqualToString:@"getApiToken"]) {
         [self replyWithApiTokenForFrameURL:message.frameInfo.request.URL reply:reply];
@@ -590,6 +594,26 @@ NSString *const GLWebBridgeWillOpenModuleNotification = @"GLWebBridgeWillOpenMod
     UIViewController *wifiZoneViewController =
         [storyboard instantiateViewControllerWithIdentifier:@"WifiZoneViewController"];
     [self.hostViewController presentViewController:wifiZoneViewController animated:YES completion:nil];
+}
+
+#pragma mark - US exit node
+
+// Hands off to the Shortcuts app, which flips Tailscale's exit node. `ok`
+// means only that Shortcuts opened; whether the shortcut existed and worked is
+// judged by the page from the country the phone's traffic exits from.
+- (void)runUSShortcutWithParams:(NSDictionary *)params reply:(GLWebBridgeReplyBlock)reply {
+    if (![params[@"on"] isKindOfClass:[NSNumber class]]) {
+        reply(nil, @"runUSShortcut needs a boolean on");
+        return;
+    }
+    NSURL *url = [GLUSShortcut runURLForOn:[params[@"on"] boolValue]];
+    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:^(BOOL success) {
+        if (success) {
+            reply(@{@"ok": @YES}, nil);
+        } else {
+            reply(nil, @"Could not open Shortcuts");
+        }
+    }];
 }
 
 #pragma mark - Sessions voice capture

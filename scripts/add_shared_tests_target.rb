@@ -152,6 +152,9 @@ test.add_file_references([arbiter_ref])
 back_swipe_ref = group.new_reference("Modules/WebBridge/GLWebBackSwipe.m")
 test.add_file_references([back_swipe_ref])
 
+# GLUSShortcut.m (same group). Pure Foundation: the Shortcuts URL behind the Settings "US" switch.
+test.add_file_references([group.new_reference("Modules/WebBridge/GLUSShortcut.m")])
+
 # GLDurableOutbox.m (Modules/, synced group, fresh reference). Foundation-only
 # by design so the persist/retry/reject rules run against NSURLProtocol stubs.
 outbox_durable_ref = group.new_reference("Modules/GLDurableOutbox.m")

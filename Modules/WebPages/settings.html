@@ -45,12 +45,24 @@
   </div>
 </div>
 
-<div class="gl-section-label">Wifi</div>
+<div class="gl-section-label">Network</div>
 <div class="gl-card">
   <div class="gl-row">
     <span class="gl-row-label">Configure Wifi Zone</span>
     <button id="gl-wifi-btn" type="button" class="gl-btn-plain">Set Up</button>
   </div>
+  <div class="gl-row">
+    <span class="gl-row-label">US</span>
+    <span class="gl-row-value">
+      <span id="gl-us-spinner" class="gl-spinner gl-hidden"></span>
+      <span id="gl-us-country">…</span>
+    </span>
+    <button id="gl-us-switch" type="button" class="gl-switch" role="switch" aria-checked="false" aria-label="US"></button>
+  </div>
+</div>
+<div id="gl-us-error" class="gl-error-banner gl-hidden" role="alert">
+  <span id="gl-us-error-text"></span>
+  <button id="gl-us-off" type="button" class="gl-btn-plain gl-hidden">Turn off</button>
 </div>
 
 <script>
@@ -236,18 +248,175 @@
     GLBridge.call('configureWifiZone', {}).catch(function () {});
   });
 
+  // -------- US exit node --------
+  //
+  // The switch runs a Shortcuts shortcut natively. The truth it reports is the
+  // country the phone's traffic exits from, which also reflects changes made
+  // in Tailscale directly.
+
+  var US_TRACE_URL = 'https://1.1.1.1/cdn-cgi/trace'; // sends Access-Control-Allow-Origin: *, so a file:// page can read it
+  var US_POLL_MS = 12000;     // how long to wait, on screen, for the country to change
+  var US_GAP_MS = 1000;
+  var US_FETCH_MS = 3000;     // a request caught by the route change hangs; give up and ask again
+  var US_RESUME_MS = 120000;  // an older pending tap is stale; just show the truth
+  var US_PENDING_KEY = 'gl-us-pending';
+  var US_LAST_KEY = 'gl-us-on';
+
+  var usSwitch = document.getElementById('gl-us-switch');
+  var usSpinner = document.getElementById('gl-us-spinner');
+  var usCountryEl = document.getElementById('gl-us-country');
+  var usErrorEl = document.getElementById('gl-us-error');
+  var usErrorTextEl = document.getElementById('gl-us-error-text');
+  var usOffBtn = document.getElementById('gl-us-off');
+  var regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+
+  var usPending = null; // {on, at, deadline} while a tap is unsettled
+  var usToken = 0;      // bumped by every tap and refresh; older replies are dropped
+
+  // Resolves to a two-letter country, or null when it can't be had (offline).
+  function fetchCountry() {
+    var abort = new AbortController();
+    var timer = setTimeout(function () { abort.abort(); }, US_FETCH_MS);
+    return fetch(US_TRACE_URL, { cache: 'no-store', signal: abort.signal }).then(function (res) {
+      return res.text();
+    }).then(function (text) {
+      var match = /^loc=([A-Z]{2})$/m.exec(text);
+      if (!match) throw new Error('no loc in trace: ' + text);
+      return match[1];
+    }).catch(function (err) {
+      console.warn('country check failed', err);
+      return null;
+    }).finally(function () { clearTimeout(timer); });
+  }
+
+  function showCountry(loc) {
+    usCountryEl.textContent = loc ? regionNames.of(loc) : 'Offline';
+  }
+
+  // Remembered so that with no connection (say the exit node is unreachable)
+  // the switch still shows on, and one tap turns it off.
+  function setSwitch(on) {
+    usSwitch.setAttribute('aria-checked', String(on));
+    localStorage.setItem(US_LAST_KEY, on ? '1' : '0');
+  }
+
+  function showUSError(text, offerOff) {
+    usErrorTextEl.textContent = text;
+    usOffBtn.classList.toggle('gl-hidden', !offerOff);
+    usErrorEl.classList.remove('gl-hidden');
+  }
+
+  function setUSPending(pending) {
+    usPending = pending;
+    usSpinner.classList.toggle('gl-hidden', !pending);
+    usSwitch.setAttribute('aria-busy', String(!!pending));
+    if (pending) sessionStorage.setItem(US_PENDING_KEY, JSON.stringify({ on: pending.on, at: pending.at }));
+    else sessionStorage.removeItem(US_PENDING_KEY);
+  }
+
+  // `clearError`: on coming back to the page, an old error goes once there is a
+  // real country again. With no connection it stays, since "Turn off" is then
+  // the one-tap way out of a dead exit node.
+  function refreshUS(clearError) {
+    var token = ++usToken;
+    fetchCountry().then(function (loc) {
+      if (token !== usToken) return;
+      showCountry(loc);
+      if (loc) setSwitch(loc === 'US');
+      if (loc && clearError) usErrorEl.classList.add('gl-hidden');
+    });
+  }
+
+  function settleUS(loc) {
+    var wantedOn = usPending.on;
+    setUSPending(null);
+    showCountry(loc);
+    setSwitch(loc === 'US'); // unreachable after either tap reads as off
+    // Offline after turning on usually means the exit node is up but dead, so
+    // the reverted switch can't undo it; the button can.
+    if (wantedOn && loc !== 'US') showUSError(loc ? 'US didn\u2019t connect' : 'Offline after turning on', !loc);
+  }
+
+  function pollUS(token) {
+    if (token !== usToken) return;
+    fetchCountry().then(function (loc) {
+      if (token !== usToken) return;
+      var reached = loc !== null && (loc === 'US') === usPending.on;
+      // Never give up while hidden: Shortcuts is in front and may not have run.
+      if (reached || (!document.hidden && Date.now() >= usPending.deadline)) {
+        settleUS(loc);
+        return;
+      }
+      if (loc) showCountry(loc);
+      setTimeout(function () { pollUS(token); }, US_GAP_MS);
+    });
+  }
+
+  function startUSPoll(token) {
+    usPending.deadline = Date.now() + US_POLL_MS;
+    pollUS(token);
+  }
+
+  function runUS(on) {
+    var token = ++usToken;
+    usErrorEl.classList.add('gl-hidden');
+    setSwitch(on);
+    setUSPending({ on: on, at: Date.now(), deadline: Date.now() + US_POLL_MS });
+
+    function fail(err) {
+      if (token !== usToken) return;
+      setUSPending(null);
+      setSwitch(!on);
+      // A page newer than the installed app: it has no such method yet.
+      var old = /^unknown method /.test(err.message);
+      showUSError(old ? 'Update Superapp to use this' : err.message, false);
+      refreshUS();
+    }
+
+    // Longer than the default 5 s: the app leaves for Shortcuts as it replies,
+    // and a timer firing first on return would revert a tap that worked.
+    GLBridge.call('runUSShortcut', { on: on }, { timeoutMs: 20000 }).then(function () {
+      if (token === usToken) startUSPoll(token);
+    }, fail);
+  }
+
+  // Shortcuts coming to the front can reload this page; carry the tap over.
+  function loadUS() {
+    var saved = JSON.parse(sessionStorage.getItem(US_PENDING_KEY));
+    setSwitch(localStorage.getItem(US_LAST_KEY) === '1');
+    if (saved && Date.now() - saved.at < US_RESUME_MS) {
+      setSwitch(saved.on);
+      setUSPending(saved);
+      startUSPoll(++usToken);
+      return;
+    }
+    setUSPending(null);
+    refreshUS();
+  }
+
+  usSwitch.addEventListener('click', function () {
+    runUS(usSwitch.getAttribute('aria-checked') !== 'true');
+  });
+  usOffBtn.addEventListener('click', function () { runUS(false); });
+
   // -------- Lifecycle --------
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') {
       loadLocation();
       loadThemeState();
+      if (usPending) {
+        usPending.deadline = Date.now() + US_POLL_MS; // the wait counts from his return
+      } else {
+        refreshUS(true);
+      }
     }
   });
 
   loadMode();
   loadThemeState();
   loadLocation();
+  loadUS();
 })();
 </script>
 </body>

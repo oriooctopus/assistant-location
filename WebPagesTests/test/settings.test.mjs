@@ -33,17 +33,44 @@ function baseConfig(overrides = {}) {
       locationPermission: { status: 'always' },
       requestLocationPermission: {},
       configureWifiZone: {},
+      runUSShortcut: { ok: true },
     },
     ...overrides,
   };
 }
 
-async function openSettings(config) {
+// `net.loc` is the exit country the stubbed trace endpoint answers with, null
+// for no connection. Tests change it mid-way; no test touches the real network.
+async function openSettings(config, { net = { loc: 'BR' }, fakeClock = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(config));
+  await context.route('https://1.1.1.1/**', (route) => (net.loc === null
+    ? route.abort('internetdisconnected')
+    : route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: `fl=1\nloc=${net.loc}\ntls=1\n` })));
   const page = await context.newPage();
+  if (fakeClock) await page.clock.install();
   await page.goto(SETTINGS_URL);
-  return { context, page };
+  return { context, page, net };
+}
+
+const checked = (page) => page.locator('#gl-us-switch').getAttribute('aria-checked');
+const countryIs = (page, name) =>
+  page.waitForFunction((n) => document.getElementById('gl-us-country').textContent === n, name);
+const settled = (page) => page.waitForSelector('#gl-us-spinner', { state: 'hidden' });
+const usCalls = (page) => page.evaluate(() => window.__glCallLog.filter(c => c.method === 'runUSShortcut').map(c => c.params.on));
+// Runs the page's faked clock past the 12 s wait, letting real fetches complete between steps.
+async function passSeconds(page, seconds) {
+  for (let i = 0; i < seconds; i++) {
+    await page.clock.runFor(1000);
+    await new Promise((r) => setTimeout(r, 40));
+  }
+}
+function setVisibility(page, state) {
+  return page.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { value: s, configurable: true });
+    Object.defineProperty(document, 'hidden', { value: s === 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
 }
 
 test('appearance segment reflects getMode and setMode is optimistic', async () => {
@@ -304,5 +331,186 @@ test('a palette with surface-translucent/backdrop-blur (dusk-shaped) renders .gl
   const blur = await card.evaluate(el => getComputedStyle(el).backdropFilter);
   assert.equal(background, 'rgba(255, 255, 255, 0.55)');
   assert.match(blur, /blur\(12px\)/);
+  await context.close();
+});
+
+for (const [loc, name, on] of [['US', 'United States', 'true'], ['BR', 'Brazil', 'false']]) {
+  test(`US row on load shows ${name} with the switch ${on === 'true' ? 'on' : 'off'}`, async () => {
+    const { context, page } = await openSettings(baseConfig(), { net: { loc } });
+    await countryIs(page, name);
+    assert.equal(await checked(page), on);
+    assert.equal(await page.getByRole('switch', { name: 'US' }).count(), 1);
+    await context.close();
+  });
+}
+
+test('US tap flips and spins before the bridge resolves, then settles once the country is US', async () => {
+  const { context, page, net } = await openSettings(baseConfig({ delays: { runUSShortcut: 500 } }));
+  await countryIs(page, 'Brazil');
+  // Read in the same task as the click: nothing async can have run yet.
+  const frame = await page.evaluate(() => {
+    const s = document.getElementById('gl-us-switch');
+    s.click();
+    return [s.getAttribute('aria-checked'), document.getElementById('gl-us-spinner').classList.contains('gl-hidden')];
+  });
+  assert.deepEqual(frame, ['true', false]);
+  assert.deepEqual(await usCalls(page), [true]);
+  net.loc = 'US';
+  await countryIs(page, 'United States');
+  await settled(page);
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), false);
+  await context.close();
+});
+
+test('US off settles on the real country', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { net: { loc: 'US' } });
+  await countryIs(page, 'United States');
+  await page.click('#gl-us-switch');
+  assert.equal(await checked(page), 'false');
+  net.loc = 'BR';
+  await countryIs(page, 'Brazil');
+  await settled(page);
+  assert.equal(await checked(page), 'false');
+  assert.deepEqual(await usCalls(page), [false]);
+  await context.close();
+});
+
+test('US off that never leaves the US shows the actual country and switches back on', async () => {
+  const { context, page } = await openSettings(baseConfig(), { net: { loc: 'US' }, fakeClock: true });
+  await countryIs(page, 'United States');
+  await page.click('#gl-us-switch');
+  await passSeconds(page, 15);
+  await settled(page);
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), false);
+  await context.close();
+});
+
+test('US on that never reaches the US reverts with a visible error', async () => {
+  const { context, page } = await openSettings(baseConfig(), { fakeClock: true });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await passSeconds(page, 6);
+  assert.equal(await checked(page), 'true', 'still waiting');
+  await passSeconds(page, 9);
+  await settled(page);
+  assert.equal(await checked(page), 'false');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'US didn\u2019t connect');
+  assert.equal(await page.locator('#gl-us-off').isVisible(), false);
+  await context.close();
+});
+
+test('US wait counts from the return to the app, not from the tap', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { fakeClock: true });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await setVisibility(page, 'hidden');
+  await passSeconds(page, 30);
+  assert.equal(await checked(page), 'true', 'not judged while Shortcuts is in front');
+  await setVisibility(page, 'visible');
+  await passSeconds(page, 6);
+  net.loc = 'US';
+  await passSeconds(page, 3);
+  await countryIs(page, 'United States');
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), false);
+  await context.close();
+});
+
+test('US bridge error reverts the switch and shows why', async () => {
+  const { context, page } = await openSettings(baseConfig({ errors: { runUSShortcut: 'Could not open Shortcuts' } }));
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await page.waitForSelector('#gl-us-error:not(.gl-hidden)');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Could not open Shortcuts');
+  assert.equal(await checked(page), 'false');
+  assert.equal(await page.locator('#gl-us-spinner').isVisible(), false);
+  await context.close();
+});
+
+test('US tap on an app build without the method shows a readable error', async () => {
+  const { context, page } = await openSettings(baseConfig({ errors: { runUSShortcut: 'unknown method runUSShortcut' } }));
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await page.waitForSelector('#gl-us-error:not(.gl-hidden)');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Update Superapp to use this');
+  assert.equal(await checked(page), 'false');
+  await context.close();
+});
+
+test('US offline shows Offline, never a country', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { net: { loc: null } });
+  await countryIs(page, 'Offline');
+  assert.equal(await checked(page), 'false');
+  net.loc = 'BR';
+  await setVisibility(page, 'visible');
+  await countryIs(page, 'Brazil');
+  net.loc = null;
+  await setVisibility(page, 'visible');
+  await countryIs(page, 'Offline');
+  await context.close();
+});
+
+test('US on that leaves the phone offline reverts and offers to turn it off', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { fakeClock: true });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  net.loc = null;
+  await passSeconds(page, 15);
+  await settled(page);
+  assert.equal(await page.locator('#gl-us-country').textContent(), 'Offline');
+  assert.equal(await checked(page), 'false');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Offline after turning on');
+  // Coming back while still offline keeps the way out on screen.
+  await setVisibility(page, 'visible');
+  await passSeconds(page, 2);
+  assert.equal(await page.locator('#gl-us-off').isVisible(), true);
+  await page.click('#gl-us-off');
+  assert.deepEqual(await usCalls(page), [true, false]);
+  await context.close();
+});
+
+test('US switch last seen on stays on with no connection, so a tap turns it off', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { net: { loc: 'US' } });
+  await countryIs(page, 'United States');
+  net.loc = null;
+  await page.reload();
+  await countryIs(page, 'Offline');
+  assert.equal(await checked(page), 'true');
+  await page.click('#gl-us-switch');
+  assert.deepEqual(await usCalls(page), [false]);
+  await context.close();
+});
+
+test('US pending tap survives a reload and resumes without running the shortcut again', async () => {
+  const { context, page, net } = await openSettings(baseConfig());
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await page.reload();
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-spinner').isVisible(), true);
+  net.loc = 'US';
+  await countryIs(page, 'United States');
+  await settled(page);
+  assert.equal(await checked(page), 'true');
+  assert.deepEqual(await usCalls(page), [], 'the reloaded page only polls');
+  await context.close();
+});
+
+test('US second tap mid-flight runs the other shortcut and settles', async () => {
+  // The first reply fails late: it must not touch the second tap's state.
+  const { context, page } = await openSettings(baseConfig({
+    errors: { runUSShortcut: ['too late', null] },
+    delays: { runUSShortcut: [300, 10] },
+  }), { net: { loc: 'BR' } });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await page.click('#gl-us-switch');
+  await page.waitForTimeout(500);
+  await settled(page);
+  assert.deepEqual(await usCalls(page), [true, false]);
+  assert.equal(await checked(page), 'false');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), false);
   await context.close();
 });
