@@ -199,7 +199,12 @@ var CycleStore = (function () {
     try {
       var uid = me();
       // Read side by side: a page being killed gets no extra bridge round trip before its write.
+      // The journal is read for a second desktop tab only (takeTheirs); the shell has one web view.
       var stored = (await Promise.all([adoptStoredSession(), uid && S.loaded ? kv.get('shared.' + uid) : null]))[1];
+      // Read after the other awaits: a copy older than this tab's own last pass would be taken for the other tab's change.
+      var pj = !hasNative && uid && S.loaded && S.priv ? await kv.get(privjKey()) : null;
+      if (pj) takeTheirs(JSON.parse(pj));
+      if (took) { took = false; emit(); }
       var jobs = [kv.set('session', JSON.stringify(S.session)), kv.set('lastUid', uid)];
       if (uid && S.loaded) {
         if (stored) mergeStored(JSON.parse(stored));
@@ -358,6 +363,7 @@ var CycleStore = (function () {
     else { S.couple = null; S.members = []; SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {}; S.outbox = []; S.done = []; S.deadLetters = []; }
     // A cache written before a table existed lacks it; the first pull fills it.
     SHARED.forEach(function (t) { if (!S.rows[t]) S.rows[t] = {}; });
+    seen = null;
     var doc = await kv.get('priv.' + uid);
     S.priv = JSON.parse(doc || 'null') || emptyPriv();
     // The document is gone but its journal is not: rebuild it, or this blank one would be journaled as the newer version.
@@ -471,7 +477,7 @@ var CycleStore = (function () {
     // Persist first: edits typed in the last 50ms sit in the debounce timer, and clearing state below would lose them.
     await persistNow();
     cancelAllNotifications(); backupAllowed = null; pushRegistered = null;
-    S.loaded = false; S.deadLetters = []; S.sent = []; S.privDel = {}; S.notBacked = 0; S.missing = 0; S.items = []; S.journalError = null; S.clipsError = null;
+    S.loaded = false; S.deadLetters = []; S.sent = []; S.privDel = {}; seen = null; S.notBacked = 0; S.missing = 0; S.items = []; S.journalError = null; S.clipsError = null;
     insC = null; // another account on this device must not see Oliver's cached chats
     S.session = null; S.couple = null; S.members = []; S.outbox = []; S.done = []; S.priv = null;
     SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {};
@@ -870,11 +876,6 @@ var CycleStore = (function () {
     });
     return out;
   }
-  // Two FNV-1a passes: a stable name for a seeded record, so two phones or two runs seeding the same content send the same id.
-  function contentId(text) {
-    function fnv(h) { for (var i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0; return ('0000000' + h.toString(16)).slice(-8); }
-    return 'seed-' + fnv(2166136261) + fnv(3339675911) + '-' + text.length;
-  }
   // Appends a record for every path that differs from the journaled copy. A path that is merely ABSENT is never a deletion:
   // a blank or half-loaded document looks exactly like that. Only privDelete (a person removing something) makes one.
   // Drafts change on every keystroke and each record carries the whole text, so a draft gets a new record at most every
@@ -882,6 +883,7 @@ var CycleStore = (function () {
   // the document; only its copy to the server waits. `all` skips the wait: the page is closing, or a pull is about to merge.
   var DRAFT_MS = 10000, draftTimer = 0;
   function diffInto(j, doc, seeding, all) {
+    takeTheirs(j);
     var now = Date.now(), at = seeding ? doc.savedAt || 0 : now, cur = flatten(doc, j.copy);
     // A document with nothing in it, where the journal holds entries, is a failed load and not a person's edit: record nothing.
     if (!Object.keys(S.privDel).length && Object.keys(cur).every(function (p) { return /#order$/.test(p) || hollow(JSON.parse(cur[p])); }) &&
@@ -890,7 +892,7 @@ var CycleStore = (function () {
       j.seq++;
       // Never earlier than the value it replaces: a phone whose clock is behind would otherwise lose its own later edit.
       var when = !seeding && j.copy[path] ? Math.max(at, j.copy[path].at + 1) : at;
-      var rec = { id: seeding ? contentId(path + '\n' + json) : uuid(), seq: j.seq, path: path, value: deleted ? null : JSON.parse(json), at: when, q: now };
+      var rec = { id: uuid(), seq: j.seq, path: path, value: deleted ? null : JSON.parse(json), at: when, q: now };
       if (deleted) rec.deleted = true;
       if (seeding) rec.seed = true;
       j.rec.push(rec);
@@ -910,6 +912,33 @@ var CycleStore = (function () {
     });
     S.privDel = {};
   }
+  // Two tabs share the document and the journal but each holds its own S.priv. `seen` is what this tab and the journal held at its
+  // last pass: a path the journal has moved since, which this tab has not touched, is the other tab's change and is taken in.
+  // Anything this tab did change stays and is recorded as its edit. With one web view the journal never moves on its own.
+  var seen = null, took = false;
+  function takeTheirs(j) {
+    if (!seen) return;
+    var cur = flatten(S.priv, j.copy);
+    var paths = Object.keys(j.copy).filter(function (p) {
+      var t = j.copy[p].j;
+      return t !== seen.copy[p] && cur[p] === seen.mine[p] && (t === null ? cur[p] !== undefined : t !== cur[p]);
+    });
+    var order = function (p) { return /#order$/.test(p); };
+    paths.forEach(function (p) { seen.copy[p] = j.copy[p].j; seen.mine[p] = j.copy[p].j === null ? undefined : j.copy[p].j; });
+    paths.filter(function (p) { return !order(p); }).forEach(function (p) { applyPath(S.priv, p, j.copy[p].j === null, JSON.parse(j.copy[p].j)); });
+    paths.filter(order).forEach(function (p) { sortByIds(S.priv[p.slice(0, -6)], JSON.parse(j.copy[p].j)); });
+    if (paths.length) took = true;
+  }
+  function remember(j) {
+    var cur = flatten(S.priv, j.copy), mine = {}, copy = {};
+    Object.keys(j.copy).forEach(function (p) { copy[p] = j.copy[p].j; });
+    Object.keys(Object.assign({}, cur, copy)).forEach(function (p) {
+      var shared = copy[p] === null ? undefined : copy[p];
+      // Not journaled yet (a draft waiting its turn): still this tab's edit, so the older value stays the baseline.
+      mine[p] = cur[p] === shared ? cur[p] : seen ? seen.mine[p] : shared;
+    });
+    seen = { mine: mine, copy: copy };
+  }
   // One change to the journal at a time, across tabs too: two read-then-write passes would hand out the same seq twice.
   var privTail = Promise.resolve();
   function journalChange(fn) {
@@ -917,14 +946,17 @@ var CycleStore = (function () {
       var work = async function () {
         if (!me() || !S.loaded || !S.priv) return null;
         if (await ownerGet() === '0') return null; // not the backup account: nothing private is queued or sent
-        var key = privjKey(), raw = await kv.get(key), j = raw ? JSON.parse(raw) : { seq: 0, copy: {}, rec: [], cursor: null };
-        var res = await fn(j, !raw);
+        var diffed = false, key = privjKey(), raw = await kv.get(key), j = raw ? JSON.parse(raw) : { seq: 0, copy: {}, rec: [], cursor: null };
+        var res = await fn(j, !raw, function () { diffed = true; });
         var next = JSON.stringify(j);
         if (next !== raw) {
           try { await kv.set(key, next); }
           catch (e) { S.journalError = 'Not saved'; emit(); throw e; }
           if (S.journalError) { S.journalError = null; emit(); }
         }
+        // Only once written: a baseline ahead of the journal would read a failed write as the other tab's change.
+        if (diffed) remember(j);
+        if (took) { took = false; merged(); }
         return res === undefined ? j : res;
       };
       return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('cycle.privj', work) : work();
@@ -933,8 +965,9 @@ var CycleStore = (function () {
     return run;
   }
   function journal(all) {
-    return journalChange(function (j, fresh) {
+    return journalChange(function (j, fresh, diffing) {
       diffInto(j, S.priv, fresh, all);
+      diffing();
       prune(j);
     }).then(countBacked);
   }
@@ -1001,10 +1034,19 @@ var CycleStore = (function () {
           if (r.status === 403) { backupAllowed = false; await ownerSet(false); return false; }
           if (r.status === 404) return 'old';
           body = r.ok ? await jsonOf(r) : null;
-          if (!body || !Array.isArray(body.held)) { failed = true; return false; }
+          if (!body || !Array.isArray(body.held) || !Array.isArray(body.problems)) { failed = true; return false; }
           if (!known) { await ownerSet(true); if (!j) return false; continue; }
-          batch.forEach(function (x) { tried[x.id] = true; if (body.held.indexOf(x.id) < 0) refused = true; });
-          j = await journalChange(function (now) { now.rec.forEach(function (x) { if (!x.held && body.held.indexOf(x.id) >= 0) x.held = Date.now(); }); });
+          // A record the server refuses by name keeps its reason and stays unsent: it goes along with later sends, but asks for no
+          // retry of its own, since the same bytes get the same answer and everything behind it would wait on the backoff.
+          var why = {};
+          body.problems.forEach(function (p) { why[p.id] = p.reason; });
+          batch.forEach(function (x) { tried[x.id] = true; if (body.held.indexOf(x.id) < 0 && !why[x.id]) refused = true; });
+          j = await journalChange(function (now) {
+            now.rec.forEach(function (x) {
+              if (x.held) return;
+              if (body.held.indexOf(x.id) >= 0) { x.held = Date.now(); delete x.why; } else if (why[x.id]) x.why = why[x.id];
+            });
+          });
           if (!j || !j.rec.some(unsent)) break;
         }
         await countBacked();
@@ -1019,7 +1061,7 @@ var CycleStore = (function () {
     });
     return sending;
   }
-  function journal2() { return journalChange(function (j, fresh) { diffInto(j, S.priv, fresh); }); }
+  function journal2() { return journalChange(function (j, fresh, diffing) { diffInto(j, S.priv, fresh); diffing(); }); }
   function newer(a, b) { return a.at > b.at || (a.at === b.at && a.seq > b.seq); }
   // Writes one record into the document.
   function applyPath(doc, path, deleted, value) {
@@ -1078,8 +1120,9 @@ var CycleStore = (function () {
     if (!remote) return;
     await ownerSet(true);
     var at = remote.savedAt || 0, flat = flatten(remote, {});
-    var j = await journalChange(function (now, fresh) {
+    var j = await journalChange(function (now, fresh, diffing) {
       diffInto(now, S.priv, fresh, true);
+      diffing();
       var records = Object.keys(flat).map(function (path) { return { path: path, value: JSON.parse(flat[path]), at: at, seq: 0 }; });
       // Old pages compare savedAt to decide whose copy wins, so the merged document is at least as new as what went into it.
       S.priv.savedAt = Math.max(S.priv.savedAt || 0, at);
@@ -1100,8 +1143,9 @@ var CycleStore = (function () {
         var body = g.ok ? await jsonOf(g) : null;
         if (!body || !Array.isArray(body.records)) { if (g.status === 404) await pullDocument(); else if (!g.ok) console.error('cycle pull failed: HTTP ' + g.status); return; }
         await ownerSet(true);
-        await journalChange(function (j, fresh) {
-          diffInto(j, S.priv, fresh, true); // what was typed since the last journal pass is a local change, not something to overwrite
+        await journalChange(function (j, fresh, diffing) {
+          diffInto(j, S.priv, fresh, true);
+          diffing(); // what was typed since the last journal pass is a local change, not something to overwrite
           if (mergeRecords(j, body.records)) merged();
           j.cursor = body.cursor;
         });
@@ -1925,8 +1969,8 @@ var CycleStore = (function () {
         // A list's order record travels with its entries: one row for the entry, not a second for the order.
         if (order && Object.keys(waits).some(function (p) { return p.indexOf(order[1] + '/') === 0; })) return;
         if (waited(Math.min.apply(null, waits[path].map(function (r) { return r.q; })))) {
-          var last = waits[path][waits[path].length - 1];
-          items.push({ kind: 'priv', path: path, value: last.value, deleted: !!last.deleted, at: last.at });
+          var last = waits[path].filter(function (r) { return r.why; }).pop() || waits[path][waits[path].length - 1];
+          items.push({ kind: 'priv', path: path, value: last.value, deleted: !!last.deleted, at: last.at, why: last.why });
         }
       });
     }

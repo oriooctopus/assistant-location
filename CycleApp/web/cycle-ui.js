@@ -916,7 +916,7 @@ function clipPlace(c) {
 }
 function clipName(c) { return clipPlace(c) + ' \u00b7 ' + clipLabel(c); }
 // A typed entry's name: its first words, what kind of thing it is, and when.
-var KIND = { drafts: 'Draft', vents: 'Vent', fight_markers: 'Fight', fight_notes: 'Fight note', todos: 'To-do' };
+var TABLE_KIND = { drafts: 'Draft', vents: 'Vent', fight_markers: 'Fight', fight_notes: 'Fight note', todos: 'To-do' };
 function firstWords(v) {
   if (typeof v === 'string') return /^[0-9a-f-]{16,}$|^\d{4}-\d\d-\d\d/i.test(v) ? '' : v.trim();
   if (!v || typeof v !== 'object') return '';
@@ -926,7 +926,7 @@ function firstWords(v) {
 }
 function typedName(table, value, at) {
   var t = firstWords(value);
-  return [t.length > 40 ? t.slice(0, 40).trim() + '\u2026' : t, KIND[table] || table.replace(/_/g, ' '), at ? fmtTime(new Date(at).getTime()) : ''].filter(Boolean).join(' \u00b7 ');
+  return [t.length > 40 ? t.slice(0, 40).trim() + '\u2026' : t, TABLE_KIND[table] || table.replace(/_/g, ' '), at ? fmtTime(new Date(at).getTime()) : ''].filter(Boolean).join(' \u00b7 ');
 }
 // One Not sent row: the name, then its controls as icons on the same line.
 function nsRow(kind, name, controls, below) {
@@ -944,7 +944,7 @@ function notSentRows() {
     if (it.kind === 'voice') { var c = ui.clips.filter(function (x) { return x.id === it.id; })[0]; return c ? clipRow(c) : ''; }
     if (it.kind === 'missing') return nsRow('missing', 'Voice note \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:' + it.install + ':' + it.seq, 'i-x', 'Dismiss'));
     if (it.kind === 'pmissing') return nsRow('pmissing', 'Entry \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:priv:' + it.seq, 'i-x', 'Dismiss'));
-    if (it.kind === 'priv') return nsRow('priv', typedName(it.path.split('/')[0], it.deleted ? 'Deleted' : it.value, it.at), '');
+    if (it.kind === 'priv') return nsRow('priv', typedName(it.path.split('/')[0], it.deleted ? 'Deleted' : it.value, it.at), '', it.why ? '<p class="meta">' + esc(it.why) + '</p>' : '');
     if (it.kind === 'outbox') return nsRow('outbox', typedName(it.op.table, it.op.row || it.op.patch, it.op.q), '');
     var d = it.entry;
     return nsRow('refused', typedName(d.entry.table, d.entry.row || d.entry.patch, d.at), ibtn('dldismiss:' + d.id, 'i-x', 'Dismiss'),

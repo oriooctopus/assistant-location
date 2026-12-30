@@ -29,9 +29,30 @@ after(() => browser && browser.close());
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,OPTIONS' };
 const json = (route, status, body) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(body) });
 
+// What private-records.mjs on the server refuses, and why: the same id with different content is refused, and content
+// covers `at` and `seq`, not just path and value.
+const sid = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
+const content = (r) => sid([r.path, r.value ?? null, !!r.deleted, r.at, r.seq]);
+function problemWith(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return 'not a record';
+  if (typeof r.id !== 'string' || !r.id) return 'no id';
+  if (typeof r.path !== 'string' || !r.path) return 'no path';
+  if (/^fightJournal($|[/#])/.test(r.path)) return 'the journal is never stored';
+  if (!Number.isSafeInteger(r.seq) || r.seq < 1) return 'bad seq';
+  if (!Number.isFinite(r.at)) return 'bad at';
+  if (!r.deleted && r.value === undefined) return 'no value';
+  return null;
+}
+const isInstall = (v) => /^[A-Za-z0-9_-]{1,64}$/.test(v);
+const count = (n) => Number.isSafeInteger(n) && n >= 0;
+const badCheckin = (b) => !b || !isInstall(b.install) || !b.build || !count(b.highestSeq) || !Array.isArray(b.cancelled) || !b.cancelled.every(count)
+  || !Array.isArray(b.waiting) || !b.waiting.every((w) => typeof w?.clip === 'string') || !count(b.outbox) || !count(b.refused) || !b.priv || !count(b.priv.highestSeq) || !count(b.priv.waiting);
+
 // ---- fake box -----------------------------------------------------------------------------------------------------------
 // mode (for /transcribe): ok | noheld | lost (stored, reply never arrives) | hang | offline | html | 415 | 422 | 429 | 500 |
-// down (nothing reaches the server). old: the server from before this contract.
+// empty | wrongheld (the receipt names some other clip) | down (nothing reaches the server). old: the server from before
+// this contract. refuse(record): a reason string makes /priv/records refuse that record. privReply(batch): a reply the real
+// server would not send, for the tests about a foreign or broken one. modeFor(audio): a /transcribe mode for one recording.
 function fakeBox(opts = {}) {
   const box = { mode: 'ok', old: false, owner: true, clips: new Map(), records: [], checkins: [], posts: [], puts: [], backup: null, checkinReply: null, talkReply: 'Go on', talkGate: null, ...opts };
   box.transcribe = async (route) => {
@@ -39,7 +60,7 @@ function fakeBox(opts = {}) {
     const audio = body && body.length ? body.toString() : '';
     if (box.gate) await box.gate;
     box.posts.push({ clip, seq: +q.get('seq'), install: q.get('install'), build: q.get('build'), at: q.get('at'), bytes: audio.length });
-    const mode = box.mode;
+    const mode = box.modeFor?.(audio || box.clips.get(clip)?.audio) ?? box.mode;
     if (mode === '401') return json(route, 401, { error: 'unauthorized' });
     if (mode === 'down' || mode === 'offline') return route.abort('internetdisconnected');
     if (mode === 'hang') return;
@@ -53,6 +74,7 @@ function fakeBox(opts = {}) {
     if (mode === 'noheld') return json(route, 200, { text });
     if (mode === '415' || mode === '422' || mode === '429') return json(route, +mode, { error: 'no', held: [clip] });
     if (mode === 'empty') return json(route, 200, { text: '', held: [clip] });
+    if (mode === 'wrongheld') return json(route, 200, { text, held: ['some-other-clip'] });
     return json(route, 200, { text, held: [clip] });
   };
   box.handle = async (route) => {
@@ -71,16 +93,31 @@ function fakeBox(opts = {}) {
     if (p === '/durable/checkin') {
       const b = JSON.parse(req.postData());
       box.checkins.push(b);
+      if (badCheckin(b)) return json(route, 400, { error: 'bad check-in' });
       return json(route, 200, box.checkinReply ? box.checkinReply(b) : { install: b.install, held: box.clips.size, missing: [], missingCount: 0, notHeld: [], priv: { missing: [], missingCount: 0 } });
     }
     if (p === '/priv/records') {
+      if (box.privGetStatus && req.method() === 'GET') return json(route, box.privGetStatus, {});
+      if (!box.owner && req.method() === 'POST') (box.privSent ||= []).push(...(JSON.parse(req.postData()).records || []));
       if (!box.owner) return json(route, 403, {});
       if (req.method() === 'POST') { box.privPosts = (box.privPosts || 0) + 1; if (req.postData().length > (box.maxBody || 5 * 1024 * 1024)) return json(route, 413, { error: 'too large', held: [] }); }
       if (box.privStatus) return json(route, box.privStatus, {});
       if (req.method() === 'GET') { const since = +(url.searchParams.get('since') || 0); return json(route, 200, { records: box.records.slice(since), cursor: box.records.length }); }
+      if (box.privPostStatus) return json(route, box.privPostStatus, {});
       const b = JSON.parse(req.postData());
-      for (const r of b.records) if (!box.records.some((x) => x.id === r.id)) box.records.push(r);
-      return json(route, 200, { held: b.records.map((r) => r.id), problems: [], install: { highestSeq: b.highestSeq, missing: [], missingCount: 0 } });
+      (box.privSent ||= []).push(...(b.records || []));
+      if (box.privReply) return json(route, 200, box.privReply(b));
+      if (!b || !isInstall(b.install) || !count(b.highestSeq) || !Array.isArray(b.records)) return json(route, 400, { error: 'bad batch', held: [] });
+      const held = [], problems = [];
+      b.records.forEach((r, index) => {
+        const known = box.records.find((x) => x.id === r.id);
+        const reason = box.refuse?.(r) || problemWith(r) || (known && content(known) !== content(r) ? 'id already used with different content' : null);
+        if (reason) return problems.push({ id: r.id, index, reason });
+        held.push(r.id);
+        if (!known) box.records.push(r);
+      });
+      const refused = new Set(problems.map((x) => x.id));
+      return json(route, 200, { held: held.filter((id) => !refused.has(id)), problems, install: { highestSeq: b.highestSeq, missing: [], missingCount: 0 } });
     }
     return json(route, 404, {});
   };
@@ -102,7 +139,8 @@ function shared() {
     cursors: {}, outbox: [],
   };
 }
-async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid = 'u-me' } = {}) {
+// web: a desktop browser, with no shell: storage is localStorage and two tabs can be open on it at once.
+async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid = 'u-me', web = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   context.setDefaultTimeout(10000); // a missing control fails fast
   t.after(() => context.close());
@@ -127,7 +165,7 @@ async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid
     return route.abort('internetdisconnected');
   });
   await context.route('https://box.test/**', (route) => box.handle(route));
-  await context.addInitScript(({ shell, shared, priv, uid }) => {
+  await context.addInitScript(({ shell, shared, priv, uid, web }) => {
     const get = (k) => localStorage.getItem(k);
     if (!get('mock:seeded')) {
       localStorage.setItem('mock:seeded', '1');
@@ -145,7 +183,7 @@ async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid
     const realFetch = window.fetch.bind(window);
     window.fetch = async (url, opts) => realFetch(url, opts && opts.body instanceof Blob ? { ...opts, body: await opts.body.arrayBuffer() } : opts);
     window.speechSynthesis && Object.defineProperty(window, 'speechSynthesis', { value: { speak() {}, cancel() {}, getVoices: () => [{ lang: 'en-US', name: 'x', voiceURI: 'x', localService: true }], addEventListener() {}, removeEventListener() {} }, configurable: true });
-    window.webkit = { messageHandlers: { cycle: { postMessage({ id, cmd, args }) {
+    if (!web) window.webkit = { messageHandlers: { cycle: { postMessage({ id, cmd, args }) {
       const reply = (r) => setTimeout(() => window.__cycleReply(id, r, null), 0);
       const fail = (m) => setTimeout(() => window.__cycleReply(id, null, m), 0);
       const d = disk();
@@ -191,7 +229,7 @@ async function setup(t, { box = fakeBox(), shell = 6, priv = PRIV, cfg = {}, uid
         default: return reply(null);
       }
     } } } };
-  }, { shell, shared: shared(), priv, uid });
+  }, { shell, shared: shared(), priv, uid, web });
   const errors = [];
   const open = async () => {
     const page = await context.newPage();
@@ -362,6 +400,7 @@ test('shell 7: ack after the words are saved, receipt only after held', async (t
   s.box.mode = 'ok';
   await foreground(s.page);
   await until(async () => (await ls(s.page, 'mock:native')).clips[0].state === 'receipted', 'receipted on a later upload');
+  assert.equal((await ls(s.page, 'mock:native')).clips[0].wordsOnDiskAtAck, true, 'the shell was let go only once the words were on disk');
   assert.equal(times(await box$(s.page), 'said audio-1'), 1);
 });
 
@@ -491,16 +530,83 @@ test('private entries reach the server as records, and changes add more', async 
   assert.equal(s.box.puts.length, 0, 'no whole-document overwrite once records work');
 });
 
-test('two runs seed the same ids', async (t) => {
+// Everything the journal made has been named by the server, and the screen says so.
+async function backedUp(page, what) {
+  await until(async () => {
+    const j = await ls(page, 'cycle:privj.u-me');
+    return j && j.rec.length && j.rec.every((r) => r.held) && (await page.evaluate(() => CycleStore.S.notBacked)) === 0;
+  }, what);
+}
+const docUpsets = async (page) => (await ls(page, 'cycle:priv.u-me')).upsets.map((u) => `${u.id}:${u.dump}`).sort();
+test('a second device with the same entries, saved at another time, is backed up too', async (t) => {
   const box = fakeBox();
-  const priv = { ...PRIV, upsets: [upset('a', 'first')] };
-  const a = await setup(t, { box, priv });
-  await until(() => winner(box, 'upsets/a'), 'seeded');
-  const n = box.records.length;
-  const b = await setup(t, { box, priv });
-  await sleep(800);
-  assert.equal(box.records.length, n);
-  assert.deepEqual(a.errors.concat(b.errors), []);
+  const priv = (savedAt, ...more) => ({ ...PRIV, savedAt, ownupSince: 5, upsets: [upset('a', 'first'), ...more] });
+  const a = await setup(t, { box, priv: priv(1000) });
+  await backedUp(a.page, 'first device backed up');
+  const b = await setup(t, { box, priv: priv(2000, upset('b', 'only on the second')) });
+  await backedUp(b.page, 'second device backed up');
+  await until(() => winner(box, 'upsets/b'), 'the new entry arrived');
+  const c = await setup(t, { box });
+  await until(async () => ((await ls(c.page, 'cycle:priv.u-me')).upsets || []).length === 2, 'merged on a third device');
+  assert.deepEqual(await docUpsets(c.page), ['a:first', 'b:only on the second']);
+  assert.deepEqual(winner(box, 'upsets#order').value.slice().sort(), ['a', 'b']);
+  assert.deepEqual(a.errors.concat(b.errors, c.errors), []);
+});
+
+test('a record the server refuses stays, is counted, says why, and holds nothing else back', async (t) => {
+  const box = fakeBox({ refuse: (r) => (r.path === 'upsets/no' ? 'bad at' : null) });
+  const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('no', 'refused one'), upset('ok', 'fine one')] }, cfg: { privRetryMs: 100 } });
+  const unheld = async () => ((await ls(s.page, 'cycle:privj.u-me'))?.rec || []).filter((r) => !r.held).map((r) => [r.path, r.why]);
+  await until(() => winner(box, 'upsets/ok'), 'the others are held');
+  await until(async () => (await s.page.evaluate(() => CycleStore.S.notBacked)) === 1, 'counted');
+  await sleep(500);
+  const posts = box.privPosts;
+  await sleep(1000);
+  assert.equal(box.privPosts, posts, 'a refusal is not retried on the timer');
+  assert.deepEqual(await unheld(), [['upsets/no', 'bad at']]);
+  await s.page.evaluate((u) => { CycleStore.S.priv.upsets.push(u); CycleStore.savePriv(); }, upset('later', 'typed after'));
+  await until(() => winner(box, 'upsets/later'), 'a later entry still goes out');
+  s.page = await s.relaunch(s.page);
+  await until(async () => (await s.page.evaluate(() => CycleStore.S.notBacked)) === 1, 'still counted after a relaunch');
+  await notSent(s.page);
+  await until(async () => (await s.page.textContent('body')).includes('bad at'), 'the reason is shown');
+  assert.deepEqual(await unheld(), [['upsets/no', 'bad at']]);
+  assert.deepEqual(s.errors, []);
+});
+
+// Two desktop tabs, each holding its own copy of the private document.
+async function twoTabs(t) {
+  const s = await setup(t, { web: true, priv: { ...PRIV, upsets: [upset('a', 'first'), upset('b', 'goes'), upset('c', 'third')] } });
+  await until(() => winner(s.box, 'upsets/c'), 'seeded');
+  const two = await s.open();
+  await sleep(500); // both tabs have finished their boot passes
+  return { ...s, one: s.page, two };
+}
+test('a tab with an older copy never puts another tab’s edit or deletion back', async (t) => {
+  const { one, two, box, errors } = await twoTabs(t);
+  await two.evaluate(() => {
+    const p = CycleStore.S.priv;
+    p.upsets[0].dump = 'edited in tab 2';
+    p.upsets = p.upsets.filter((u) => u.id !== 'b');
+    CycleStore.savePriv(); CycleStore.privDelete('upsets/b');
+  });
+  await until(() => winner(box, 'upsets/a').value?.dump === 'edited in tab 2' && winner(box, 'upsets/b').deleted, 'tab 2 sent');
+  await one.evaluate(() => { CycleStore.S.priv.upsets.find((u) => u.id === 'c').dump = 'edited in tab 1'; CycleStore.savePriv(); });
+  await until(() => winner(box, 'upsets/c').value.dump === 'edited in tab 1', 'tab 1 sent');
+  await sleep(600);
+  assert.equal(winner(box, 'upsets/a').value.dump, 'edited in tab 2');
+  assert.equal(winner(box, 'upsets/b').deleted, true);
+  assert.deepEqual(await docUpsets(one), ['a:edited in tab 2', 'c:edited in tab 1']);
+  assert.deepEqual(await one.evaluate(() => CycleStore.S.priv.upsets.map((u) => u.id)), ['a', 'c']);
+  assert.deepEqual(errors, []);
+});
+test('an older tab saving its document does not write the other tab’s entry back over itself', async (t) => {
+  const { one, two, box } = await twoTabs(t);
+  await two.evaluate(() => { CycleStore.S.priv.upsets[0].dump = 'edited in tab 2'; CycleStore.savePriv(); });
+  await until(() => winner(box, 'upsets/a').value.dump === 'edited in tab 2', 'tab 2 sent');
+  // persistNow alone, with no journal pass of tab 1's own in between.
+  const inDoc = await one.evaluate(async () => { await CycleStore.persistNow(); return JSON.parse(localStorage.getItem('cycle:priv.u-me')).upsets[0].dump; });
+  assert.equal(inDoc, 'edited in tab 2');
 });
 
 test('a stale phone merges without losing or overwriting entries', async (t) => {
@@ -612,7 +718,12 @@ test('new page, old server: recordings stay and count, nothing posted twice, all
   await until(async () => (await box$(s.page)).includes('said audio-1'), 'words');
   await recordInsert(s.page);
   await until(async () => (await box$(s.page)).includes('said audio-2'), 'words');
-  await until(async () => (await s.page.locator('.nbk').allTextContents())[0] === '2 not backed up', 'counted');
+  // Both recordings are counted. The pill's number is 2 or 3: the draft holding their words is private, unsent text too, and
+  // joins the count once it is older than the grace period, so an exact "2" depended on when the last recount ran.
+  await until(() => s.page.evaluate(() => CycleStore.S.items.filter((i) => i.kind === 'voice').length === 2 &&
+    /^[23] not backed up$/.test((document.querySelector('.nbk') || {}).textContent)), 'counted');
+  // The count shows before the second clip is marked as filed. Relaunching in that gap makes recovery file its words again.
+  await until(async () => (await clips(s.page)).every((c) => c.placed), 'both filed');
   const page = await s.relaunch(s.page);
   await foreground(page);
   await sleep(500);
@@ -807,6 +918,8 @@ test('a number the shell lost is never sent as cancelled, and its row can be dis
   await page.click('.nbk');
   await page.click('[data-a^="lostdismiss:"][data-a$=":2"]');
   assert.equal(await page.locator('[data-a^="lostdismiss:"][data-a$=":2"]').count(), 0);
+  // The row goes on the tap's frame and the write follows it: closing the page in between is a different test.
+  await until(async () => (((await ls(page, 'cycle:voiceledger')).dismissed || {})['nat-1'] || []).includes(2), 'dismissal written');
   page = await s.relaunch(page);
   await until(() => box.checkins.filter((c) => c.install === 'nat-1').length >= 2, 'checked in again');
   await sleep(300);
@@ -880,6 +993,7 @@ for (const [name, again] of [['foreground', foreground], ['online', (p) => p.eva
 for (const key of ['privj.', 'voiceclips']) {
   test(`a full disk on ${key} at boot still opens the app, says so and overwrites nothing`, async (t) => {
     const s = await setup(t);
+    await s.page.goto('https://app.test/version.json'); // the old page's first send would write the journal back under the test
     await s.page.evaluate((key) => {
       localStorage.setItem('mock:kvfail', key);
       localStorage.removeItem('cycle:privj.u-me');
@@ -1212,4 +1326,276 @@ test('a start answered "Speech stopped" leaves no number open and the next start
   assert.deepEqual(((await ls(s.page, 'cycle:voiceledger')) || { open: [] }).open, []);
   await native(s.page, { startStopped: false });
   assert.equal(await s.page.evaluate(() => CycleStore.native.speechStart({}).then(() => 'started', (e) => e.message)), 'started');
+});
+
+// ---- the guards that keep the only copy --------------------------------------------------------------------------------
+const kvFail = (page, key) => page.evaluate((k) => { window.__kvFail = k; }, key);
+const calls = async (page, cmd) => ((await ls(page, 'mock:native'))?.calls || []).filter((c) => c === cmd).length;
+
+test('a clip the page could not save is not acked, so the shell’s file brings it back', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: 'down' }) });
+  await openFight(s.page);
+  await startRec(s.page);
+  await kvFail(s.page, 'voiceclips');
+  await s.page.click('[data-a="recins"]');
+  await until(async () => (await s.page.locator('.errbar').allTextContents()).join().includes('Not saved'), 'Not saved shown');
+  await sleep(300);
+  assert.equal(await calls(s.page, 'speech.ack'), 0);
+  s.box.mode = 'ok';
+  s.page = await s.relaunch(s.page);
+  await until(() => stored(s.box).includes('audio-1'), 'recovered and sent');
+  await openFight(s.page);
+  await until(async () => (await box$(s.page)).includes('said audio-1'), 'words filed');
+});
+
+test('a clip stays until its words are on disk: inserting from the recording screen', async (t) => {
+  const s = await setup(t);
+  await openFight(s.page);
+  await startRec(s.page);
+  await kvFail(s.page, 'priv.');
+  await s.page.click('[data-a="recins"]');
+  await until(() => s.box.clips.size === 1, 'uploaded');
+  await sleep(600);
+  assert.equal((await clips(s.page)).length, 1);
+});
+test('a clip stays until its words are on disk: recovery', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: '500' }) });
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await s.page.waitForSelector('[data-a^="clipretry:"]');
+  await kvFail(s.page, 'priv.');
+  s.box.mode = 'ok';
+  await foreground(s.page);
+  await until(() => s.box.clips.size === 1, 'uploaded');
+  await sleep(600);
+  assert.equal((await clips(s.page)).length, 1);
+});
+test('a clip stays until its words are on disk: leaving Talk', async (t) => {
+  const s = await setup(t, { shell: 7 });
+  await openFight(s.page);
+  await s.page.click('[data-a="talk:more"]');
+  await until(async () => (await made(s.page)).length === 1, 'listening');
+  await kvFail(s.page, 'talk:');
+  await s.page.click('[data-a="tkx"]');
+  await until(() => s.box.clips.size === 1, 'uploaded');
+  await sleep(600);
+  assert.equal((await clips(s.page)).length, 1);
+});
+
+test('a receipt that names some other clip is no receipt', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: 'wrongheld' }) });
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await until(async () => (await box$(s.page)).includes('said audio-1'), 'words in');
+  await sleep(600);
+  const [c] = await clips(s.page);
+  assert.ok(c, 'still kept');
+  assert.notEqual(c.held, true);
+});
+
+for (const [name, reply] of [['that names none of them', (b) => ({ held: [], problems: [], install: { highestSeq: b.highestSeq, missing: [], missingCount: 0 } })], ['with no held list', () => ({ ok: true })]]) {
+  test(`private records stay unheld after a reply ${name}`, async (t) => {
+    const box = fakeBox({ privReply: reply });
+    const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('a', 'mine')] } });
+    await s.page.evaluate(() => CycleStore.savePriv());
+    await until(() => (box.privSent || []).length || box.privPosts > 1, 'asked');
+    await sleep(800);
+    const j = await ls(s.page, 'cycle:privj.u-me');
+    assert.ok(j.rec.length, 'the entry is journaled');
+    assert.deepEqual(j.rec.filter((r) => r.held), []);
+  });
+}
+
+test('a pull never overwrites an edit the server has not named', async (t) => {
+  const box = fakeBox();
+  const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('a', 'first')] } });
+  await backedUp(s.page, 'seeded');
+  box.privPostStatus = 500;
+  await s.page.evaluate(() => { CycleStore.S.priv.upsets[0].dump = 'not sent yet'; CycleStore.savePriv(); });
+  await until(async () => (await ls(s.page, 'cycle:privj.u-me')).rec.some((r) => !r.held), 'journaled');
+  box.records.push({ id: 'other-1', seq: 900, path: 'upsets/a', value: upset('a', 'from elsewhere'), at: Date.now() + 60000 });
+  box.records.push({ id: 'other-2', seq: 901, path: 'upsets/z', value: upset('z', 'pulled'), at: Date.now() });
+  await foreground(s.page);
+  await until(async () => (await docUpsets(s.page)).includes('z:pulled'), 'the pull ran');
+  assert.deepEqual(await docUpsets(s.page), ['a:not sent yet', 'z:pulled']);
+});
+
+test('numbers the server says it is missing are sent again', async (t) => {
+  const box = fakeBox();
+  const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('a', 'mine')] } });
+  await backedUp(s.page, 'seeded');
+  const rec = (await ls(s.page, 'cycle:privj.u-me')).rec.find((r) => r.path === 'upsets/a');
+  const sent = () => box.privSent.filter((r) => r.id === rec.id).length;
+  assert.equal(sent(), 1);
+  box.checkinReply = (b) => ({ install: b.install, held: 0, missing: [], missingCount: 0, notHeld: [], priv: { missing: [[rec.seq, rec.seq]], missingCount: 1 } });
+  // More than once: a foreground that arrives while the boot check-in is still out joins it, and that one had the old reply.
+  await until(async () => { await foreground(s.page); await sleep(300); return sent() >= 2; }, 'sent again');
+});
+
+test('first load: recordings from an older page get an owner and a number the check-in counts', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: '500' }) });
+  await s.page.evaluate(() => {
+    localStorage.removeItem('cycle:voiceledger');
+    localStorage.setItem('cycle:voiceclips', JSON.stringify([1, 2].map((n) => ({ id: (1700000000000 + n) + '-old' + n, audio: btoa('left-' + n), mime: 'audio/aac', field: 'more', key: 'fight/fp' }))));
+  });
+  s.box.checkins.length = 0;
+  s.page = await s.relaunch(s.page);
+  await until(() => s.box.checkins.some((c) => c.highestSeq === 2 && c.waiting.length === 2), 'numbered in the check-in');
+  assert.deepEqual((await clips(s.page)).map((c) => c.uid), ['u-me', 'u-me']);
+});
+test('first load: an old recording is the signed-in person’s before anything else runs', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: 'down' }) });
+  await s.page.evaluate(() => localStorage.setItem('cycle:voiceclips', JSON.stringify([{ id: '1700000000001-old', audio: btoa('left'), mime: 'audio/aac', field: 'more', key: 'fight/fp' }])));
+  s.page = await s.relaunch(s.page);
+  await until(async () => (await clips(s.page))[0].uid === 'u-me', 'owned');
+});
+
+test('two receipts leave two kept copies', async (t) => {
+  const s = await setup(t);
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await allStored(s.page, s.box, 1);
+  await recordInsert(s.page);
+  await allStored(s.page, s.box, 2);
+  assert.deepEqual((await ls(s.page, 'cycle:voicekept')).map((c) => atob(c.audio)).sort(), ['audio-1', 'audio-2']);
+});
+test('a held private record is kept for 30 days and no longer', async (t) => {
+  const s = await setup(t, { priv: { ...PRIV, upsets: [upset('a', 'one'), upset('b', 'two')] } });
+  await backedUp(s.page, 'seeded');
+  await s.page.evaluate(() => {
+    const j = JSON.parse(localStorage.getItem('cycle:privj.u-me'));
+    for (const r of j.rec) { if (r.path === 'upsets/a') r.held = Date.now() - 29 * 86400000; if (r.path === 'upsets/b') r.held = Date.now() - 31 * 86400000; }
+    localStorage.setItem('cycle:privj.u-me', JSON.stringify(j));
+    CycleStore.S.priv.ownupSince = 7; CycleStore.savePriv();
+  });
+  await backedUp(s.page, 'next pass');
+  await until(() => winner(s.box, 'ownupSince'), 'sent');
+  const paths = (await ls(s.page, 'cycle:privj.u-me')).rec.map((r) => r.path);
+  assert.ok(paths.includes('upsets/a'), '29 days: kept');
+  assert.ok(!paths.includes('upsets/b'), '31 days: dropped');
+});
+
+test('a list or setting that goes empty or missing is never recorded as a deletion', async (t) => {
+  const s = await setup(t, { priv: { ...PRIV, upsets: [upset('a', 'one')], prefs: { theme: 'dark' }, ownupSince: 5 } });
+  await backedUp(s.page, 'seeded');
+  await s.page.evaluate(() => { const p = CycleStore.S.priv; p.upsets = []; delete p.prefs.theme; delete p.ownupSince; p.affirmations = [{ id: 'f1', text: 'x' }]; CycleStore.savePriv(); });
+  await until(() => winner(s.box, 'affirmations/f1'), 'the pass ran');
+  assert.deepEqual(s.box.records.filter((r) => r.deleted).map((r) => r.path), []);
+});
+
+test('coming back online sends the kept clips', async (t) => {
+  const s = await setup(t, { box: fakeBox({ mode: 'down' }) });
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await s.page.waitForSelector('[data-a^="clipretry:"]');
+  s.box.mode = 'ok';
+  await s.page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await allStored(s.page, s.box, 1);
+});
+test('the retry timer leaves a clip with no words alone', async (t) => {
+  const box = fakeBox({ modeFor: (audio) => (audio === 'audio-1' ? 'empty' : '500') });
+  const s = await setup(t, { box, cfg: { clipRetryMs: 100 } });
+  await openFight(s.page);
+  await recordInsert(s.page);
+  await s.page.waitForSelector('[data-a^="clipretry:"]');
+  await recordInsert(s.page);
+  await until(async () => await s.page.locator('[data-a^="clipretry:"]').count() === 2, 'both kept, neither still uploading');
+  await foreground(s.page);
+  const posts = (seq) => box.posts.filter((p) => p.seq === seq).length;
+  await until(() => posts(2) >= 3, 'the timer is running');
+  const n = posts(1);
+  await until(() => posts(2) >= 5, 'two more rounds');
+  assert.equal(posts(1), n);
+});
+
+// ---- two accounts on one phone ----------------------------------------------------------------------------------------
+async function switchToHer(s) {
+  await signOut(s.page);
+  s.page = await s.relaunch(s.page);
+  await signIn(s.page, 'u-her');
+  await foreground(s.page);
+}
+test('her account neither imports nor acks a recording he started', async (t) => {
+  const s = await setup(t, { shell: 7 });
+  await openFight(s.page);
+  await startRec(s.page);
+  await s.page.evaluate(() => { const d = JSON.parse(localStorage.getItem('mock:native')); d.clips[0].state = 'waiting'; localStorage.setItem('mock:native', JSON.stringify(d)); });
+  await s.page.evaluate(() => CycleStore.signOut());
+  s.page = await s.relaunch(s.page);
+  s.box.posts.length = 0;
+  const acked = await calls(s.page, 'speech.ack');
+  await signIn(s.page, 'u-her');
+  await openFight(s.page);
+  await foreground(s.page);
+  await until(() => s.box.checkins.length, 'her check-in');
+  await sleep(800);
+  assert.equal(s.box.posts.length, 0, 'nothing posted');
+  assert.equal(await calls(s.page, 'speech.ack'), acked, 'nothing acked');
+  assert.deepEqual((await clips(s.page)).filter((c) => c.uid === 'u-her'), []);
+});
+test('a reply that arrives after the account changed files nothing under the new one', async (t) => {
+  let release;
+  const box = fakeBox();
+  const s = await setup(t, { box, shell: 7 });
+  await openFight(s.page);
+  await startRec(s.page);
+  box.gate = new Promise((r) => { release = r; });
+  await s.page.click('[data-a="recins"]');
+  await until(async () => (await clips(s.page)).length === 1, 'saved, uploading');
+  await s.page.evaluate(async () => { await CycleStore.signOut(); });
+  await signIn(s.page, 'u-her');
+  release(); box.gate = null;
+  await sleep(800);
+  assert.equal(await calls(s.page, 'speech.ack'), 0);
+  assert.equal((await clips(s.page)).length, 1, 'still his, still kept');
+  assert.ok(!JSON.stringify(await ls(s.page, 'cycle:priv.u-her')).includes('said '), 'no words under her account');
+});
+test('an account that is not the backup one never journals or sends a private record', async (t) => {
+  const s = await setup(t, { box: fakeBox({ owner: false }), priv: { ...PRIV, upsets: [upset('a', 'mine')] } });
+  await s.page.evaluate(() => CycleStore.savePriv());
+  await sleep(1500);
+  await s.page.evaluate(() => { CycleStore.S.priv.upsets[0].dump = 'edited'; CycleStore.savePriv(); });
+  await sleep(1000);
+  assert.deepEqual(s.box.privSent || [], []);
+  assert.deepEqual(((await ls(s.page, 'cycle:privj.u-me')) || { rec: [] }).rec.filter((r) => r.value?.dump === 'edited'), []);
+});
+
+// Both of these broke when a later `var KIND` silently replaced the labels of entry kinds with those of typed table names.
+test('entry kinds keep their names: Settings holds, and the title of an entry with no response type', async (t) => {
+  const s = await setup(t);
+  await s.page.evaluate(() => { location.hash = '#/settings'; });
+  await s.page.waitForSelector('.hrw2');
+  assert.deepEqual(await s.page.locator('.hrw2 .hl0').allTextContents(), ['Truth', 'Ask']);
+  await s.page.evaluate(() => CycleStore.insert('items', { id: 'i9', couple_id: 'c1', sender_id: 'u-me', kind: 'truth', origin: 'fight', body: 'b', status: 'dropped', created_at: '2026-11-01T12:00:00Z' }));
+  await s.page.evaluate(() => { location.hash = '#/dropped'; });
+  await s.page.waitForSelector('.rem');
+  assert.equal(await s.page.locator('.rem p').first().textContent(), 'Truth');
+});
+// cheap on purpose: only declarations at each file's own top level (its wrapper's indent), one name per line.
+test('no top-level name is declared twice in the page’s scripts', () => {
+  for (const [file, indent] of [['cycle-ui.js', ''], ['cycle-store.js', '  ']]) {
+    const re = new RegExp('^' + indent + '(?:var|(?:async )?function) ([\\w$]+)', 'gm');
+    const names = [...fs.readFileSync(path.join(WEB, file), 'utf8').matchAll(re)].map((m) => m[1]);
+    assert.ok(names.length > 50, file + ': the pattern still finds the declarations');
+    assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], file);
+  }
+});
+
+test('coming back to an older tab, with nothing edited there, records nothing over the other tab’s edit', async (t) => {
+  const { one, two, box } = await twoTabs(t);
+  await two.evaluate(() => { CycleStore.S.priv.upsets[0].dump = 'edited in tab 2'; CycleStore.savePriv(); });
+  await until(() => winner(box, 'upsets/a').value.dump === 'edited in tab 2', 'tab 2 sent');
+  await foreground(one);
+  await sleep(1200);
+  assert.equal(winner(box, 'upsets/a').value.dump, 'edited in tab 2');
+  assert.equal((await docUpsets(one))[0], 'a:edited in tab 2');
+});
+// Before the box has said whose account this is (the pull failed), it is asked with an empty batch.
+test('no private record leaves before the box has said the account is the backup one', async (t) => {
+  const box = fakeBox({ owner: false, privGetStatus: 500 });
+  const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('a', 'mine')] } });
+  await s.page.evaluate(() => CycleStore.savePriv());
+  await sleep(1500);
+  await sleep(800);
+  assert.deepEqual(box.privSent || [], []);
 });
