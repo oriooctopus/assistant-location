@@ -2,6 +2,7 @@
 // level callback. The real recorder needs a mic: clips are files dropped into an injected voice folder, or a fake recorder.
 #import <AVFoundation/AVFoundation.h>
 #import <XCTest/XCTest.h>
+#include <sys/stat.h>
 #import "CycleBridge.h"
 #import "CycleSpeech.h"
 
@@ -666,6 +667,36 @@
     [self record:speech];
     [speech finishClip];
     XCTAssertTrue([[self ledgerText] containsString:@"\"empty\""], @"%@", [self ledgerText]);
+}
+
+/// A file that is gone, or cannot be read, may have held a recording. Reporting it as cancelled would hide the loss.
+- (void)testStopThatCannotReadTheFileDoesNotWriteItOff {
+    MiclessSpeech *gone = [self launch];
+    [self record:gone];
+    XCTAssertTrue([NSFileManager.defaultManager removeItemAtURL:gone.urls.firstObject error:NULL]);
+    XCTAssertEqualObjects([gone finishClip], (@{ @"error": @"No audio" }));
+    MiclessSpeech *locked = [self launch];
+    [self record:locked];
+    XCTAssertEqual(chmod(locked.urls.firstObject.fileSystemRepresentation, 0), 0);
+    XCTAssertEqualObjects([locked finishClip], (@{ @"error": @"No audio" }));
+    NSDictionary *ledger = [[self launch] ledger];
+    XCTAssertEqualObjects(ledger[@"cancelled"], @[]);
+    XCTAssertEqualObjects(ledger[@"missing"], @[@1]);
+    XCTAssertEqualObjects([ledger[@"clips"] valueForKey:@"state"], (@[@"missing", @"waiting"]));
+}
+
+/// iOS still asking for the microphone when the page went away: nothing may start recording for a page that is gone.
+- (void)testAReloadWhileTheMicPromptIsUpStartsNoRecording {
+    MiclessSpeech *speech = [self launch];
+    XCTestExpectation *answered = [self expectationWithDescription:@"start answered"];
+    [speech startWithCompletion:^(NSDictionary *started, NSString *error) {
+        XCTAssertNil(started);
+        XCTAssertEqualObjects(error, @"Speech stopped");
+        [answered fulfill];
+    }];
+    [[self bridgeFor:speech] pageWillReload]; // the answer to the prompt is still queued on the main queue
+    [self waitForExpectations:@[answered] timeout:5];
+    XCTAssertEqual(speech.urls.count, 0u);
 }
 
 /// Interrupted and never stopped: listed, ackable, and not handed out again.
