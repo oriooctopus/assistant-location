@@ -47,12 +47,16 @@
 - (BOOL)ackClip:(NSString *)clipID;
 /// The server has this clip: records it and starts the 30-day clock. NO when that could not be saved.
 - (BOOL)receiptClip:(NSString *)clipID;
-/// {install, highestSeq, cancelled: [seq], clips: [{id, seq, state: waiting|kept|receipted|cancelled}]}; nil when the ledger
-/// cannot be read or written.
+/// {install, highestSeq, cancelled: [seq], missing: [seq], clips: [{id, seq, state: waiting|kept|receipted|cancelled|missing}]};
+/// nil when the ledger cannot be read or written. `cancelled` only where a line says so (a cancel, or `empty`).
 - (NSDictionary *)ledger;
 /// Every clip nobody acked (the page died first, or the app was killed mid-recording), as {id, audio, mime}. The recording in
 /// progress and empty files are not listed.
 - (NSArray<NSDictionary *> *)orphanClips;
+/// -orphanClips without the audio: [{id, seq, install, at (ms), bytes, mime}], so a long backlog is read one at a time.
+- (NSArray<NSDictionary *> *)orphanList;
+/// One of -orphanClips; nil when there is no such clip.
+- (NSDictionary *)orphanClip:(NSString *)clipID;
 /// Records the cancel, stops, and moves the file to the kept folder. Safe when idle. NO when that could not be saved.
 - (BOOL)cancel;
 /// Kept recordings, newest first: {id, at (ms kept), bytes, seconds (NSNull when unreadable), why: "sent" | "canceled"}. No audio.

@@ -53,6 +53,10 @@
 @property (nonatomic, copy) NSArray<NSDictionary *> *(^speechKept)(void);
 /// One kept recording {id, audio: NSData, mime}, nil when there is none (the `speech.keptRead {id}` command). Wired by the view controller.
 @property (nonatomic, copy) NSDictionary *(^speechKeptRead)(NSString *clipID);
+/// `speech.orphans {list: true}`: the same clips without their audio.
+@property (nonatomic, copy) NSArray<NSDictionary *> *(^speechOrphanList)(void);
+/// `speech.orphanRead {id}`: one of them with its audio, nil when there is none.
+@property (nonatomic, copy) NSDictionary *(^speechOrphanRead)(NSString *clipID);
 /// Stops recording and moves it to the kept folder (the `speech.cancel` command); NO when that could not be saved.
 @property (nonatomic, copy) BOOL (^speechCancel)(void);
 /// The app went to the background (see -speechInterrupted). Wired by the view controller.

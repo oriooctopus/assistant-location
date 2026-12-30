@@ -169,9 +169,21 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
         done(CycleClipJSON(clip), nil);
     } else if ([cmd isEqualToString:@"speech.orphans"]) {
         if (!self.speechOrphans) { done(nil, @"speech.orphans: no speech handler wired"); return; }
+        if ([args[@"list"] isEqual:@YES]) {
+            if (!self.speechOrphanList) { done(nil, @"speech.orphans: no list handler wired"); return; }
+            done(self.speechOrphanList(), nil);
+            return;
+        }
         NSMutableArray *clips = [NSMutableArray array];
         for (NSDictionary *clip in self.speechOrphans()) [clips addObject:CycleClipJSON(clip)];
         done(clips, nil);
+    } else if ([cmd isEqualToString:@"speech.orphanRead"]) {
+        if (!self.speechOrphanRead) { done(nil, @"speech.orphanRead: no speech handler wired"); return; }
+        NSString *clipID = args[@"id"];
+        if (![clipID isKindOfClass:NSString.class]) { done(nil, @"speech.orphanRead: 'id' must be a string"); return; }
+        NSDictionary *clip = self.speechOrphanRead(clipID);
+        if (!clip) { done(nil, [NSString stringWithFormat:@"speech.orphanRead: no recording %@", clipID]); return; }
+        done(CycleClipJSON(clip), nil);
     } else if ([cmd isEqualToString:@"speech.cancel"]) {
         if (!self.speechCancel) { done(nil, @"speech.cancel: no speech handler wired"); return; }
         if (!self.speechCancel()) { done(nil, @"speech.cancel: could not save the cancel"); return; }
@@ -328,6 +340,7 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
     if (self.ready) self.replayRoute = self.lastRoute && -[self.lastRouteAt timeIntervalSinceNow] < CycleRouteRedeliverWindow ? self.lastRoute : nil;
     self.lastRoute = nil;
     self.ready = NO;
+    [self speechInterrupted]; // nothing is left to stop a running recording; after ready = NO, so nothing is delivered
 }
 
 @end
