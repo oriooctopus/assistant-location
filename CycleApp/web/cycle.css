@@ -135,6 +135,7 @@ input[type=time].pick{background:none;font-family:inherit;width:auto}
 .bx::before{content:'\00d7'}
 .updbar .bx{color:var(--mu);margin:-6px -6px -6px 0}
 .updbar>span:first-child{flex:1}
+.errbar.top{position:absolute;order:0;left:12px;right:12px;top:calc(var(--st) + 4px);margin:0}
 /* Offline: bare label top right, in the band (dark on pink); on screens without a band it is pink on black. */
 .off{position:absolute;right:22px;top:calc(var(--st) - 10px);z-index:4;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0a0a0a}
 .off.nb{color:var(--pk);top:calc(var(--st) - 4px)}

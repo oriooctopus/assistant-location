@@ -75,6 +75,7 @@ function fakeBox(opts = {}) {
     }
     if (p === '/priv/records') {
       if (!box.owner) return json(route, 403, {});
+      if (req.method() === 'POST') { box.privPosts = (box.privPosts || 0) + 1; if (req.postData().length > (box.maxBody || 5 * 1024 * 1024)) return json(route, 413, { error: 'too large', held: [] }); }
       if (box.privStatus) return json(route, box.privStatus, {});
       if (req.method() === 'GET') { const since = +(url.searchParams.get('since') || 0); return json(route, 200, { records: box.records.slice(since), cursor: box.records.length }); }
       const b = JSON.parse(req.postData());
@@ -845,6 +846,25 @@ test('more than one batch of private records is all sent', async (t) => {
   const { box } = await setup(t, { priv: many(2100) });
   await until(() => privRecs(box, /^checkins\//).length === 2100, `all 2100 sent, got ${privRecs(box, /^checkins\//).length}`);
 });
+// The real box refuses a body over 5 MB whole (MAX_BACKUP in server.mjs), naming nothing. Scaled down here (batches of 50 KB, a limit
+// of 60 KB) because the mock's disk is localStorage, which cannot hold 5 MB. The last entry is over the batch size on its own.
+test('a long backlog of long entries goes in batches the box accepts', async (t) => {
+  const priv = { ...PRIV, checkins: Object.fromEntries(Array.from({ length: 30 }, (_, i) => ['k' + i, { note: i + 'x'.repeat(i === 29 ? 55000 : 10000) }])) };
+  const { box } = await setup(t, { box: fakeBox({ maxBody: 60000 }), priv, cfg: { privBatchBytes: 50000 } });
+  await until(() => privRecs(box, /^checkins\//).length === 30, 'all 30 sent');
+});
+test('typing while the box is failing does not resend the backlog on every pass', async (t) => {
+  const box = fakeBox({ privStatus: 500 });
+  const s = await setup(t, { box, priv: many(2), cfg: { privRetryMs: 600000, journalMs: 20, draftMs: 0 } });
+  await until(() => box.privPosts >= 1, 'first try');
+  await sleep(300);
+  const before = box.privPosts;
+  for (let i = 0; i < 10; i++) { await s.page.evaluate((n) => { CycleStore.S.priv.prefs.probe = 'p' + n; return CycleStore.persist(); }, i); await sleep(80); }
+  assert.ok(box.privPosts - before <= 1, 'posts while failing: ' + (box.privPosts - before));
+  box.privStatus = 0;
+  await s.page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await until(() => privRecs(box, /^prefs/).some((r) => JSON.stringify(r.value).includes('p9')), 'last edit arrives');
+});
 for (const [name, again] of [['foreground', foreground], ['online', (p) => p.evaluate(() => window.dispatchEvent(new Event('online')))], ['timer', () => {}]]) {
   test(`a failed private send is retried without a new edit: ${name}`, async (t) => {
     const box = fakeBox({ privStatus: 500 });
@@ -879,11 +899,11 @@ for (const key of ['privj.', 'voiceclips']) {
 
 test('a corrupt recording ledger does not stop the app opening, and is shown', async (t) => {
   const s = await setup(t);
+  await s.page.goto('https://app.test/version.json'); // same storage without the app running, which could write the ledger back
   await s.page.evaluate(() => localStorage.setItem('cycle:voiceledger', '{not json'));
   const page = await s.relaunch(s.page);
-  await sleep(600);
+  await until(async () => (await page.locator('.errbar').count()) === 1, 'shown');
   assert.equal(await page.locator('.errscreen').count(), 0);
-  assert.equal(await page.locator('.errbar').count(), 1);
   s.errors.length = 0;
 });
 
@@ -1036,9 +1056,9 @@ test('rows name their content, controls are icons on the label line, 44px and 12
   assert.equal(await pill(s.page), 4);
 });
 
-test('the discard sheet ignores a second tap that arrives at once, and hides the error bar while open', async (t) => {
+test('the discard sheet ignores a second tap that arrives at once, and hides the standing notice while open', async (t) => {
   const s = await mixed(t);
-  await s.page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'boom shown' })));
+  await s.page.evaluate(() => { CycleStore.S.syncError = 'boom'; CycleStore.S.syncErrorStatus = 500; }); // drawn by the tap below; back once the sheet closes
   await s.page.locator('.card[data-kind="voice"] [data-a^="clipdrop:"]').click();
   await s.page.evaluate(() => document.querySelector('[data-a^="clipdropgo:"]').click());
   await sleep(200);
@@ -1055,6 +1075,26 @@ test('the discard sheet ignores a second tap that arrives at once, and hides the
   await until(async () => (await clips(s.page)).length === 0, 'discarded');
   s.errors.length = 0;
 });
+
+// An error clears itself after 5 seconds, so one held back until the sheet closed would never be read.
+for (const [name, raise, says] of [
+  ['an action that failed', () => window.dispatchEvent(new ErrorEvent('error', { message: 'boom shown' })), null],
+  ['a recording that could not be written', () => { CycleStore.S.clipsError = 'Not saved'; }, /not saved/i]]) {
+  test('an error shows on top of an open sheet: ' + name, async (t) => {
+    const s = await mixed(t);
+    const open = async () => { await s.page.locator('.card[data-kind="voice"] [data-a^="clipdrop:"]').click(); await s.page.waitForSelector('.sheetlayer'); };
+    if (!says) await open();
+    await s.page.evaluate(raise);
+    if (says) await open(); // a standing flag: the tap that opens the sheet is also what draws it
+    const bar = s.page.locator('.errbar');
+    await until(async () => (await bar.count()) === 1, 'bar shown');
+    if (says) assert.match(await bar.innerText(), says);
+    if (process.env.SHOT) await s.page.screenshot({ path: process.env.SHOT + (says ? '-save' : '-act') + '.png' });
+    const over = await bar.evaluate((e) => { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e.contains(at) ? '' : (at ? at.outerHTML.slice(0, 200) : 'nothing there') + ' ' + JSON.stringify(r); });
+    assert.equal(over, '', 'nothing covers it');
+    s.errors.length = 0;
+  });
+}
 
 test('two waiting voice notes on the fight screen read as two blocks', async (t) => {
   const s = await setup(t, { box: fakeBox({ mode: '500' }) });

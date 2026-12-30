@@ -949,7 +949,8 @@ var CycleStore = (function () {
   // Debounced: drafts change on every keystroke, and the diff can run late without losing anything (the document is already on disk).
   function journalSoon() {
     clearTimeout(journalTimer);
-    journalTimer = setTimeout(function () { journal().then(sendPriv).catch(function (e) { logErr('journal', e); }); }, cfg.journalMs === undefined ? 1500 : cfg.journalMs);
+    // While sends are failing the retry timer paces them (sendWait is set): each keystroke would otherwise send the whole backlog again.
+    journalTimer = setTimeout(function () { journal().then(function () { if (!sendWait) return sendPriv(); }).catch(function (e) { logErr('journal', e); }); }, cfg.journalMs === undefined ? 1500 : cfg.journalMs);
   }
   // The person removed something from the private document. `path` is the contract path (or its container).
   function privDelete(path) { S.privDel[path] = true; journal().then(sendPriv).catch(function (e) { logErr('journal', e); }); }
@@ -964,6 +965,13 @@ var CycleStore = (function () {
   // Offline and timeouts are routine here: the record simply stays queued and is counted.
   function netDown(e) { return e instanceof TypeError || e.name === 'AbortError'; }
   function canBox() { return !!(cfg.boxUrl && S.session && (typeof navigator === 'undefined' || navigator.onLine !== false)); }
+  // The box refuses a body over 5 MB whole, naming nothing, so a batch that large would be retried forever with everything behind it
+  // stuck. At most 200 records or about 1 MB, and always at least one.
+  function nextBatch(recs) {
+    var n = 0, size = 0;
+    while (n < recs.length && n < 200) { size += JSON.stringify(recs[n]).length; if (n && size > (cfg.privBatchBytes || 1000000)) break; n++; }
+    return recs.slice(0, n);
+  }
   // Sends unnamed records; frees only the ids in `held`. Resolves true when the server has the records route.
   // A failed send is tried again on its own timer (doubling up to 5 minutes), as well as on foreground and `online`: nothing
   // else may happen on this phone for days.
@@ -986,7 +994,7 @@ var CycleStore = (function () {
         // An account not yet known to be the backup one asks with an empty batch first, so nothing private leaves this phone
         // before the server has said yes. It also finds an old server (404) without a pull having run.
         for (var known = owner === '1' && !!j; ; known = true) {
-          var batch = known ? j.rec.filter(unsent).slice(0, 200) : [];
+          var batch = known ? nextBatch(j.rec.filter(unsent)) : [];
           if (me() !== uid) return false; // signed out meanwhile: these are not the new account's to send
           var r = await boxFetch('/priv/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ install: acct.install, highestSeq: known ? j.seq : 0,
             records: batch.map(function (x) { return { id: x.id, seq: x.seq, path: x.path, value: x.value, deleted: x.deleted, at: x.at }; }) }) });
