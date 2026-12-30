@@ -1551,7 +1551,7 @@
   // and startSession/voice handlers -- which is why clearError() with no
   // argument still always clears unconditionally.
   var lastErrorSource = null;
-  // True while the banner reads "Offline" (a request never reached the box). Any later answer from the
+  // True while the banner says a request never reached the box. Any later answer from the
   // box clears it (setBoxReachable), so one failed request on app resume does not leave it up.
   var errorIsNetwork = false;
 
@@ -1562,16 +1562,28 @@
     errorEl.classList.remove('gl-hidden');
     placeSearch();
   }
-  /** A failure for the banner in plain words: "Offline" when the request never reached the box, else the fixed phrase. The raw detail goes to the console only. */
+  // Loads that retry by themselves and leave the saved copy (or a waiting row) on screen: one of these failing is
+  // not news. The banner speaks once the box has stayed unreachable for REACH_GRACE_MS (setBoxReachable). A list
+  // that never loaded has nothing on screen, so it says so at once.
+  var QUIET_SOURCES = ['recent', 'transcript', 'projects', 'start-queue'];
+  /** A failure for the banner in plain words: unreachableText() when the request never reached the box, else the fixed phrase. The raw detail goes to the console only. */
   function showFail(message, err, source) {
     console.error(message, err);
     var network = isNetworkError(err);
-    if (network && offlineBannerUp()) { if (errorIsNetwork) clearError(); return; } // one "Offline", not two
-    showError(network ? 'Offline' : message, source);
+    var quiet = QUIET_SOURCES.indexOf(source) !== -1;
+    if (network && reachBannerUp()) {
+      // The banner already says why. A load adds nothing to it; a tap that failed still says what did not happen.
+      if (!quiet) showError(message, source); else if (errorIsNetwork) clearError();
+      return;
+    }
+    if (network && quiet && !(source === 'recent' && !recentShown)) return;
+    showError(network ? unreachableText() : message, source);
     errorIsNetwork = network;
   }
   function isNetworkError(err) { return err instanceof TypeError || (!!err && /^no answer after/.test(err.message)); }
-  function offlineBannerUp() { return !tailnetBannerEl.classList.contains('gl-hidden') && tailnetBannerEl.textContent === 'Offline'; }
+  /** "Offline" only when the phone itself says it has no internet. */
+  function unreachableText() { return navigator.onLine === false ? 'Offline' : "Can't reach PC"; }
+  function reachBannerUp() { return !reachBannerEl.classList.contains('gl-hidden'); }
   function clearError(source) {
     if (source && lastErrorSource !== source) return; // a DIFFERENT error is showing -- not ours to clear
     lastErrorSource = null;
@@ -1591,41 +1603,82 @@
   var FETCH_TIMEOUT_MS = 15000;
   var SPAWN_TIMEOUT_MS = 60000;
   var UPLOAD_TIMEOUT_MS = 120000;
-  // Any answer from the box proves the tailnet is up. A network-level failure
-  // while the phone has internet may mean it is off Tailscale, or only a slow
-  // box or a blip: the banner shows once the box has stayed unreachable for
-  // TAILNET_GRACE_MS across retries (Offline shows at once). A cheap probe
-  // retries meanwhile, so the banner clears on its own once the VPN is back.
-  var TAILNET_GRACE_MS = 15000;
-  var TAILNET_PROBE_MS = 5000;
-  var tailnetBannerEl = document.getElementById('gl-tailnet-banner');
-  var tailnetProbeTimer = null;
+  // A network-level failure may be a slow link, a blip or a missing VPN: the banner shows once the box has stayed
+  // unreachable for REACH_GRACE_MS across retries (Offline shows at once). The list reloads every REACH_RETRY_MS
+  // meanwhile, so the banner clears and the page catches up on its own.
+  var REACH_GRACE_MS = 15000;
+  var REACH_RETRY_MS = 5000;
+  var PATIENT_RETRY_MS = 2000;
+  var reachBannerEl = document.getElementById('gl-tailnet-banner');
+  var reachRetryTimer = null;
   var unreachableSince = null;
+  var projectsLoaded = true; // false once a first load failed with no saved copy: the next answer from the box loads it
   function setBoxReachable(ok) {
-    clearTimeout(tailnetProbeTimer);
+    clearTimeout(reachRetryTimer);
     if (ok) {
       if (errorIsNetwork) clearError();
       unreachableSince = null;
-      tailnetBannerEl.classList.add('gl-hidden');
+      reachBannerEl.classList.add('gl-hidden');
+      logOutage();
+      if (!projectsLoaded) { projectsLoaded = true; loadProjects(); } // set first: its own answer comes back through here
       return;
     }
-    var offline = navigator.onLine === false;
     if (unreachableSince === null) unreachableSince = Date.now();
-    tailnetBannerEl.textContent = offline ? 'Offline' : 'Not on Tailscale';
-    tailnetBannerEl.classList.toggle('gl-hidden', !offline && Date.now() - unreachableSince < TAILNET_GRACE_MS);
-    if (offlineBannerUp() && errorIsNetwork) clearError();
-    tailnetProbeTimer = setTimeout(function () { authedFetch('/sessions/recent').catch(function () {}); }, TAILNET_PROBE_MS);
+    reachBannerEl.textContent = unreachableText();
+    reachBannerEl.classList.toggle('gl-hidden', navigator.onLine !== false && Date.now() - unreachableSince < REACH_GRACE_MS);
+    if (reachBannerUp() && errorIsNetwork) clearError();
+    reachRetryTimer = setTimeout(loadRecent, REACH_RETRY_MS);
   }
-  window.addEventListener('online', function () { authedFetch('/sessions/recent').catch(function () {}); });
+  window.addEventListener('online', loadRecent);
+
+  // Every stretch of failed requests becomes one line in assistant-location's log (journalctl --user -u
+  // assistant-location | grep session-net): what failed first and how, how many, for how long. It is kept in
+  // localStorage while it lasts, so closing the app in the middle does not lose it.
+  var OUTAGE_KEY = 'gl-session-outage-v1';
+  function noteFailure(path, reason, afterMs) {
+    var o = JSON.parse(localStorage.getItem(OUTAGE_KEY) || 'null') || {
+      at: Date.now(), count: 0, online: navigator.onLine, hidden: document.hidden, reason: reason, afterMs: afterMs,
+      path: path.replace(/\?.*/, '').replace(/[0-9a-f-]{16,}/gi, '<id>'),
+    };
+    o.count++;
+    o.last = Date.now();
+    o.banner = o.banner || reachBannerUp();
+    try { localStorage.setItem(OUTAGE_KEY, JSON.stringify(o)); } catch (e) { /* storage full: this line is lost */ }
+  }
+  function logOutage() {
+    var o = JSON.parse(localStorage.getItem(OUTAGE_KEY) || 'null');
+    if (!o) return;
+    localStorage.removeItem(OUTAGE_KEY);
+    logVoiceTiming('first=' + o.path + ' reason=' + o.reason + ' after=' + o.afterMs + 'ms failures=' + o.count +
+      ' lasted=' + Math.round((o.last - o.at) / 1000) + 's banner=' + o.banner + ' online=' + o.online + ' hidden=' + o.hidden, 'session-net: ');
+  }
+
+  // The last body of each GET with the ETag it came with. The next request for it names that ETag, and an unchanged
+  // answer comes back as an empty 304 instead of the whole list again.
+  var ETAG_MAX = 40;
+  var etagBodies = new Map(); // path -> { etag, text }
+  function rememberBody(path, res) {
+    var etag = res.headers.get('ETag');
+    if (!etag) return;
+    res.clone().text().then(function (text) {
+      etagBodies.delete(path);
+      etagBodies.set(path, { etag: etag, text: text });
+      if (etagBodies.size > ETAG_MAX) etagBodies.delete(etagBodies.keys().next().value);
+    }, function () { /* the body stalled: the caller's own read reports it */ });
+  }
 
   function authedFetch(path, opts) {
     return GLBridge.call('getApiToken', {}).then(function (tokenRes) {
       var token = tokenRes && tokenRes.token;
       var headers = Object.assign({}, (opts && opts.headers) || {});
       if (token) headers.Authorization = 'Bearer ' + token;
+      var isGet = !(opts && opts.method) || opts.method === 'GET';
+      var known = isGet ? etagBodies.get(path) : undefined;
+      if (known) headers['If-None-Match'] = known.etag;
       var timeoutMs = (opts && opts.timeoutMs) || FETCH_TIMEOUT_MS;
       var controller = new AbortController();
       var timedOut = false;
+      var sentAt = Date.now();
       var timer = setTimeout(function () { timedOut = true; controller.abort(); }, timeoutMs);
       var init = Object.assign({}, opts, { headers: headers, signal: controller.signal });
       delete init.timeoutMs;
@@ -1634,15 +1687,39 @@
         // that stalls after them (phone changing networks) would hang res.json() forever, and the open session's poll
         // with it, since the next poll is only armed once this one settles. Aborting a finished response does nothing.
         setBoxReachable(true);
+        if (known && res.status === 304) return new Response(known.text, { status: 200, headers: { 'Content-Type': 'application/json' } });
+        if (isGet && res.ok) rememberBody(path, res);
         return res;
       }, function (err) {
         clearTimeout(timer);
-        // A long-deadline request (spawn, upload) timing out means a busy box, not a missing tailnet.
+        // A long-deadline request (spawn, upload) timing out means a busy box, not an unreachable one.
         if (!(timedOut && opts && opts.timeoutMs)) setBoxReachable(false);
+        noteFailure(path, timedOut ? 'timeout' : err.message, Date.now() - sentAt);
         throw timedOut ? new Error('no answer after ' + Math.round(timeoutMs / 1000) + 's') : err;
       });
     });
   }
+
+  /** A GET someone is watching a spinner for: retried while the box is unreachable, up to REACH_GRACE_MS, unless `wanted()` turns false or the phone has no internet. */
+  function patientGet(path, wanted) {
+    var startedAt = Date.now();
+    var attempt = function () {
+      return authedFetch(path).catch(function (err) {
+        if (!isNetworkError(err) || navigator.onLine === false || !wanted() || Date.now() - startedAt >= REACH_GRACE_MS) throw err;
+        return new Promise(function (resolve) { setTimeout(resolve, PATIENT_RETRY_MS); }).then(attempt);
+      });
+    };
+    return attempt();
+  }
+
+  // Tells the box the Superapp left the screen, so Picnic's downloads to this phone go back to full speed. Best
+  // effort (the box also notices by itself 20s after the last request), so it stays out of the outage log.
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) return;
+    GLBridge.call('getApiToken', {}).then(function (r) {
+      return fetch(apiBase() + '/sessions/away', { keepalive: true, headers: { Authorization: 'Bearer ' + (r && r.token) } });
+    }).catch(function (err) { console.warn('away: ' + err.message); });
+  });
 
   // --- draft persistence: never clobber a typed-but-unsent prompt --------
 
@@ -2125,7 +2202,8 @@
       // With a cache the picker already works; offline is not an error.
       if (cached) return;
       // No cache and no answer: None stays selectable so Start and the draft
-      // still work, and the banner says the skill list is missing.
+      // still work, and the list loads once the box answers.
+      if (isNetworkError(err)) projectsLoaded = false; // an error answer would only be asked for again and again
       showFail("Couldn't load projects", err, 'projects');
       if (!composerRestored) restoreComposer();
       markReady();
@@ -3119,9 +3197,9 @@
   function readVoiceTiming() {
     try { return JSON.parse(localStorage.getItem(VOICE_TIMING_KEY) || '[]'); } catch (e) { return []; }
   }
-  function logVoiceTiming(line) {
+  function logVoiceTiming(line, prefix) {
     var q = readVoiceTiming();
-    q.push(new Date().toISOString() + ' ' + line);
+    q.push((prefix || 'session-voice: ') + new Date().toISOString() + ' ' + line);
     try { localStorage.setItem(VOICE_TIMING_KEY, JSON.stringify(q.slice(-20))); } catch (e) { /* storage full: this line is lost */ }
     flushVoiceTiming();
   }
@@ -3130,7 +3208,7 @@
     var q = readVoiceTiming();
     if (!q.length || voiceTimingFlushing || !apiBase()) return;
     voiceTimingFlushing = true;
-    fetch(apiBase() + '/debug-log?msg=' + encodeURIComponent('session-voice: ' + q[0])).then(function (res) {
+    fetch(apiBase() + '/debug-log?msg=' + encodeURIComponent(q[0])).then(function (res) {
       voiceTimingFlushing = false;
       if (!res.ok) return;
       var rest = readVoiceTiming();
@@ -5261,8 +5339,9 @@
     searchScroll = 0;
     rerenderRecent();
     if (!q) return;
+    var stillWanted = function () { return seq === searchSeq; };
     searchTimer = setTimeout(function () {
-      authedFetch('/sessions/recent?q=' + encodeURIComponent(q)).then(function (res) {
+      patientGet('/sessions/recent?q=' + encodeURIComponent(q), stillWanted).then(function (res) {
         if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
         return res.json();
       }).then(function (json) {
@@ -5280,7 +5359,7 @@
       });
     }, 250);
     relatedTimer = setTimeout(function () {
-      authedFetch('/sessions/search/related?q=' + encodeURIComponent(q)).then(function (res) {
+      patientGet('/sessions/search/related?q=' + encodeURIComponent(q), stillWanted).then(function (res) {
         if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
         return res.json();
       }).then(function (json) {
@@ -6126,7 +6205,7 @@
     renderRecentProjects(sessions);
     var rows = sessions.filter(inRecentProject).filter(inReady);
     recentEmptyEl.textContent = sessions.length ? 'No ready sessions' : 'No sessions yet.';
-    recentEmptyEl.classList.toggle('gl-hidden', !!rows.length);
+    recentEmptyEl.classList.toggle('gl-hidden', !!rows.length || !recentShown); // no list yet is not an empty list
     recentListEl.classList.toggle('gl-hidden', !rows.length);
     if (!rows.length) return [];
     var shown = buildGroups(recentListEl, rows, false, []);
@@ -6982,7 +7061,6 @@
   var BUSY_REFETCH_MS = 15000; // same pace as the idle transcript poll; a working session writes messages without its activityAt moving
   var SYNC_SHOWN_MS = 2500; // how long "updated" and the tint on new messages stay; matches the glmsgfresh animation
   var transcriptCache = JSON.parse(localStorage.getItem(TRANSCRIPT_CACHE_KEY) || '{}'); // sessionId -> { json, at: the activityAt it covers, fetchedAt }
-  var preloading = {}; // sessionId -> true while its preload request is out, so a 4s poll never stacks requests
   var recentTop = []; // the rows Recent last painted, top first
   var detailSyncEl = document.getElementById('detail-sync');
   var syncTimer = null;
@@ -7006,11 +7084,11 @@
     }
   }
 
-  function getTranscript(sessionId) {
+  function getTranscript(sessionId, get) {
     // Read before the request: a turn finishing mid-request must leave this copy looking old.
     var entry = listEntry(sessionId);
     var at = entry ? entry.activityAt || 0 : 0;
-    return authedFetch('/sessions/' + encodeURIComponent(sessionId) + '/transcript').then(function (res) {
+    return (get || authedFetch)('/sessions/' + encodeURIComponent(sessionId) + '/transcript').then(function (res) {
       if (!res.ok) return Promise.reject(new Error('HTTP ' + res.status));
       return res.json();
     }).then(function (json) {
@@ -7030,9 +7108,23 @@
 
   /**
    * Brings the saved transcripts in line with the current list: called after every /sessions/recent answer
-   * (list load and each switcher poll). The open session is left to its own poll. Requests go out in
-   * parallel: the box shares one `claude agents` call across concurrent requests.
+   * (list load and each switcher poll). The open session is left to its own poll. One request at a time, and none
+   * while the open session's own fetch is out: on a weak link the chat being opened gets all of it.
    */
+  var preloadQueue = []; // session ids still to fetch, most useful first
+  var preloadOut = false;
+  var openFetchesOut = 0; // the open session's own transcript requests in flight
+  function pumpPreload() {
+    if (preloadOut || openFetchesOut || document.hidden) return;
+    var id = preloadQueue.shift();
+    if (!id) return;
+    var s = listEntry(id);
+    if ((detail && detail.sessionId === id) || !s || !transcriptStale(s)) { pumpPreload(); return; }
+    preloadOut = true;
+    // A failed preload only means no head start: the tap fetches again and reports its own error. With the link
+    // down the rest wait for the next list answer; one chat the box cannot read does not hold up the others.
+    getTranscript(id).catch(function (err) { if (isNetworkError(err)) preloadQueue = []; }).then(function () { preloadOut = false; pumpPreload(); });
+  }
   function preloadTranscripts() {
     var curId = detail ? detail.sessionId : null;
     var seen = {};
@@ -7045,14 +7137,8 @@
     // Keep only what can be opened in one tap now, so the saved copy never grows.
     Object.keys(transcriptCache).forEach(function (id) { if (!seen[id] && id !== curId) delete transcriptCache[id]; });
     saveTranscriptCache();
-    if (document.hidden) return;
-    want.forEach(function (s) {
-      var id = s.sessionId;
-      if (id === curId || preloading[id] || !transcriptStale(s)) return;
-      preloading[id] = true;
-      // A failed preload only means no head start: the tap fetches again and reports its own error.
-      getTranscript(id).catch(function () {}).then(function () { delete preloading[id]; });
-    });
+    preloadQueue = want.map(function (s) { return s.sessionId; });
+    pumpPreload();
   }
 
   /** The chip at the end of the header's meta row: 'updating' while a stale saved copy is on screen, 'updated' briefly once a changed one replaced it, '' hidden. */
@@ -7121,7 +7207,13 @@
     var d = detail;
     if (!d) return Promise.resolve();
     var seq = ++d.fetchSeq;
-    return getTranscript(d.sessionId).then(function (json) {
+    openFetchesOut++;
+    // Nothing saved to show: keep trying behind the spinner before saying so.
+    var patient = function (path) { return patientGet(path, function () { return detail === d && seq === d.fetchSeq; }); };
+    var got = getTranscript(d.sessionId, d.loaded ? authedFetch : patient);
+    var settled = function () { openFetchesOut--; pumpPreload(); };
+    got.then(settled, settled);
+    return got.then(function (json) {
       if (detail !== d || seq !== d.fetchSeq) return; // left detail / superseded
       applyTranscript(d, json, seq, true);
       clearError('transcript');
@@ -8347,7 +8439,12 @@
     refreshBtn.classList.add('spinning');
     var shown = new Promise(function (resolve) { setTimeout(resolve, REFRESH_SPIN_MS); });
     var load = shownView === 'detail' && detail ? fetchTranscript() : loadRecent();
-    Promise.all([load, shown]).then(function () { if (seq === refreshSeq) refreshBtn.classList.remove('spinning'); });
+    Promise.all([load, shown]).then(function () {
+      if (seq !== refreshSeq) return;
+      refreshBtn.classList.remove('spinning');
+      // Asked for by hand: a miss is said at once, not after the grace.
+      if (unreachableSince !== null && !reachBannerUp()) { showError(unreachableText()); errorIsNetwork = true; }
+    });
   });
   if (window.visualViewport) {
     var vv = window.visualViewport;

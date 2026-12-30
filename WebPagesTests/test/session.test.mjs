@@ -650,7 +650,7 @@ test('a genuine 4xx rejection keeps the request (with its attachment) as a Faile
   await context.close();
 });
 
-test('an unreachable box (network-level failure, not a server response) shows a distinct error and does NOT revert the optimistic clear -- unlike a genuine 4xx/5xx, we never know whether the box actually saw it', async () => {
+test('an unreachable box (network-level failure, not a server response) shows a waiting row and does NOT revert the optimistic clear -- unlike a genuine 4xx/5xx, we never know whether the box actually saw it', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
@@ -666,9 +666,9 @@ test('an unreachable box (network-level failure, not a server response) shows a 
   // click, with no need to wait on the (aborted) network call.
   assert.equal(await page.inputValue('#session-prompt'), '', 'a network-level failure must NOT restore the typed prompt -- only a genuine server rejection reverts');
   assert.equal(await page.locator('#session-confirmation').isHidden(), false, 'the optimistic confirmation must keep showing through a network failure');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)', { timeout: 5000 });
-  const errorText = await page.locator('#gl-error-text').textContent();
-  assert.match(errorText, /^Offline$/);
+  // The waiting row says it; a request that retries by itself raises no banner.
+  await page.waitForSelector('text=Waiting for connection');
+  assert.equal(await page.locator('#gl-error').isVisible(), false);
   await context.close();
 });
 
@@ -748,7 +748,7 @@ test('a Start that hit a network failure is replayed with the SAME idempotencyKe
   await page.fill('#session-prompt', 'retry me');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)', { timeout: 5000 });
+  await page.waitForSelector('text=Waiting for connection');
   // The failed request is saved; the 'online' event replays it by itself.
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await waitFor(() => seenKeys.length >= 2, 'the automatic replay of the failed Start');
@@ -2748,7 +2748,7 @@ test('Send now: a poll that comes back during the press does not swallow the tap
 
 for (const [label, set, banner] of [
   ['refused by the box', { sendNowStatus: 502 }, "Couldn't send now"],
-  ['offline', { sendNowAbort: true }, 'Offline'],
+  ['unreachable', { sendNowAbort: true }, "Can't reach PC"],
 ]) {
   test(`Send now ${label}: says so, and the button is back for another try`, async () => {
     const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
@@ -3196,8 +3196,7 @@ test('OFFLINE Start: the request is on disk (with its key) before it is cleared;
   await page.fill('#session-prompt', 'do the offline thing');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
-  assert.match(await page.locator('#gl-error-text').textContent(), /^Offline$/);
+  await page.waitForSelector('text=Waiting for connection');
   assert.equal(await page.inputValue('#session-prompt'), '');
   const queued = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), START_QUEUE));
   assert.equal(queued.length, 1);
@@ -3222,7 +3221,7 @@ test('OFFLINE Start: the saved request also replays on the "online" event withou
   await page.fill('#session-prompt', 'online later');
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  await page.waitForSelector('text=Waiting for connection');
   offline = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForFunction((k) => localStorage.getItem(k) === null, START_QUEUE);
@@ -3230,18 +3229,13 @@ test('OFFLINE Start: the saved request also replays on the "online" event withou
   await context.close();
 });
 
-test('the "Offline" banner clears by itself once the box answers again, without tapping Dismiss', async () => {
-  let offline = true;
-  const { context, page } = await startPageWithStartRoute((route) => (offline ? route.abort('connectionrefused') : OK_START(route)));
-  await page.fill('#session-prompt', 'resume blip');
-  await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
-  await page.click('#session-start-btn');
+test("the \"Can't reach PC\" banner clears by itself once the box answers again, without tapping Dismiss", async () => {
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
+  h.sendNowAbort = true;
+  await page.click('.gl-send-now');
   await page.waitForSelector('#gl-error:not(.gl-hidden)');
-  assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
-  offline = false;
-  await page.evaluate((k) => { localStorage.removeItem(k); window.dispatchEvent(new Event('online')); }, START_QUEUE); // no queued replay (a replay's own success would clear the banner): only the /sessions/recent probe answers
+  await page.evaluate(() => window.dispatchEvent(new Event('online'))); // the /sessions/recent this sends is answered
   await page.waitForSelector('#gl-error.gl-hidden', { state: 'attached' });
-  assert.equal(await page.locator('#gl-error').isVisible(), false);
   await context.close();
 });
 
@@ -3658,7 +3652,7 @@ for (const [name, fire] of Object.entries(TRIGGERS)) {
     await page.fill('#session-prompt', 'only ' + name);
     await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
     await page.click('#session-start-btn');
-    await page.waitForSelector('#gl-error:not(.gl-hidden)');
+    await page.waitForSelector('text=Waiting for connection');
     await waitFor(() => calls.length === 1, 'the first (failing) attempt');
     offline = false;
     await fire(page);
@@ -3691,7 +3685,7 @@ test('OFFLINE Start: a failed attempt schedules exactly one 15s retry, and firin
   await page.waitForFunction(() => !document.getElementById('session-start-btn').disabled);
   await page.click('#session-start-btn');
   await waitFor(() => calls.length === 1, 'the first attempt');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  await page.waitForSelector('text=Waiting for connection');
   assert.equal(await page.evaluate(() => window.__held.filter((h) => h.ms === 15000).length), 1, 'a failed send must schedule a retry');
   await context.close();
 });
@@ -5075,7 +5069,7 @@ test('hanging /sessions/start: the request stays saved, the hang is abandoned, a
   await waitFor(() => calls >= 1, 'the first (hung) Start request');
   // Past the request deadline the hung request is abandoned and reported; past the retry timer it is replayed.
   await page.clock.fastForward(61000);
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
+  await page.waitForSelector('text=Waiting for connection');
   await page.clock.fastForward(16000);
   await waitFor(() => calls >= 2, 'the automatic replay after the hang');
   assert.equal(seenKeys[0], seenKeys[1], 'the replay reuses the idempotencyKey');
@@ -6043,7 +6037,21 @@ test('a native startVoiceMode logs its timing to /debug-log, queued while the bo
   await context.close();
 });
 
-test('box unreachable at the network level for 15s shows "Not on Tailscale" (a single failure does not); the next answer from the box hides it', async () => {
+test('Send now failing while the "Can\'t reach PC" banner is already up still says it did not send', async () => {
+  const { context, page, h } = await openDetailPage({ sess: { state: 'working' }, messages: [...turnMessages(['Read']), queuedReply('one more thing', 10)] });
+  await context.route(`${API_BASE}/sessions/**`, (route) => route.abort('connectionreset'));
+  await goOnline(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 16000; });
+  await goOnline(page);
+  await page.waitForSelector('#gl-tailnet-banner:not(.gl-hidden)', { state: 'attached' });
+  await page.click('.gl-send-now');
+  await page.waitForFunction(() => !document.getElementById('gl-error').classList.contains('gl-hidden'));
+  assert.equal(await page.locator('#gl-error-text').textContent(), "Couldn't send now");
+  await context.close();
+});
+
+test('box unreachable at the network level for 15s shows "Can\'t reach PC" (a single failure does not); the next answer from the box hides it', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   let down = true;
@@ -6051,23 +6059,22 @@ test('box unreachable at the network level for 15s shows "Not on Tailscale" (a s
     ? route.abort('addressunreachable')
     : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], sessions: [], live: [] }) }));
   await context.addInitScript(() => {
+    localStorage.setItem('gl-session-recent-cache-v1', '{"sessions":[]}'); // a list was saved earlier
     const realNow = Date.now;
     window.__skew = 0;
     Date.now = () => realNow() + window.__skew;
   });
   const page = await newSessionPage(context);
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
   // One failure, and the retries inside the 15s grace, never raise the banner.
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForTimeout(300);
   assert.equal(await page.locator('#gl-tailnet-banner').isHidden(), true);
+  assert.equal(await page.locator('#gl-error').isHidden(), true, 'the failed loads themselves say nothing either');
   // Still unreachable 15s on: the next failure raises it.
   await page.evaluate(() => { window.__skew = 16000; window.dispatchEvent(new Event('online')); });
   await page.waitForSelector('#gl-tailnet-banner:not(.gl-hidden)');
-  assert.equal(await page.locator('#gl-tailnet-banner').textContent(), 'Not on Tailscale');
-  // With the error banner also up, the two read as one compact box: no gap between them.
-  const gap = await page.evaluate(() => document.getElementById('gl-error').getBoundingClientRect().top - document.getElementById('gl-tailnet-banner').getBoundingClientRect().bottom);
-  assert.equal(gap, 0);
+  assert.equal(await page.locator('#gl-tailnet-banner').textContent(), "Can't reach PC");
+  assert.equal(await page.locator('#gl-error').isHidden(), true, 'one banner, not two');
   if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/banners.png', clip: { x: 0, y: 0, width: 390, height: 220 } });
   down = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -6085,7 +6092,7 @@ test('the session detail has no per-reply model picker', async () => {
   await context.close();
 });
 
-test('an HTTP error response (box reachable) never shows the Tailscale banner', async () => {
+test('an HTTP error response (box reachable) never shows the unreachable banner', async () => {
   const context = await browser.newContext();
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await context.route(`${API_BASE}/sessions/**`, (route) => route.fulfill({ status: 500, body: 'boom' }));
@@ -6113,7 +6120,7 @@ test('Cancel on the Starting card drops a queued Start: card and Sending row gon
   await page.fill('#session-prompt', 'never mind this one');
   await page.locator('#session-prompt').blur();
   await page.click('#session-start-btn');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)'); // the box is unreachable, so the Start waits in the queue
+  await page.waitForSelector('text=Waiting for connection'); // the box is unreachable, so the Start waits in the queue
   await page.waitForSelector('.gl-row:has-text("never mind this one") button:has-text("Cancel")');
   await page.click('#gl-tab-new');
   await page.click('#session-confirmation-cancel');
@@ -6617,6 +6624,7 @@ test('Search: a failed Related fetch shows the search error; nothing anywhere re
 test('Search offline: the loaded rows still filter and the failed box search shows an error', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
   await routeProjects(context);
   await context.route(`${API_BASE}/sessions/recent*`, (route) => {
     if (new URL(route.request().url()).searchParams.get('q')) return route.abort('internetdisconnected');
@@ -6627,8 +6635,7 @@ test('Search offline: the loaded rows still filter and the failed box search sho
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await searchFor(page, 'beta');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
-  assert.match(await page.locator('#gl-error-text').textContent(), /^Offline$/);
+  await page.locator('#gl-banners').getByText('Offline').filter({ visible: true }).waitFor();
   assert.deepEqual(await page.locator('#session-search-results .gl-row-label').allTextContents(), ['Beta']);
   await context.close();
 });
@@ -6855,7 +6862,7 @@ test('Search: local rows use the same fold and all-words rule while the box has 
 
 // --- User-visible errors are plain words: raw exception text, HTTP statuses, server strings and ids stay in the console ---
 
-test('Errors in plain words: search failing offline says Offline, a search 500 says Couldn\'t search', async () => {
+test('Errors in plain words: a search the box never gets retries for 15s and then says the PC is out of reach, a search 500 says Couldn\'t search', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(buildMockBridgeScript(baseConfig()));
   await routeProjects(context);
@@ -6868,10 +6875,14 @@ test('Errors in plain words: search failing offline says Offline, a search 500 s
   await page.click('#gl-tab-list');
   await page.waitForSelector('#session-recent-list .gl-row');
   await searchFor(page, 'zzz');
-  await page.waitForSelector('#gl-error:not(.gl-hidden)');
-  assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
+  await page.waitForTimeout(700);
+  assert.equal(await page.locator('#gl-error').isVisible(), false, 'still retrying, nothing said yet');
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 16000; });
+  const banner = page.locator('#gl-banners').getByText("Can't reach PC").filter({ visible: true });
+  await banner.waitFor();
+  assert.equal(await banner.count(), 1);
   // The banner stays readable while the popup is up: nothing is drawn over it.
-  assert.equal(await page.locator('#gl-error-text').evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true);
+  assert.equal(await banner.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), true);
   mode = '500';
   await searchFor(page, 'yyy');
   await page.waitForFunction(() => document.getElementById('gl-error-text').textContent === "Couldn't search");
@@ -6896,7 +6907,7 @@ test('Errors in plain words: a Start that fails offline or with a 500 shows shor
   await page.waitForFunction(() => /Waiting for connection/.test(document.getElementById('session-starting-list').textContent));
   const offlineRow = await page.locator('#session-starting-list .gl-row').first().textContent();
   assert.doesNotMatch(offlineRow, /plain words-key|·\s*\w{8}\b/, 'no id suffix: ' + offlineRow);
-  assert.equal(await page.locator('#gl-error-text').textContent(), 'Offline');
+  assert.equal(await page.locator('#gl-error').isVisible(), false, 'the row says it');
   mode = '500';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForFunction(() => /Server error · retrying/.test(document.getElementById('session-starting-list').textContent));
@@ -8017,7 +8028,7 @@ test('NET: a transcript never fetched says so offline, under ONE Offline banner,
   await context.route(`${API_BASE}/sessions/**`, (route) => (offline ? route.abort('internetdisconnected') : route.fallback()));
   await page.evaluate(() => localStorage.removeItem('gl-session-transcripts-v2'));
   offline = true;
-  await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => !sessionStorage.getItem('back') }));
+  await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => !!sessionStorage.getItem('back') }));
   await page.reload();
   await page.click('#gl-tab-list');
   await page.click('#session-recent-list .gl-row');
@@ -8030,5 +8041,186 @@ test('NET: a transcript never fetched says so offline, under ONE Offline banner,
   await page.evaluate(() => sessionStorage.setItem('back', '1'));
   await goOnline(page);
   await page.waitForSelector('#detail-scroll .gl-msg');
+  await context.close();
+});
+
+// --- weak connection: patience, one log line per outage, nothing fetched twice, the opened chat first ---
+
+test('WEAK LINK: a chat never saved on this phone rides out a dropped request behind its spinner, with no banner and no "Not saved"', async () => {
+  let drops = 1;
+  const { context, page, h } = await openDetailPage();
+  await context.route(`${API_BASE}/sessions/*/transcript*`, (route) => (drops-- > 0 ? route.abort('connectionreset') : route.fallback()));
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => route.abort('connectionreset')); // no preload: the tap is the first fetch
+  await page.evaluate(() => localStorage.removeItem('gl-session-transcripts-v2'));
+  await context.addInitScript(() => {
+    window.__said = [];
+    new MutationObserver(() => {
+      const t = document.body ? document.body.innerText : '';
+      if (/Not saved on this phone|Offline|Can't reach PC/.test(t)) window.__said.push(t.slice(0, 80));
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  const before = h.transcriptCalls;
+  await page.reload();
+  await page.click('#gl-tab-list');
+  await page.click('#session-recent-list .gl-row');
+  await page.waitForSelector('#detail-scroll .gl-msg');
+  assert.equal(drops < 0, true, 'the first request was dropped and a second one sent');
+  assert.equal(h.transcriptCalls, before + 1);
+  assert.deepEqual(await page.evaluate(() => window.__said), []);
+  await context.close();
+});
+
+test('WEAK LINK: an outage becomes one log line naming the first failed request, its reason and how many failed', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  let down = false;
+  await context.route(`${API_BASE}/sessions/**`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await routeProjects(context);
+  await routeRecent(context);
+  await context.route(`${API_BASE}/sessions/**`, (route) => (down ? route.abort('connectionreset') : route.fallback()));
+  const lines = [];
+  await context.route(`${API_BASE}/debug-log*`, (route) => {
+    lines.push(new URL(route.request().url()).searchParams.get('msg'));
+    return route.fulfill({ status: 204 });
+  });
+  const page = await newSessionPage(context);
+  const failures = (n) => page.waitForFunction((want) => (JSON.parse(localStorage.getItem('gl-session-outage-v1')) || { count: 0 }).count === want, n);
+  await page.waitForTimeout(300);
+  await failures(0);
+  down = true;
+  await goOnline(page);
+  await failures(1);
+  await goOnline(page);
+  await failures(2);
+  down = false;
+  await goOnline(page);
+  await waitFor(() => lines.length > 0, 'the log line');
+  await page.waitForTimeout(300);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^session-net: \S+ first=\/sessions\/recent reason=.+ after=\d+ms failures=2 lasted=\d+s banner=false online=true hidden=false$/);
+  await context.close();
+});
+
+test('WEAK LINK: the skill list that never loaded is fetched again once the box answers', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  let down = true, projectCalls = 0;
+  await context.route(`${API_BASE}/sessions/**`, (route) => {
+    if (/projects/.test(route.request().url())) projectCalls++;
+    return down ? route.abort('connectionreset') : route.fallback();
+  });
+  const page = await newSessionPage(context);
+  down = false;
+  const before = projectCalls;
+  await goOnline(page);
+  await waitFor(() => projectCalls > before, 'the skill list asked for again');
+  await page.waitForTimeout(300);
+  assert.equal(projectCalls, before + 1, 'once');
+  await context.close();
+});
+
+test('WEAK LINK: a repeated list request names the last ETag, and an empty 304 keeps the list on screen', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  const asked = [];
+  await context.route(`${API_BASE}/sessions/recent*`, (route) => {
+    const tag = route.request().headers()['if-none-match'];
+    asked.push(tag);
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag', ETag: '"v1"' };
+    if (tag === '"v1"') return route.fulfill({ status: 304, headers: cors });
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ sessions: [SESS({ sessionId: 's1', name: 'Alpha' })], live: ['s1'] }) });
+  });
+  const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
+  await page.waitForSelector('#session-recent-list .gl-row');
+  await page.waitForTimeout(300);
+  const n = asked.length;
+  await goOnline(page);
+  await waitFor(() => asked.length > n, 'the second list request');
+  await page.waitForTimeout(300);
+  assert.equal(asked[0], undefined);
+  assert.equal(asked.at(-1), '"v1"');
+  assert.equal(await page.locator('#session-recent-list .gl-row:has-text("Alpha")').count(), 1);
+  assert.equal(await page.locator('#gl-error').isVisible(), false);
+  await context.close();
+});
+
+test('WEAK LINK: background chats load one at a time, and wait while the chat being opened is still loading', async () => {
+  const context = await preloadContext();
+  const h = await routePreload(context);
+  // The switcher row runs oldest first, so c, b, a.
+  let freeB, freeC;
+  h.gates['sess-b'] = new Promise((r) => { freeB = r; });
+  h.gates['sess-c'] = new Promise((r) => { freeC = r; });
+  const page = await newSessionPage(context);
+  await waitFor(() => h.calls['sess-c'] === 1, 'the first background load');
+  await page.waitForTimeout(300);
+  assert.deepEqual(h.calls, { 'sess-a': 0, 'sess-b': 0, 'sess-c': 1 }, 'one at a time');
+  await openRow(page, 'events - blurbs');
+  await waitFor(() => h.calls['sess-b'] === 1, 'the opened chat does not wait its turn');
+  freeC();
+  await page.waitForTimeout(400);
+  assert.equal(h.calls['sess-a'], 0, 'nothing else starts while it is loading');
+  freeB();
+  await waitFor(() => h.calls['sess-a'] === 1, 'then the rest');
+  await context.close();
+});
+
+test('WEAK LINK: leaving the app tells the box, once, with the token', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context);
+  const away = [];
+  await context.route(`${API_BASE}/sessions/away`, (route) => { away.push(route.request().headers().authorization); return route.fulfill({ status: 204 }); });
+  const page = await newSessionPage(context);
+  const flip = (hidden) => page.evaluate((v) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await flip(true);
+  await waitFor(() => away.length === 1, 'the away call');
+  await flip(false);
+  await page.waitForTimeout(300);
+  assert.deepEqual(away, ['Bearer test-token']);
+  await context.close();
+});
+
+test('WEAK LINK: a background chat the box cannot read does not hold up the others', async () => {
+  const context = await preloadContext();
+  const h = await routePreload(context);
+  await context.route(`${API_BASE}/sessions/sess-c/transcript*`, (route) => route.fulfill({ status: 500, body: '{}' }));
+  const page = await newSessionPage(context);
+  await waitFor(() => h.calls['sess-a'] === 1 && h.calls['sess-b'] === 1, 'the other two chats');
+  await context.close();
+});
+
+test('WEAK LINK: a skill list the box answers with an error is not asked for again on every list answer', async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeRecent(context);
+  let projectCalls = 0;
+  await context.route(`${API_BASE}/sessions/projects*`, (route) => { projectCalls++; return route.fulfill({ status: 500, body: '{}' }); });
+  const page = await newSessionPage(context);
+  await waitFor(() => projectCalls === 1, 'the first request');
+  for (let i = 0; i < 3; i++) { await goOnline(page); await page.waitForTimeout(150); }
+  assert.equal(projectCalls, 1);
+  await context.close();
+});
+
+test('WEAK LINK: with nothing saved an unreachable box is named at once, never "No sessions yet.", and the page retries by itself', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig()));
+  await routeProjects(context);
+  await routeRecent(context, [SESS({ sessionId: 's1', name: 'Alpha' })]);
+  let down = true;
+  await context.route(`${API_BASE}/sessions/**`, (route) => (down ? route.abort('connectionreset') : route.fallback()));
+  const page = await newSessionPage(context);
+  await page.click('#gl-tab-list');
+  await page.waitForFunction(() => document.getElementById('gl-error-text').textContent === "Can't reach PC");
+  assert.equal(await page.locator('#session-recent-empty').isVisible(), false);
+  down = false; // no `online` event: only the page's own 5 s retry can notice
+  await page.waitForSelector('#session-recent-list .gl-row:has-text("Alpha")');
+  assert.equal(await page.locator('#gl-error').isVisible(), false);
   await context.close();
 });
