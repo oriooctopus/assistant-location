@@ -1026,14 +1026,14 @@ var CycleStore = (function () {
         var acct = await myAccount();
         var body, tried = {}, refused = false;
         var unsent = function (x) { return !x.held && !tried[x.id]; };
+        // Nothing the box has not already answered for: only records it refused by name are left (they go with the next new one, and once
+        // per launch). It looks at everything unsent, not one batch: refused records can fill a batch with a new entry behind them.
+        if (answered === uid && owner === '1' && j && j.rec.filter(unsent).every(function (x) { return x.why; })) return true;
         // An account not yet known to be the backup one asks with an empty batch first, so nothing private leaves this phone
         // before the server has said yes. It also finds an old server (404) without a pull having run.
         for (var known = owner === '1' && !!j; ; known = true) {
           var batch = known ? nextBatch(j.rec.filter(unsent)) : [];
           if (me() !== uid) return false; // signed out meanwhile: these are not the new account's to send
-          // Nothing the box has not already answered for: only records it refused by name are left (they go with the next new one,
-          // and once per launch).
-          if (known && answered === uid && batch.every(function (x) { return x.why; })) return true;
           var r = await boxFetch('/priv/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ install: acct.install, highestSeq: known ? j.seq : 0,
             records: batch.map(function (x) { return { id: x.id, seq: x.seq, path: x.path, value: x.value, deleted: x.deleted, at: x.at }; }) }) });
           if (r.status === 403) { backupAllowed = false; await ownerSet(false); return false; }

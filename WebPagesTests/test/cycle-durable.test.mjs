@@ -498,6 +498,7 @@ test('check-in is sent on open and foreground with nothing waiting', async (t) =
 
 test('the check-in says what was refused and why, never the words', async (t) => {
   const s = await setup(t);
+  await s.page.goto('https://app.test/version.js'); // same storage without the app running, which would save its own copy over this
   await s.page.evaluate((refused) => {
     const sh = JSON.parse(localStorage.getItem('cycle:shared.u-me'));
     sh.deadLetters = [{ ...refused, status: 403, error: 'POST todos: 403 {"code":"42501","message":"Water the plants"}' }, { id: 'd2', at: refused.at, error: 'Changed since your edit', status: null, entry: { table: 'items', op: 'patch', id: 'i1', patch: { body: 'secret' } } }];
@@ -993,6 +994,18 @@ test('with nothing to send, saving again asks the box nothing', async (t) => {
   await until(() => s.box.records.filter((r) => r.path === 'upsets/a').length === 2, 'an edit still goes out');
 });
 
+// A refused record travels with every later send. Here it fills a whole batch by itself, so anything newer is in the batch after it.
+test('refused records that fill a batch do not hold back a newer entry, and the count clears', async (t) => {
+  const box = fakeBox({ refuse: (r) => (/^upsets\/no/.test(r.path) ? 'bad at' : null) });
+  const s = await setup(t, { box, priv: { ...PRIV, upsets: [upset('no1', 'refused'), upset('no2', 'refused too')] }, cfg: { privBatchBytes: 1 } });
+  await until(async () => (await s.page.locator('.nbk').textContent().catch(() => '')) === '2 not backed up', 'both refused');
+  await sleep(600);
+  await s.page.evaluate(() => { CycleStore.S.priv.checkins.later = { note: 'newer' }; CycleStore.persist(); });
+  await until(() => box.records.some((r) => r.path === 'checkins/later'), 'the newer entry is stored');
+  await sleep(400);
+  assert.equal(await s.page.locator('.nbk').textContent(), '2 not backed up', 'only the refused ones are still counted');
+});
+
 test('typing while the box is failing does not resend the backlog on every pass', async (t) => {
   const box = fakeBox({ privStatus: 500 });
   const s = await setup(t, { box, priv: many(2), cfg: { privRetryMs: 600000, journalMs: 20, draftMs: 0 } });
@@ -1020,6 +1033,7 @@ for (const [name, again] of [['foreground', foreground], ['online', (p) => p.eva
 for (const key of ['privj.', 'voiceclips']) {
   test(`a full disk on ${key} at boot still opens the app, says so and overwrites nothing`, async (t) => {
     const s = await setup(t);
+    await until(async () => (await ls(s.page, 'cycle:priv.u-me')).vents, 'the seed saved in full, so the next launch has nothing of its own to add');
     await s.page.goto('https://app.test/version.js'); // the old page's first send would write the journal back under the test
     await s.page.evaluate((key) => {
       localStorage.setItem('mock:kvfail', key);
@@ -1153,6 +1167,7 @@ async function mixed(t, opts = {}) {
   await openFight(s.page);
   await recordInsert(s.page);
   await until(async () => (await clips(s.page)).length === 1, 'clip saved');
+  await s.page.goto('https://app.test/version.js'); // same storage without the app running, which would save its own copy over this
   await s.page.evaluate((refused) => {
     const sh = JSON.parse(localStorage.getItem('cycle:shared.u-me'));
     sh.deadLetters = [refused]; localStorage.setItem('cycle:shared.u-me', JSON.stringify(sh));
