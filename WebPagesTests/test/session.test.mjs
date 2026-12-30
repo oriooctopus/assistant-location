@@ -6390,6 +6390,37 @@ test('HELD: a held note older than 30 min sends itself on load; a younger one st
   await context.close();
 });
 
+test('HELD: an auto-sent held note the box refuses goes out once: a reload and later ticks leave it as a Failed row', async () => {
+  const starts = [];
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  await context.addInitScript(buildMockBridgeScript(baseConfig({
+    // Native keeps offering the clip, since a refused start never acks it.
+    voicePending: { ready: [{ id: 'stale', text: 'stale held note' }], failed: [], pending: [], waiting: 0 },
+  })));
+  await context.addInitScript((key) => {
+    if (window.localStorage.getItem('seeded')) return;
+    window.localStorage.setItem('seeded', '1');
+    const snap = { project: '', prefix: '', attachmentIds: [], pendingIds: [], autoSkill: true, portuguese: false, notify: false };
+    window.localStorage.setItem(key, JSON.stringify({ 'held-stale': { localId: 'held-stale', voiceId: 'stale', snap, status: 'held', text: 'stale held note', error: null, at: Date.now() - 31 * 60000 } }));
+  }, 'gl-session-voice-launches-v1');
+  await routeProjects(context);
+  await routeRecent(context);
+  await context.route(`${API_BASE}/sessions/start`, (route) => {
+    starts.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'Folder not trusted: pia' }) });
+  });
+  const page = await newSessionPage(context);
+  await page.getByText("Couldn't start").first().waitFor();
+  assert.equal(starts.length, 1);
+  await page.reload();
+  await page.getByText("Couldn't start").first().waitFor();
+  await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 40 * 60000; document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); });
+  await page.waitForTimeout(1500);
+  assert.equal(starts.length, 1, 'a refused start is never resent by itself');
+  assert.deepEqual(await callsTo(page, 'voiceAck'), [], 'the recording is kept');
+  await context.close();
+});
+
 // A loose dictation queued in THIS page life still appends + acks while fresh (< LATE_VOICE_MS); the same flow 2+ minutes later is held instead.
 for (const late of [false, true]) {
   test(`HELD: a queued Insert-target dictation's transcript ${late ? 'arriving > 2 min after the stop becomes a held Voice notes row' : 'arriving within 2 min is appended to the prompt and acked'}`, async () => {
