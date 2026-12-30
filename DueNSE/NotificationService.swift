@@ -23,6 +23,13 @@ final class NotificationService: UNNotificationServiceExtension {
         let content = request.content.mutableCopy() as! UNMutableNotificationContent
         self.handler = contentHandler
         self.content = content
+        // Resolved on this phone already, but the server has not heard: iOS always shows a push, so make it silent and take it away below.
+        let resolved = Resolved.covers(content.userInfo)
+        if resolved {
+            content.body = "✓ \(content.body)"
+            content.sound = nil
+            content.interruptionLevel = .passive
+        }
         if let nagId = content.userInfo["nagId"] as? String {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [nagId])
         }
@@ -35,7 +42,7 @@ final class NotificationService: UNNotificationServiceExtension {
                 self?.deliver()
                 // A "✓ done" replacement exists only to overwrite a stale nag. Remove it once shown; iOS may suspend the
                 // extension first, in which case it stays until the next sweep (app foreground or next nag push).
-                if content.userInfo["selfDismiss"] != nil {
+                if resolved || content.userInfo["selfDismiss"] != nil {
                     let id = request.identifier
                     DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
                         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])

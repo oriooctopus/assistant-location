@@ -33,8 +33,11 @@ enum Storage {
     }
 }
 
-/// A Done / snooze tap made on a notification. Recorded the instant it happens (the web UI may not be loaded) and
-/// applied by the web layer, which then acks it. The web layer computes everything from `tappedAt`.
+/// Taps on our notification buttons (Done, snooze, todo). Each is written here the instant it happens, before any network, and then
+/// goes two ways: `post` sends it to the server, and the web layer applies it to its own snapshot (`takeIntents` / `ackIntents`).
+/// Both compute from `tappedAt`, so the order and any repeat do not matter. An entry leaves the file only when BOTH are done:
+/// dropping it after one let the other bring the alert back (a stale snapshot re-scheduled its backups; a lost op left the server nagging).
+/// Entries from builds before this one have no `dueAt`, `posted` or `drained`; they are still posted and drained.
 enum Intents {
     private static let file = Storage.dir.appendingPathComponent("intents.json")
     private static let queue = DispatchQueue(label: "due.intents")
@@ -45,32 +48,60 @@ enum Intents {
     }
     private static func write(_ list: [[String: Any]]) {
         try! JSONSerialization.data(withJSONObject: list).write(to: file, options: .atomic)
+        // Only taps neither side has taken yet: once drained, the web layer's own unsent list covers it; once posted, the server knows.
+        do { try Resolved.save(taps: list.filter { !flag($0, "posted") && !flag($0, "drained") }.compactMap(tap)) }
+        catch { Registration.report("resolvedSaveFailed", error.localizedDescription) }
     }
+    private static func flag(_ i: [String: Any], _ key: String) -> Bool { i[key] as? Bool == true }
+    private static func tap(_ i: [String: Any]) -> Resolved.Tap? {
+        guard let dueAt = (i["dueAt"] as? NSNumber)?.doubleValue else { return nil }
+        return Resolved.Tap(reminderId: i["reminderId"] as! String, dueAt: dueAt, tappedAt: (i["tappedAt"] as! NSNumber).doubleValue)
+    }
+    /// The web layer converts a todo itself (it needs the todo app's answer), so there is nothing to post for one.
+    private static func needsPost(_ i: [String: Any]) -> Bool { !flag(i, "posted") && i["action"] as? String != "todo" }
 
-    /// Record a tap on one of our notification buttons; false for anything else (the default tap, dismiss). The id is stored
-    /// as is: the web layer looks it up in the same REMINDER_ACTIONS list the buttons were registered from.
-    static func append(action: String, reminderId: String, now: Date = Date()) -> Bool {
-        guard Notifications.actionIds.contains(action) else { return false }
-        let intent: [String: Any] = ["id": UUID().uuidString, "reminderId": reminderId, "action": action, "tappedAt": Int(now.timeIntervalSince1970 * 1000)]
+    /// The action id is stored as is: the web layer looks it up in the same REMINDER_ACTIONS list the buttons were registered from.
+    static func append(action: String, reminderId: String, dueAt: Double?, now: Date = Date()) {
+        var intent: [String: Any] = ["id": UUID().uuidString, "reminderId": reminderId, "action": action, "tappedAt": Int(now.timeIntervalSince1970 * 1000)]
+        if let dueAt = dueAt { intent["dueAt"] = dueAt }
         queue.sync { write(read() + [intent]) }
-        return true
     }
 
-    static func all() -> [[String: Any]] { queue.sync { read() } }
-    static func ack(_ ids: [String]) { queue.sync { write(read().filter { !ids.contains($0["id"] as! String) }) } }
-}
+    private static func mark(_ ids: [String], _ key: String) {
+        queue.sync {
+            write(read().compactMap { i in
+                guard ids.contains(i["id"] as! String) else { return i }
+                var n = i
+                n[key] = true
+                return flag(n, "drained") && !needsPost(n) ? nil : n
+            })
+        }
+    }
 
-/// A Done / snooze tap applied straight on the server through its MCP tools, the same route the content extension's chips take.
-/// Works with the app killed or backgrounded (no web view needed); the caller falls back to the queued intent when this fails.
-enum ServerAction {
-    /// nil when the server answered (a tool error such as "already completed" or a deleted reminder also means the tap is moot),
-    /// else the failure: transport, HTTP status, or an action id this mapping does not know.
-    static func apply(action: String, reminderId: String, done: @escaping (String?) -> Void) {
-        let call: [String: Any]
-        if action == "done" { call = ["name": "complete_reminder", "arguments": ["id": reminderId]] }
-        else if action.hasPrefix("snooze-"), let minutes = Int(action.dropFirst(7)) { call = ["name": "snooze_reminder", "arguments": ["id": reminderId, "minutes": minutes]] }
-        else { return done("unsupported action \(action)") }
-        Registration.send(Registration.request("/mcp", ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call]), done: done)
+    /// Taps the web layer has not applied yet.
+    static func undrained() -> [[String: Any]] { queue.sync { read().filter { !flag($0, "drained") } } }
+    static func undrainedTaps() -> [Resolved.Tap] { undrained().compactMap(tap) }
+    static func ack(_ ids: [String]) { mark(ids, "drained") }
+    /// Logout: the next account must not send this one's taps.
+    static func clear() { queue.sync { write([]) } }
+
+    /// Send every tap the server has not confirmed, oldest first. Called at the tap and again on every wake until it works.
+    /// `done(false)` = the server could not be reached. A 4xx keeps the tap but moves on, so one bad tap cannot block the rest.
+    static func post(done: @escaping (Bool) -> Void) { post(queue.sync { read().filter(needsPost) }[...], done: done) }
+
+    private static func post(_ rest: ArraySlice<[String: Any]>, done: @escaping (Bool) -> Void) {
+        guard let i = rest.first else { return done(true) }
+        let id = i["reminderId"] as! String, action = i["action"] as! String
+        let path = "/api/reminders/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)/tap"
+        Registration.send(Registration.request(path, ["action": action, "tappedAt": i["tappedAt"]!])) { err in
+            if let err = err {
+                Registration.report("tapWaiting", "\(action) \(id): \(err)")
+                return err.hasPrefix("HTTP 4") ? post(rest.dropFirst(), done: done) : done(false)
+            }
+            Registration.report("tapSent", "\(action) \(id)")
+            mark([i["id"] as! String], "posted")
+            post(rest.dropFirst(), done: done)
+        }
     }
 }
 

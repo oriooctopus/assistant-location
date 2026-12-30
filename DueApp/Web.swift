@@ -39,10 +39,13 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             switch cmd {
             case "kvGet": replyHandler(try Storage.get(m["key"] as! String) ?? NSNull(), nil)
             case "kvSet": try Storage.set(m["key"] as! String, m["value"] as! String); replyHandler(true, nil)
-            case "schedule": Notifications.replace(with: m["nags"] as! [[String: Any]], live: m["live"] as! [String: Double]); replyHandler(true, nil)
+            case "schedule":
+                Notifications.replace(with: m["nags"] as! [[String: Any]], live: m["live"] as! [String: Double])
+                try Resolved.save(settled: (m["settled"] as! [String: Any]).mapValues { ($0 as? NSNumber)?.doubleValue }) // null = closed
+                replyHandler(true, nil)
             case "notificationActions": Notifications.registerCategories(m["actions"] as! [[String: String]], checkin: m["checkinActions"] as! [[String: String]]); replyHandler(true, nil)
             case "haptic": UIImpactFeedbackGenerator(style: .light).impactOccurred(); replyHandler(true, nil)
-            case "takeIntents": replyHandler(Intents.all(), nil)
+            case "takeIntents": replyHandler(Intents.undrained(), nil)
             case "ackIntents": Intents.ack(m["ids"] as! [String]); replyHandler(true, nil)
             case "setToken":
                 try Keychain.saveLogin(token: m["token"] as! String, username: m["username"] as! String)
@@ -50,6 +53,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(true, nil)
             case "logout":
                 try Keychain.clearLogin()
+                Intents.clear()
+                try Resolved.clear()
                 Registration.reset()
                 let center = UNUserNotificationCenter.current()
                 center.removeAllPendingNotificationRequests()

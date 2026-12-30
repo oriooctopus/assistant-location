@@ -85,3 +85,48 @@ enum Sweep {
         }
     }
 }
+
+/// What he has already resolved on this phone but the server may not know yet, shared with DueNSE through the keychain (the only
+/// storage both can read). Why: with a poor connection a push still arrives while the app's own requests time out, so the server
+/// keeps alerting for a reminder marked done an hour ago. The extension silences those pushes.
+enum Resolved {
+    /// A Done / snooze / todo tap on the alert of `reminderId` that was due at `dueAt`. Times are epoch ms.
+    struct Tap: Codable, Equatable { let reminderId: String; let dueAt: Double; let tappedAt: Double }
+
+    /// A tap stops hiding alerts after this long. If it still has not gone through by then something is broken, and a reminder
+    /// that alerts once too often is better than one that is silent forever. A guess, not measured.
+    static let maxAge: Double = 24 * 3_600_000
+
+    /// `taps` match one occurrence exactly, so a repeating reminder's next alert still sounds. `settled` comes from the web layer's
+    /// unsent changes: nil = closed (nothing may alert), a time = moved there, so only alerts for an earlier due time are over.
+    static func covers(reminderId: String, dueAt: Double, taps: [Tap], settled: [String: Double?], now: Double) -> Bool {
+        if taps.contains(where: { $0.reminderId == reminderId && $0.dueAt == dueAt && now - $0.tappedAt < maxAge }) { return true }
+        guard let entry = settled[reminderId] else { return false }
+        guard let movedTo = entry else { return true }
+        return dueAt < movedTo
+    }
+
+    static func covers(_ info: [AnyHashable: Any]) -> Bool {
+        guard let id = info["reminderId"] as? String, let dueAt = (info["dueAt"] as? NSNumber)?.doubleValue else { return false }
+        return covers(reminderId: id, dueAt: dueAt, taps: load("resolvedTaps") ?? [], settled: settled, now: Date().timeIntervalSince1970 * 1000)
+    }
+
+    static var settled: [String: Double?] { load("resolvedUnsent") ?? [:] }
+    static func save(taps: [Tap]) throws { try store("resolvedTaps", taps, empty: taps.isEmpty) }
+    static func save(settled: [String: Double?]) throws { try store("resolvedUnsent", settled, empty: settled.isEmpty) }
+    static func clear() throws { try save(taps: []); try save(settled: [:]) }
+
+    static func decode<T: Decodable>(_ text: String) -> T? { try? JSONDecoder().decode(T.self, from: Data(text.utf8)) }
+    static func encode<T: Encodable>(_ value: T) throws -> String {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys // equal values give equal text, so an unchanged one is not rewritten
+        return String(data: try e.encode(value), encoding: .utf8)!
+    }
+    private static func load<T: Decodable>(_ account: String) -> T? { Keychain.get(account).flatMap { decode($0) } }
+    private static func store<T: Encodable>(_ account: String, _ value: T, empty: Bool) throws {
+        let old = Keychain.get(account)
+        if empty { if old != nil { try Keychain.remove(account) }; return }
+        let text = try encode(value)
+        if text != old { try Keychain.set(account, text) }
+    }
+}

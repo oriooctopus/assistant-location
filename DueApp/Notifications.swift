@@ -69,11 +69,13 @@ enum Notifications {
     /// Delivered alerts (pushes and local backups) whose reminder is not in `live` (completed or deleted anywhere) or whose dueAt
     /// differs from `live[reminder]` (repeat advanced, snoozed) are removed.
     static func replace(with raw: [[String: Any]], live: [String: Double]) {
+        // The page schedules from its own snapshot, which may not have applied the latest taps: those alerts must not come back.
+        let taps = Intents.undrainedTaps(), nowMs = Date().timeIntervalSince1970 * 1000
         let nags: [Nag] = raw.map {
             Nag(id: $0["id"] as! String, reminderId: $0["reminderId"] as! String,
                 at: Date(timeIntervalSince1970: ($0["at"] as! Double) / 1000), dueAt: $0["dueAt"] as! Double, title: $0["title"] as! String,
                 timeSensitive: ($0["level"] as? String) == "timeSensitive", link: $0["link"] as? String, category: $0["category"] as! String)
-        }
+        }.filter { !Resolved.covers(reminderId: $0.reminderId, dueAt: $0.dueAt, taps: taps, settled: [:], now: nowMs) }
         let wanted = Array(nags.sorted { $0.at < $1.at }.prefix(maxPending))
         queue.async {
             let center = UNUserNotificationCenter.current()

@@ -31,10 +31,54 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     func applicationDidBecomeActive(_ application: UIApplication) {
         Registration.retryIfNeeded()
         // Coming forward is the cheapest guaranteed chance to drop backups the server has made obsolete: pushes and wakes that
-        // would have pruned them are best-effort, this is not.
-        Notifications.sweep {}
+        // would have pruned them are best-effort, this is not. Waiting taps go first, so the sweep sees their result.
+        Intents.post { _ in Notifications.sweep {} }
         scheduleRefresh()
         if live == nil && !HeadlessRunner.active { buildUI() }
+    }
+
+    // MARK: applying taps
+
+    private var webWaiting: [() -> Void] = []
+
+    /// Lets the web layer apply recorded taps and send its queue: through the live page if there is one (even a backgrounded one),
+    /// else an invisible headless run. Never both, and never two headless runs at once: each context writes the whole queue from
+    /// memory, so a second one erases what the first added, and a Done was lost that way. If the page does not answer in time the
+    /// tap stays on disk for the next wake. Main thread only.
+    private func drainWeb(_ done: @escaping () -> Void) {
+        if let vc = live { return vc.drainIntents { _ in done() } }
+        webWaiting.append(done)
+        if !HeadlessRunner.active { runHeadless() }
+    }
+
+    private func runHeadless() {
+        let batch = webWaiting
+        webWaiting = []
+        HeadlessRunner().run {
+            batch.forEach { $0() }
+            // Opened while this ran: applicationDidBecomeActive skipped the UI because of the shared storage, so it is due now.
+            if self.live == nil, UIApplication.shared.applicationState == .active { self.buildUI() }
+            if self.webWaiting.isEmpty { return }
+            if self.live == nil { return self.runHeadless() } // a tap recorded after this run had read the list
+            let rest = self.webWaiting
+            self.webWaiting = []
+            rest.forEach { self.drainWeb($0) }
+        }
+    }
+
+    /// Any wake is a chance to deliver what is still waiting: taps the server never got, and changes made in the app while offline.
+    private func sendWaiting(then sweep: Bool, done: @escaping () -> Void) {
+        let group = DispatchGroup()
+        group.enter()
+        Intents.post { reached in
+            // Unreachable: the sweep would only time out too, and a push wake has about 30 s in total.
+            if sweep && reached { Notifications.sweep { group.leave() } } else { group.leave() }
+        }
+        if !Intents.undrained().isEmpty || !Resolved.settled.isEmpty {
+            group.enter()
+            DispatchQueue.main.async { self.drainWeb { group.leave() } }
+        }
+        group.notify(queue: .main, execute: done)
     }
 
     // MARK: background refresh
@@ -56,8 +100,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         do { try BGTaskScheduler.shared.submit(req) } catch { Registration.report("refreshScheduleFailed", "\(error)") }
     }
 
-    /// Prunes stale alerts, then (when no UI exists, a second web context would race the live page's storage) runs the headless
-    /// web layer: it syncs with the server and its scheduling pass refills the backups for nags that came up since the last run.
+    /// Sends waiting taps, prunes stale alerts, then runs the web layer: it syncs with the server and its scheduling pass refills
+    /// the backups for nags that came up since the last run.
     private func runRefresh(_ task: BGAppRefreshTask) {
         scheduleRefresh()
         var finished = false
@@ -70,12 +114,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         }
         task.expirationHandler = { Registration.report("refreshExpired", ""); finish(false) }
         Registration.report("refresh", "start state=\(UIApplication.shared.applicationState.rawValue)")
-        Notifications.sweep {
-            DispatchQueue.main.async {
-                // live != nil means a page already owns the storage (even a backgrounded one), so only the sweep applies then.
-                guard self.live == nil, !HeadlessRunner.active else { return finish(true) }
-                HeadlessRunner().run { finish(true) }
-            }
+        Intents.post { _ in
+            Notifications.sweep { DispatchQueue.main.async { self.drainWeb { finish(true) } } }
         }
     }
 
@@ -121,7 +161,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     /// then every other stale one, since iOS throttles these wakes and an earlier dismiss may never have run.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        let sweep = { Notifications.sweep { completionHandler(.newData) } }
+        let sweep = { self.sendWaiting(then: true) { completionHandler(.newData) } }
         Registration.report("pushWake", "state=\(application.applicationState.rawValue) dismiss=\(userInfo["dismissReminderId"] != nil)")
         guard let id = userInfo["dismissReminderId"] as? String, let dueAt = (userInfo["dismissDueAt"] as? NSNumber)?.doubleValue else { return sweep() }
         Notifications.dismiss(reminderId: id, dueAt: dueAt, done: sweep)
@@ -134,9 +174,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         completionHandler([.banner, .sound, .list])
     }
 
-    /// Done / snooze taps. Applied straight on the server first, then every alert of that occurrence is cleared (iOS only removes
-    /// the one tapped). If the server is unreachable the intent is written to disk and applied through the live page if there is
-    /// one, else through an invisible headless run, so the op still reaches the queue offline.
+    /// Done / snooze taps. The tap is on disk first, then every alert of that occurrence goes (iOS only removes the one tapped),
+    /// with or without a connection. Sending it to the server and applying it to the web layer's snapshot follow side by side;
+    /// whichever fails is retried on every later wake.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
@@ -150,24 +190,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             return
         }
         guard let reminderId = info["reminderId"] as? String, Notifications.actionIds.contains(action) else { return completionHandler() }
+        let dueAt = (info["dueAt"] as? NSNumber)?.doubleValue
+        Intents.append(action: action, reminderId: reminderId, dueAt: dueAt)
         var bg = UIBackgroundTaskIdentifier.invalid
-        bg = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(bg) }
-        let finish = {
+        var finished = false
+        let finish = { // main thread: from the group below, or when iOS is about to suspend the app
+            guard !finished else { return }
+            finished = true
             completionHandler()
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
         }
-        ServerAction.apply(action: action, reminderId: reminderId) { err in
-            if err == nil {
-                Registration.report("actionDirect", "\(action) \(reminderId)")
-                guard let dueAt = (info["dueAt"] as? NSNumber)?.doubleValue else { return DispatchQueue.main.async(execute: finish) }
-                return Notifications.dismiss(reminderId: reminderId, dueAt: dueAt) { DispatchQueue.main.async(execute: finish) }
-            }
-            Registration.report("actionQueued", "\(action) \(reminderId): \(err!)")
-            _ = Intents.append(action: action, reminderId: reminderId)
-            DispatchQueue.main.async {
-                let headless = { HeadlessRunner().run(done: finish) }
-                if let vc = self.live { vc.drainIntents { ok in ok ? finish() : headless() } } else { headless() }
-            }
-        }
+        bg = UIApplication.shared.beginBackgroundTask(expirationHandler: finish)
+        let send = { DispatchQueue.main.async { self.sendWaiting(then: false, done: finish) } }
+        if let dueAt = dueAt { Notifications.dismiss(reminderId: reminderId, dueAt: dueAt, done: send) } else { send() }
     }
 }
