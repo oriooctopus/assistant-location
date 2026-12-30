@@ -54,15 +54,15 @@
   <div class="gl-row">
     <span class="gl-row-label">US</span>
     <span class="gl-row-value">
-      <span id="gl-us-spinner" class="gl-spinner gl-hidden"></span>
       <span id="gl-us-country">…</span>
+      <!-- After the name, so it stays beside the switch when a long name wraps. -->
+      <span id="gl-us-spinner" class="gl-spinner gl-hidden"></span>
     </span>
     <button id="gl-us-switch" type="button" class="gl-switch" role="switch" aria-checked="false" aria-label="US"></button>
   </div>
 </div>
 <div id="gl-us-error" class="gl-error-banner gl-hidden" role="alert">
   <span id="gl-us-error-text"></span>
-  <button id="gl-us-off" type="button" class="gl-btn-plain gl-hidden">Turn off</button>
 </div>
 
 <script>
@@ -267,7 +267,6 @@
   var usCountryEl = document.getElementById('gl-us-country');
   var usErrorEl = document.getElementById('gl-us-error');
   var usErrorTextEl = document.getElementById('gl-us-error-text');
-  var usOffBtn = document.getElementById('gl-us-off');
   var regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 
   var usPending = null; // {on, at, deadline} while a tap is unsettled
@@ -293,16 +292,15 @@
     usCountryEl.textContent = loc ? regionNames.of(loc) : 'Offline';
   }
 
-  // Remembered so that with no connection (say the exit node is unreachable)
-  // the switch still shows on, and one tap turns it off.
+  // Remembered so that with no connection (say the exit node is dead) the
+  // switch still shows on, even after a reload, and one tap turns it off.
   function setSwitch(on) {
     usSwitch.setAttribute('aria-checked', String(on));
     localStorage.setItem(US_LAST_KEY, on ? '1' : '0');
   }
 
-  function showUSError(text, offerOff) {
+  function showUSError(text) {
     usErrorTextEl.textContent = text;
-    usOffBtn.classList.toggle('gl-hidden', !offerOff);
     usErrorEl.classList.remove('gl-hidden');
   }
 
@@ -315,8 +313,7 @@
   }
 
   // `clearError`: on coming back to the page, an old error goes once there is a
-  // real country again. With no connection it stays, since "Turn off" is then
-  // the one-tap way out of a dead exit node.
+  // real country again. With no connection it still describes the phone.
   function refreshUS(clearError) {
     var token = ++usToken;
     fetchCountry().then(function (loc) {
@@ -327,14 +324,18 @@
     });
   }
 
+  // The end of the wait. With a country, the switch shows the truth. With none,
+  // it shows what was asked for: after turning on, "no connection" usually means
+  // the exit node is in use but dead, so the switch must stay on for the next
+  // tap to run "US off".
   function settleUS(loc) {
     var wantedOn = usPending.on;
     setUSPending(null);
     showCountry(loc);
-    setSwitch(loc === 'US'); // unreachable after either tap reads as off
-    // Offline after turning on usually means the exit node is up but dead, so
-    // the reverted switch can't undo it; the button can.
-    if (wantedOn && loc !== 'US') showUSError(loc ? 'US didn\u2019t connect' : 'Offline after turning on', !loc);
+    setSwitch(loc ? loc === 'US' : wantedOn);
+    if (wantedOn && !loc) showUSError('No internet via US');
+    else if (wantedOn && loc !== 'US') showUSError('Couldn\u2019t connect');
+    else if (!wantedOn && loc === 'US') showUSError('US didn\u2019t turn off');
   }
 
   function pollUS(token) {
@@ -363,14 +364,24 @@
     setSwitch(on);
     setUSPending({ on: on, at: Date.now(), deadline: Date.now() + US_POLL_MS });
 
+    // A failed reply does not prove the shortcut did not run (a timeout can
+    // follow a switch that worked), so ask for the country before saying so.
     function fail(err) {
       if (token !== usToken) return;
-      setUSPending(null);
-      setSwitch(!on);
+      console.warn('runUSShortcut failed', err);
       // A page newer than the installed app: it has no such method yet.
       var old = /^unknown method /.test(err.message);
-      showUSError(old ? 'Update Superapp to use this' : err.message, false);
-      refreshUS();
+      fetchCountry().then(function (loc) {
+        if (token !== usToken) return;
+        setUSPending(null);
+        showCountry(loc);
+        if (!old && loc && (loc === 'US') === on) {
+          setSwitch(on);
+          return;
+        }
+        setSwitch(loc ? loc === 'US' : !on);
+        showUSError(old ? 'Update Superapp' : 'Couldn\u2019t open Shortcuts');
+      });
     }
 
     // Longer than the default 5 s: the app leaves for Shortcuts as it replies,
@@ -397,7 +408,6 @@
   usSwitch.addEventListener('click', function () {
     runUS(usSwitch.getAttribute('aria-checked') !== 'true');
   });
-  usOffBtn.addEventListener('click', function () { runUS(false); });
 
   // -------- Lifecycle --------
 

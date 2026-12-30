@@ -376,13 +376,27 @@ test('US off settles on the real country', async () => {
   await context.close();
 });
 
-test('US off that never leaves the US shows the actual country and switches back on', async () => {
+test('US off that never leaves the US switches back on and says so', async () => {
   const { context, page } = await openSettings(baseConfig(), { net: { loc: 'US' }, fakeClock: true });
   await countryIs(page, 'United States');
   await page.click('#gl-us-switch');
   await passSeconds(page, 15);
   await settled(page);
   assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'US didn\u2019t turn off');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), true);
+  await context.close();
+});
+
+test('US off that ends with no connection leaves the switch off with no error', async () => {
+  const { context, page, net } = await openSettings(baseConfig(), { net: { loc: 'US' }, fakeClock: true });
+  await countryIs(page, 'United States');
+  await page.click('#gl-us-switch');
+  net.loc = null;
+  await passSeconds(page, 15);
+  await settled(page);
+  assert.equal(await page.locator('#gl-us-country').textContent(), 'Offline');
+  assert.equal(await checked(page), 'false');
   assert.equal(await page.locator('#gl-us-error').isVisible(), false);
   await context.close();
 });
@@ -396,8 +410,7 @@ test('US on that never reaches the US reverts with a visible error', async () =>
   await passSeconds(page, 9);
   await settled(page);
   assert.equal(await checked(page), 'false');
-  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'US didn\u2019t connect');
-  assert.equal(await page.locator('#gl-us-off').isVisible(), false);
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Couldn\u2019t connect');
   await context.close();
 });
 
@@ -423,7 +436,7 @@ test('US bridge error reverts the switch and shows why', async () => {
   await countryIs(page, 'Brazil');
   await page.click('#gl-us-switch');
   await page.waitForSelector('#gl-us-error:not(.gl-hidden)');
-  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Could not open Shortcuts');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Couldn\u2019t open Shortcuts');
   assert.equal(await checked(page), 'false');
   assert.equal(await page.locator('#gl-us-spinner').isVisible(), false);
   await context.close();
@@ -434,7 +447,7 @@ test('US tap on an app build without the method shows a readable error', async (
   await countryIs(page, 'Brazil');
   await page.click('#gl-us-switch');
   await page.waitForSelector('#gl-us-error:not(.gl-hidden)');
-  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Update Superapp to use this');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Update Superapp');
   assert.equal(await checked(page), 'false');
   await context.close();
 });
@@ -452,7 +465,31 @@ test('US offline shows Offline, never a country', async () => {
   await context.close();
 });
 
-test('US on that leaves the phone offline reverts and offers to turn it off', async () => {
+test('US bridge timeout with no switch says Shortcuts did not open', async () => {
+  const { context, page } = await openSettings(baseConfig({ neverReply: ['runUSShortcut'] }), { fakeClock: true });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  await passSeconds(page, 22);
+  await settled(page);
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Couldn\u2019t open Shortcuts');
+  assert.equal(await checked(page), 'false');
+  await context.close();
+});
+
+test('US bridge timeout after the phone did switch claims no failure', async () => {
+  const { context, page, net } = await openSettings(baseConfig({ neverReply: ['runUSShortcut'] }), { fakeClock: true });
+  await countryIs(page, 'Brazil');
+  await page.click('#gl-us-switch');
+  net.loc = 'US';
+  await passSeconds(page, 22);
+  await settled(page);
+  await countryIs(page, 'United States');
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.locator('#gl-us-error').isVisible(), false);
+  await context.close();
+});
+
+test('US dead exit node keeps the switch on through a reload, and a tap turns it off', async () => {
   const { context, page, net } = await openSettings(baseConfig(), { fakeClock: true });
   await countryIs(page, 'Brazil');
   await page.click('#gl-us-switch');
@@ -460,14 +497,17 @@ test('US on that leaves the phone offline reverts and offers to turn it off', as
   await passSeconds(page, 15);
   await settled(page);
   assert.equal(await page.locator('#gl-us-country').textContent(), 'Offline');
-  assert.equal(await checked(page), 'false');
-  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'Offline after turning on');
-  // Coming back while still offline keeps the way out on screen.
+  assert.equal(await checked(page), 'true');
+  assert.equal(await page.evaluate(() => localStorage.getItem('gl-us-on')), '1');
+  assert.equal(await page.locator('#gl-us-error-text').textContent(), 'No internet via US');
   await setVisibility(page, 'visible');
   await passSeconds(page, 2);
-  assert.equal(await page.locator('#gl-us-off').isVisible(), true);
-  await page.click('#gl-us-off');
-  assert.deepEqual(await usCalls(page), [true, false]);
+  assert.equal(await page.locator('#gl-us-error').isVisible(), true, 'still true while offline');
+  await page.reload();
+  await countryIs(page, 'Offline');
+  assert.equal(await checked(page), 'true');
+  await page.click('#gl-us-switch');
+  assert.deepEqual(await usCalls(page), [false]);
   await context.close();
 });
 

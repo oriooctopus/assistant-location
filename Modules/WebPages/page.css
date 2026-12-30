@@ -200,7 +200,22 @@ button {
   animation: gl-spin 0.7s linear infinite;
 }
 
+/* Pulls the button's own padding out so "Set Up" ends level with the switch
+   below. The invisible band makes it 44px tall to tap; the rows are far enough
+   apart that it stays clear of the switch's band. */
+#gl-wifi-btn { position: relative; margin-right: -8px; }
+#gl-wifi-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
 .gl-row-value {
+  text-align: right;
   display: flex;
   align-items: center;
   justify-content: flex-end;
