@@ -393,7 +393,9 @@ static long long CycleNowMs(void) {
     NSData *audio = [NSData dataWithContentsOfURL:url options:0 error:&error];
     if (!CycleHasAudio(url)) {
         NSLog(@"[Cycle] clip %@ has no audio: %@", clipID, error);
-        if (![self appendClip:clipID fact:@"empty"]) NSLog(@"[Cycle] clip %@ stays unexplained", clipID);
+        // Written off only when the file was read and holds nothing. One that is gone or cannot be read may have been a recording,
+        // so it gets no line and the ledger reports it as missing (gone) or waiting (still there).
+        if (audio && ![self appendClip:clipID fact:@"empty"]) NSLog(@"[Cycle] clip %@ stays unexplained", clipID);
         return @{ @"error": @"No audio" };
     }
     NSMutableDictionary *clip = [@{ @"id": clipID, @"audio": audio, @"mime": CycleMime(url) } mutableCopy];
@@ -578,8 +580,10 @@ static long long CycleNowMs(void) {
     bridge.speechInterrupt = ^{ [speech interrupt]; };
 }
 
+/// Ends the recording and keeps its file: a call, a lost input, the app leaving the screen, or the page reloading. With none
+/// running it drops a -start still waiting on the mic prompt, which would otherwise record for a page that is gone.
 - (void)interrupt {
-    if (!self.recorder) return;
+    if (!self.recorder) { self.generation++; return; }
     [self halt]; // keeps self.url and the file; finishClip still returns it
     self.recorder = nil;
     if (self.onSilence) self.onSilence(); // ends a Talk or voice-message turn
