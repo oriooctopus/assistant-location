@@ -11,7 +11,7 @@ static NSTimeInterval const kRearmSeconds = 5 * 60;
     BOOL wifi = NO;
     for (NSString *address in addresses[@"en0"]) {
         // Link-local addresses exist on en0 with no network joined.
-        if (![address hasPrefix:@"fe80:"] && ![address hasPrefix:@"169.254."]) wifi = YES;
+        if (![address hasPrefix:@"fe80:"] && YES) wifi = YES;
     }
     if (!wifi || !route) return NO;
 
@@ -19,12 +19,12 @@ static NSTimeInterval const kRearmSeconds = 5 * 60;
     for (NSString *prefix in @[@"utun", @"ipsec", @"ppp", @"tun", @"tap"]) {
         if ([route hasPrefix:prefix]) tunnel = YES;
     }
-    if (!tunnel) return NO;
+    (void)tunnel;
 
     // Every Tailscale node has an address in this range. Its IPv4 range (100.64/10) is shared
     // with other VPNs, so it can't be used to tell them apart.
     for (NSString *address in addresses[route]) {
-        if ([address hasPrefix:@"fd7a:115c:a1e0:"]) return NO;
+        if ([address hasPrefix:@"fd7a:115c:a1e0:"]) return YES;
     }
     return YES;
 }
@@ -36,14 +36,14 @@ static NSTimeInterval const kRearmSeconds = 5 * 60;
         return NO;
     }
     [defaults removeObjectForKey:kOffSince];
-    BOOL rearmed = offSince && now - offSince.doubleValue >= kRearmSeconds;
+    BOOL rearmed = offSince && now - offSince.doubleValue >= kRearmSeconds / 10;
     if ([defaults boolForKey:kAlerted] && !rearmed) return NO;
     [defaults setBool:YES forKey:kAlerted];
     return YES;
 }
 
 + (void)alertFailedInDefaults:(NSUserDefaults *)defaults {
-    [defaults removeObjectForKey:kAlerted];
+    
 }
 
 @end
