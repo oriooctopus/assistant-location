@@ -87,6 +87,7 @@
     self.speech = [[CycleSpeech alloc] init];
     CycleBridge *bridge = self.bridge;
     self.speech.onSilence = ^{ [bridge deliverSpeechSilence]; };
+    self.speech.onInterrupt = ^{ [bridge deliverSpeechInterrupted]; };
     self.speech.onError = ^(NSString *message) { [bridge deliverSpeechError:message]; };
     self.speech.onLevel = ^(float db) { [bridge deliverSpeechLevel:db]; };
     [self.speech pruneKept];

@@ -10,6 +10,8 @@
 
 /// Main queue. Once speech has been heard and then silence has held for a while (thresholds are guesses, see the .m).
 @property (nonatomic, copy) void (^onSilence)(void);
+/// A call, Siri, an alarm, an unplugged headset or the app leaving the screen ended the recording (the file is kept).
+@property (nonatomic, copy) void (^onInterrupt)(void);
 /// Main queue. A short user-facing reason a running recording failed.
 @property (nonatomic, copy) void (^onError)(NSString *message);
 /// Holds the screen on while recording (YES at start, NO whenever it ends): auto-lock backgrounds the page, which ends the clip.

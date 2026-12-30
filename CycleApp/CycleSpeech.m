@@ -1,6 +1,11 @@
 #import "CycleSpeech.h"
 
 #import <AVFoundation/AVFoundation.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#import "CycleStore.h"
 
 // Silence detection polls the recorder's average power. Both numbers are guesses (dB, 0 = full scale): speech above
 // SPEECH_DB counts as heard, then SILENCE_MS below it ends the turn. Tune on a device.
@@ -17,24 +22,77 @@ static const long long KEEP_MS = 30LL * 24 * 60 * 60 * 1000;
 @property (nonatomic, assign) NSTimeInterval quietSince; // 0 while loud
 @property (nonatomic, assign) NSUInteger generation;     // a permission prompt answered after cancel must not start a recording
 @property (nonatomic, copy) NSString *clipID;            // the recording's file name stem; the page acks it once its copy is durable
+@property (nonatomic, copy) NSDictionary *started;       // {id, seq, install} of the recording in self.url
+@property (nonatomic, strong) NSArray<id<NSObject>> *observers;
 @end
 
 static NSString *const kClipPrefix = @"cycle-voice-";
-static NSString *const kClipSuffix = @".m4a";
-// Kept files are cycle-kept-<ms kept>-<why>-<id>.m4a. The time is in the name because a move keeps the file's old dates.
+// ADTS AAC: every frame carries its own header, so a file cut off by a kill still plays up to its last whole frame.
+static NSString *const kClipExtension = @"aac";
+// Recordings made by shells 3-6. An .m4a plays only if it was closed properly; still listed, read and moved.
+static NSString *const kOldExtension = @"m4a";
+static NSString *const kLedgerName = @"ledger.jsonl";
+// Kept files are cycle-kept-<ms kept>-<why>-<id>.<ext>. The time is in the name because a move keeps the file's old dates.
 static NSString *const kKeptPrefix = @"cycle-kept-";
 
 static BOOL CyclePlainClipID(NSString *clipID) {
     return clipID.length && [clipID isEqualToString:clipID.lastPathComponent] && ![clipID hasPrefix:@"."];
 }
 
-/// Only a file known to hold nothing: a read that failed is not an empty recording.
-static BOOL CycleFileIsEmpty(NSURL *url) {
-    NSDictionary *attrs = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
-    return attrs && attrs.fileSize == 0;
+static BOOL CycleIsClipFile(NSURL *url) {
+    return [url.pathExtension isEqualToString:kClipExtension] || [url.pathExtension isEqualToString:kOldExtension];
+}
+
+static NSString *CycleMime(NSURL *url) {
+    return [url.pathExtension isEqualToString:kOldExtension] ? @"audio/mp4" : @"audio/aac";
+}
+
+/// NO only when no audio was captured: no file, less than an ADTS header, or less than the first ADTS frame. Bytes that do not
+/// look like ADTS count as audio, so a file that cannot be judged is never written off.
+static BOOL CycleHasAudio(NSURL *url) {
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data.length) return NO;
+    const uint8_t *b = data.bytes;
+    if (b[0] != 0xFF) return YES;
+    if (data.length < 7) return NO;
+    if ((b[1] & 0xF6) != 0xF0) return YES;
+    NSUInteger frame = ((b[3] & 3u) << 11) | (b[4] << 3) | (b[5] >> 5);
+    return data.length >= frame;
+}
+
+static long long CycleNowMs(void) {
+    return (long long)(NSDate.date.timeIntervalSince1970 * 1000);
 }
 
 @implementation CycleSpeech
+
++ (NSDictionary *)recorderSettings {
+    // 48kHz mono AAC at 96kbps. 16kHz at AVAudioQualityMedium (~32kbps) cost accuracy: in a 2026-11-06 bake-off on real phone
+    // voice memos, the 48k/96k variant had fewer misheard words for nearly every model (nova-3 11 -> 7, gemini-3.5-transcribe
+    // 6 -> 3). About 12KB per second uploaded, far under the box's 25MB cap.
+    return @{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @96000, AVEncoderAudioQualityKey: @(AVAudioQualityHigh) };
+}
+
+/// A phone call, or the input going away (headset unplugged), ends the recording and keeps its file. Other route changes
+/// (our own category change, a new device plugged in) leave the recorder running.
+- (instancetype)init {
+    if ((self = [super init])) {
+        __weak CycleSpeech *weakSelf = self;
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        id a = [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan) [weakSelf interrupt];
+        }];
+        id b = [center addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) [weakSelf interrupt];
+        }];
+        _observers = @[a, b];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    for (id<NSObject> observer in _observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+}
 
 /// Application Support, not tmp: iOS purges tmp, and a clip must survive until the page acks it.
 - (NSURL *)voiceDirectory {
@@ -50,63 +108,197 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     return _keptDirectory;
 }
 
-- (NSURL *)urlForClipID:(NSString *)clipID {
-    return [self.voiceDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%@%@", kClipPrefix, clipID, kClipSuffix]];
+- (NSURL *)urlForClipID:(NSString *)clipID extension:(NSString *)extension {
+    return [self.voiceDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%@.%@", kClipPrefix, clipID, extension]];
 }
 
-+ (NSDictionary *)recorderSettings {
-    return @{ AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @48000, AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @96000, AVEncoderAudioQualityKey: @(AVAudioQualityHigh) };
+/// The un-acked file of a clip, whichever format it was recorded in.
+- (NSURL *)urlForClipID:(NSString *)clipID {
+    NSURL *old = [self urlForClipID:clipID extension:kOldExtension];
+    return [NSFileManager.defaultManager fileExistsAtPath:old.path] ? old : [self urlForClipID:clipID extension:kClipExtension];
 }
-- (BOOL)receiptClip:(NSString *)clipID { return NO; }
-- (NSDictionary *)ledger { return nil; }
-- (BOOL)activateSession:(NSError **)error { return YES; }
-- (AVAudioRecorder *)recorderForURL:(NSURL *)url error:(NSError **)error {
-    return [[AVAudioRecorder alloc] initWithURL:url settings:CycleSpeech.recorderSettings error:error];
+
+#pragma mark - Ledger
+
+// One JSON object per line, only ever appended: {t: install|start|acked|receipted|cancelled, ...}.
+
+- (NSURL *)ledgerURL {
+    return [self.voiceDirectory URLByAppendingPathComponent:kLedgerName];
 }
+
+/// NO when the line is not on disk (fsynced). A torn last line is closed off first, so it cannot swallow this one.
+- (BOOL)appendFact:(NSDictionary *)fact {
+    NSError *error = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtURL:self.voiceDirectory withIntermediateDirectories:YES attributes:nil error:&error]) {
+        NSLog(@"[Cycle] could not create the voice folder: %@", error);
+        return NO;
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:fact options:NSJSONWritingSortedKeys error:&error];
+    if (!json) { NSLog(@"[Cycle] could not encode ledger fact %@: %@", fact, error); return NO; }
+    int fd = open(self.ledgerURL.fileSystemRepresentation, O_RDWR | O_APPEND | O_CREAT, 0600);
+    if (fd < 0) { NSLog(@"[Cycle] could not open the ledger: %s", strerror(errno)); return NO; }
+    struct stat info;
+    char last = '\n';
+    BOOL ok = fstat(fd, &info) == 0 && (info.st_size == 0 || pread(fd, &last, 1, info.st_size - 1) == 1);
+    NSMutableData *line = [NSMutableData data];
+    if (last != '\n') [line appendBytes:"\n" length:1];
+    [line appendData:json];
+    [line appendBytes:"\n" length:1];
+    ok = ok && CycleWriteSynced(fd, line) && (info.st_size > 0 || CycleSyncDirectory(self.voiceDirectory));
+    if (!ok) NSLog(@"[Cycle] could not write the ledger: %s", strerror(errno));
+    close(fd);
+    return ok;
+}
+
+/// Every whole line of the ledger; a torn one is skipped (nothing is recorded until its start line is fsynced). Creates the
+/// ledger with a new install id when there is none. One that cannot be read, or names no install, is renamed aside first.
+/// nil when no ledger can be read or written.
+- (NSArray<NSDictionary *> *)ledgerFacts {
+    NSURL *url = self.ledgerURL;
+    BOOL exists = [NSFileManager.defaultManager fileExistsAtPath:url.path];
+    NSError *error = nil;
+    NSData *data = exists ? [NSData dataWithContentsOfURL:url options:0 error:&error] : nil;
+    NSMutableArray<NSDictionary *> *facts = [NSMutableArray array];
+    BOOL named = NO;
+    const char *bytes = data.bytes;
+    for (NSUInteger from = 0, i = 0; i <= data.length; i++) {
+        if (i < data.length && bytes[i] != '\n') continue;
+        id fact = i > from ? [NSJSONSerialization JSONObjectWithData:[data subdataWithRange:NSMakeRange(from, i - from)] options:0 error:NULL] : nil;
+        from = i + 1;
+        if (![fact isKindOfClass:NSDictionary.class]) continue;
+        if ([fact[@"t"] isEqual:@"install"]) named = YES;
+        [facts addObject:fact];
+    }
+    if (named) return facts;
+    if (exists && (!data || data.length)) {
+        NSURL *aside = [url URLByAppendingPathExtension:[NSString stringWithFormat:@"unreadable-%lld", CycleNowMs()]];
+        NSLog(@"[Cycle] ledger unreadable (%@), kept aside as %@", error, aside.lastPathComponent);
+        if (![NSFileManager.defaultManager moveItemAtURL:url toURL:aside error:&error]) {
+            NSLog(@"[Cycle] could not set the ledger aside: %@", error);
+            return nil;
+        }
+    }
+    NSDictionary *install = @{ @"t": @"install", @"install": NSUUID.UUID.UUIDString };
+    return [self appendFact:install] ? @[install] : nil;
+}
+
+/// What the facts add up to: {install, highestSeq, clips: id -> {id, seq, state}, acked, receipted, cancelled: id -> ms}.
+/// nil when the ledger cannot be used.
+- (NSDictionary *)ledgerState {
+    NSArray<NSDictionary *> *facts = [self ledgerFacts];
+    if (!facts) return nil;
+    NSString *install = nil;
+    long long highest = 0;
+    NSMutableDictionary<NSString *, NSMutableDictionary *> *clips = [NSMutableDictionary dictionary];
+    NSMutableDictionary *acked = [NSMutableDictionary dictionary], *receipted = [NSMutableDictionary dictionary], *cancelled = [NSMutableDictionary dictionary];
+    for (NSDictionary *fact in facts) {
+        NSString *type = fact[@"t"], *clipID = fact[@"id"];
+        if ([type isEqualToString:@"install"]) { install = fact[@"install"]; continue; }
+        if ([type isEqualToString:@"start"]) {
+            highest = MAX(highest, [fact[@"seq"] longLongValue]);
+            clips[clipID] = [@{ @"id": clipID, @"seq": fact[@"seq"], @"state": @"waiting" } mutableCopy];
+        } else if ([type isEqualToString:@"acked"]) {
+            if (!acked[clipID]) acked[clipID] = fact[@"at"];
+            if ([clips[clipID][@"state"] isEqualToString:@"waiting"]) clips[clipID][@"state"] = @"kept";
+        } else if ([type isEqualToString:@"cancelled"]) {
+            if (!cancelled[clipID]) cancelled[clipID] = fact[@"at"];
+            if (!receipted[clipID]) clips[clipID][@"state"] = @"cancelled";
+        } else if ([type isEqualToString:@"receipted"]) {
+            if (!receipted[clipID]) receipted[clipID] = fact[@"at"];
+            clips[clipID][@"state"] = @"receipted";
+        }
+    }
+    return @{ @"install": install, @"highestSeq": @(highest), @"clips": clips, @"acked": acked, @"receipted": receipted, @"cancelled": cancelled };
+}
+
+- (NSDictionary *)ledger {
+    NSDictionary *state = [self ledgerState];
+    if (!state) return nil;
+    NSArray<NSDictionary *> *clips = [[state[@"clips"] allValues] sortedArrayUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"seq" ascending:YES]]];
+    NSMutableArray *cancelled = [NSMutableArray array], *rows = [NSMutableArray array];
+    for (NSDictionary *clip in clips) {
+        NSString *clipID = clip[@"id"];
+        NSMutableDictionary *row = [clip mutableCopy];
+        // A number that captured nothing (start failed, killed at once) is not a lost recording. Worked out from the file each
+        // time and never written down, so it can start no delete clock.
+        if ([row[@"state"] isEqualToString:@"waiting"] && ![clipID isEqualToString:self.clipID] && !CycleHasAudio([self urlForClipID:clipID])) {
+            row[@"state"] = @"cancelled";
+        }
+        if (state[@"cancelled"][clipID] || [row[@"state"] isEqualToString:@"cancelled"]) [cancelled addObject:row[@"seq"]];
+        [rows addObject:[row copy]];
+    }
+    return @{ @"install": state[@"install"], @"highestSeq": state[@"highestSeq"], @"cancelled": cancelled, @"clips": rows };
+}
+
+- (BOOL)appendClip:(NSString *)clipID fact:(NSString *)type {
+    return [self appendFact:@{ @"t": type, @"id": clipID, @"at": @(CycleNowMs()) }];
+}
+
+#pragma mark - Recording
 
 - (void)startWithCompletion:(void (^)(NSDictionary *, NSString *))done {
     [self finishClip]; // a recording still running here belongs to a page that died: its file is kept for -orphanClips, not deleted
     NSUInteger gen = self.generation;
     [AVAudioSession.sharedInstance requestRecordPermission:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!granted) { done(nil, @"Mic off"); return; }
+            if (!granted) { NSLog(@"[Cycle] microphone permission denied"); done(nil, @"Mic off"); return; }
             if (gen != self.generation) { done(nil, @"Speech stopped"); return; }
-            NSDictionary *started = nil; NSString *failure = [self beginRecording:&started]; done(started, failure);
+            NSDictionary *started = nil;
+            NSString *failure = [self beginRecording:&started];
+            done(started, failure);
         });
     }];
 }
 
-/// Returns nil once recording, else the short reason.
+- (BOOL)activateSession:(NSError **)error {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    return [session setCategory:AVAudioSessionCategoryRecord mode:AVAudioSessionModeMeasurement options:AVAudioSessionCategoryOptionDuckOthers error:error] &&
+        [session setActive:YES withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:error];
+}
+
+- (AVAudioRecorder *)recorderForURL:(NSURL *)url error:(NSError **)error {
+    return [[AVAudioRecorder alloc] initWithURL:url settings:CycleSpeech.recorderSettings error:error];
+}
+
+- (void)deactivateSession {
+    NSError *error = nil;
+    if (![AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&error]) {
+        NSLog(@"[Cycle] could not deactivate audio session: %@", error);
+    }
+}
+
+/// Returns nil once recording (with *started = {id, seq, install}), else the short reason.
 - (NSString *)beginRecording:(NSDictionary **)started {
     NSError *error = nil;
-    AVAudioSession *session = AVAudioSession.sharedInstance;
     if (![self activateSession:&error]) {
         NSLog(@"[Cycle] audio session failed: %@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code);
         return @"Mic busy";
     }
-    NSError *dirError = nil;
-    if (![NSFileManager.defaultManager createDirectoryAtURL:self.voiceDirectory withIntermediateDirectories:YES attributes:nil error:&dirError]) {
-        NSLog(@"[Cycle] could not create the voice folder: %@", dirError);
-        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
-        return @"Mic busy";
-    }
+    // The sequence number is on disk before anything records.
     NSString *clipID = NSUUID.UUID.UUIDString;
-    NSURL *url = [self urlForClipID:clipID];
+    NSDictionary *state = [self ledgerState];
+    NSNumber *seq = @([state[@"highestSeq"] longLongValue] + 1);
+    if (!state || ![self appendFact:@{ @"t": @"start", @"id": clipID, @"seq": seq, @"at": @(CycleNowMs()) }]) {
+        [self deactivateSession];
+        return @"Can't save";
+    }
+    NSURL *url = [self urlForClipID:clipID extension:kClipExtension];
     AVAudioRecorder *recorder = [self recorderForURL:url error:&error];
     if (!recorder || ![recorder prepareToRecord] || ![recorder record]) {
         NSLog(@"[Cycle] recorder failed: %@ (%@ %ld)", error.localizedDescription, error.domain, (long)error.code);
-        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+        [self deactivateSession];
         return @"Mic busy";
     }
     recorder.delegate = self;
     recorder.meteringEnabled = YES;
     self.recorder = recorder; self.url = url; self.clipID = clipID; self.heardSpeech = NO; self.quietSince = 0;
+    self.started = @{ @"id": clipID, @"seq": seq, @"install": state[@"install"] };
+    *started = self.started;
     __weak CycleSpeech *weakSelf = self;
     self.meter = [NSTimer scheduledTimerWithTimeInterval:POLL_S repeats:YES block:^(NSTimer *t) { [weakSelf poll]; }];
     // Last, so the recorder already owns the input: if the engine tap conflicts, the recorder wins and only live text fails.
     [self.liveTranscriber start];
     if (self.setAwake) self.setAwake(YES);
-    *started = @{ @"id": clipID };
     return nil;
 }
 
@@ -132,7 +324,7 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     if (self.onError) self.onError(@"Mic busy");
 }
 
-/// Ends the timer and the recorder (-stop finalizes the m4a container, -pause would not) and frees the audio session.
+/// Ends the timer and the recorder (-stop, not -pause, closes the file) and frees the audio session.
 - (void)halt {
     [self.meter invalidate]; self.meter = nil;
     if (self.setAwake) self.setAwake(NO);
@@ -140,41 +332,57 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     [self.liveTranscriber reset];
     if (!self.recorder) return;
     [self.recorder stop];
-    NSError *error = nil;
-    if (![AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&error]) {
-        NSLog(@"[Cycle] could not deactivate audio session: %@", error);
-    }
+    [self deactivateSession];
 }
 
-/// Stops recording and returns {id, audio}. The file stays in the voice folder until -ackClip:, so a page that dies before
-/// it saves the clip still finds it through -orphanClips. An empty recording is deleted and reads as nothing; a file that
-/// cannot be read is left alone.
+/// Stops recording and returns {id, seq, audio, mime}, or {error} when the recording holds nothing that can be read; nil when
+/// nothing was recording. The file stays where it is either way, so a page that dies before it saves the clip still finds it
+/// through -orphanClips.
 - (NSDictionary *)finishClip {
     self.generation++;
     [self halt];
-    NSURL *url = self.url; NSString *clipID = self.clipID;
-    self.recorder = nil; self.url = nil; self.clipID = nil;
+    NSURL *url = self.url; NSString *clipID = self.clipID; NSDictionary *started = self.started;
+    self.recorder = nil; self.url = nil; self.clipID = nil; self.started = nil;
     if (!url) return nil;
-    NSData *audio = [NSData dataWithContentsOfURL:url];
-    if (!audio.length) { if (CycleFileIsEmpty(url)) [NSFileManager.defaultManager removeItemAtURL:url error:NULL]; return nil; }
-    return @{ @"id": clipID, @"audio": audio };
+    NSError *error = nil;
+    NSData *audio = [NSData dataWithContentsOfURL:url options:0 error:&error];
+    if (!CycleHasAudio(url)) {
+        NSLog(@"[Cycle] clip %@ has no audio: %@", clipID, error);
+        return @{ @"error": @"No audio" };
+    }
+    NSMutableDictionary *clip = [@{ @"id": clipID, @"audio": audio, @"mime": CycleMime(url) } mutableCopy];
+    clip[@"seq"] = started[@"seq"];
+    return clip;
 }
 
+/// Recorded in the ledger first, so a kill in between leaves the file listed by -orphanClips and the next ack moves it.
 - (BOOL)ackClip:(NSString *)clipID {
+    if (!CyclePlainClipID(clipID)) return NO;
+    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused to ack clip %@: still recording", clipID); return NO; }
+    NSDictionary *state = [self ledgerState];
+    if (!state) return NO;
+    if (!state[@"acked"][clipID] && ![self appendClip:clipID fact:@"acked"]) return NO; // shell 6 clips have no start line
     return [self keepClip:clipID why:@"sent"];
+}
+
+/// The server named this clip.
+- (BOOL)receiptClip:(NSString *)clipID {
+    if (!CyclePlainClipID(clipID)) return NO;
+    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused a receipt for clip %@: still recording", clipID); return NO; }
+    NSDictionary *state = [self ledgerState];
+    if (!state) return NO;
+    if (!state[@"receipted"][clipID] && ![self appendClip:clipID fact:@"receipted"]) return NO;
+    [self pruneKept];
+    return YES;
 }
 
 /// The only way a recording leaves the voice folder: a move. A failed move leaves it there.
 - (BOOL)keepClip:(NSString *)clipID why:(NSString *)why {
-    if (!CyclePlainClipID(clipID)) return NO;
-    if ([clipID isEqualToString:self.clipID]) { NSLog(@"[Cycle] refused to move clip %@: still recording", clipID); return NO; }
     NSFileManager *fm = NSFileManager.defaultManager;
     NSURL *url = [self urlForClipID:clipID];
     if (![fm fileExistsAtPath:url.path]) return YES; // acked twice, or a restored copy whose original is already kept
-    if (CycleFileIsEmpty(url)) return [fm removeItemAtURL:url error:NULL];
     NSError *error = nil;
-    long long ms = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
-    NSURL *kept = [self.keptDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%lld-%@-%@%@", kKeptPrefix, ms, why, clipID, kClipSuffix]];
+    NSURL *kept = [self.keptDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%lld-%@-%@.%@", kKeptPrefix, CycleNowMs(), why, clipID, url.pathExtension]];
     if (![fm createDirectoryAtURL:self.keptDirectory withIntermediateDirectories:YES attributes:nil error:&error] ||
         ![fm moveItemAtURL:url toURL:kept error:&error]) {
         NSLog(@"[Cycle] could not keep clip %@: %@", clipID, error);
@@ -190,8 +398,8 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     NSMutableArray *out = [NSMutableArray array];
     for (NSURL *file in files) {
         NSString *name = file.lastPathComponent;
-        if (![name hasPrefix:kKeptPrefix] || ![name hasSuffix:kClipSuffix]) continue;
-        NSString *stem = [name substringWithRange:NSMakeRange(kKeptPrefix.length, name.length - kKeptPrefix.length - kClipSuffix.length)];
+        if (![name hasPrefix:kKeptPrefix] || !CycleIsClipFile(file)) continue;
+        NSString *stem = [name.stringByDeletingPathExtension substringFromIndex:kKeptPrefix.length];
         NSArray<NSString *> *parts = [stem componentsSeparatedByString:@"-"];
         if (parts.count < 3 || parts[0].longLongValue <= 0) continue;
         NSString *clipID = [[parts subarrayWithRange:NSMakeRange(2, parts.count - 2)] componentsJoinedByString:@"-"];
@@ -218,15 +426,20 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     for (NSDictionary *file in [self keptFiles]) {
         if (![file[@"id"] isEqualToString:clipID]) continue;
         NSData *audio = [NSData dataWithContentsOfURL:file[@"url"]];
-        return audio.length ? @{ @"id": clipID, @"audio": audio } : nil;
+        return audio.length ? @{ @"id": clipID, @"audio": audio, @"mime": CycleMime(file[@"url"]) } : nil;
     }
     return nil;
 }
 
+/// Age alone never removes a recording: it needs both the page's ack and the server's receipt, or the person's cancel, and
+/// then 30 days.
 - (void)pruneKept {
-    long long now = (long long)(NSDate.date.timeIntervalSince1970 * 1000);
+    NSDictionary *state = [self ledgerState];
+    if (!state) return;
     for (NSDictionary *file in [self keptFiles]) {
-        if (now - [file[@"at"] longLongValue] <= KEEP_MS) continue;
+        NSNumber *acked = state[@"acked"][file[@"id"]], *receipted = state[@"receipted"][file[@"id"]];
+        NSNumber *since = acked && receipted ? @(MAX(acked.longLongValue, receipted.longLongValue)) : state[@"cancelled"][file[@"id"]];
+        if (!since || CycleNowMs() - since.longLongValue <= KEEP_MS) continue;
         NSError *error = nil;
         if (![NSFileManager.defaultManager removeItemAtURL:file[@"url"] error:&error]) NSLog(@"[Cycle] could not prune %@: %@", file[@"url"], error);
     }
@@ -237,30 +450,34 @@ static BOOL CycleFileIsEmpty(NSURL *url) {
     NSMutableArray *out = [NSMutableArray array];
     for (NSURL *file in files) {
         NSString *name = file.lastPathComponent;
-        if (![name hasPrefix:kClipPrefix] || ![name hasSuffix:kClipSuffix]) continue;
-        NSString *clipID = [name substringWithRange:NSMakeRange(kClipPrefix.length, name.length - kClipPrefix.length - kClipSuffix.length)];
+        if (![name hasPrefix:kClipPrefix] || !CycleIsClipFile(file)) continue;
+        NSString *clipID = [name.stringByDeletingPathExtension substringFromIndex:kClipPrefix.length];
         // Still recording. By id, never by path: the listing can spell the folder /private/var where self.url says /var, so a path
         // compare missed the live file and the page took it mid-sentence (2026-12-17 and 2026-12-27).
         if ([clipID isEqualToString:self.clipID]) continue;
         NSData *audio = [NSData dataWithContentsOfURL:file];
-        if (!audio.length) { if (CycleFileIsEmpty(file)) [NSFileManager.defaultManager removeItemAtURL:file error:NULL]; continue; }
-        [out addObject:@{ @"id": clipID, @"audio": audio }];
+        if (!audio.length) continue; // nothing to send; the file stays
+        [out addObject:@{ @"id": clipID, @"audio": audio, @"mime": CycleMime(file) }];
     }
     return out;
 }
 
-/// Stops recording and moves the file to the kept folder. Safe when idle.
+/// Records the cancel, stops, and moves the file to the kept folder. Safe when idle. NO when the cancel could not be saved or
+/// the file could not be moved (it is then still in the voice folder).
 - (BOOL)cancel {
     NSString *clipID = self.clipID;
     [self finishClip];
-    if (clipID) [self keepClip:clipID why:@"canceled"];
-    return YES;
+    if (!clipID) return YES;
+    BOOL recorded = [self appendClip:clipID fact:@"cancelled"];
+    return [self keepClip:clipID why:@"canceled"] && recorded;
 }
 
 - (void)interrupt {
     if (!self.recorder) return;
     [self halt]; // keeps self.url and the file; finishClip still returns it
-    if (self.onSilence) self.onSilence();
+    self.recorder = nil;
+    if (self.onSilence) self.onSilence(); // ends a Talk or voice-message turn
+    if (self.onInterrupt) self.onInterrupt();
 }
 
 @end

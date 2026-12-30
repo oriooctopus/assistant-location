@@ -633,6 +633,16 @@
     XCTAssertEqualObjects([self argsOfJS:self.js[1] prefix:prefix], (@[@""]));
 }
 
+- (void)testAnInterruptionIsToldToAPageThatListens {
+    NSMutableArray<NSString *> *scripts = [NSMutableArray array];
+    self.bridge.evaluateJS = ^(NSString *js) { [scripts addObject:js]; };
+    [self.bridge deliverSpeechInterrupted];
+    XCTAssertEqualObjects(scripts, @[], @"no page yet");
+    [self.bridge setValue:@YES forKey:@"ready"];
+    [self.bridge deliverSpeechInterrupted];
+    XCTAssertEqualObjects(scripts, (@[@"window.cycleNative.speechInterrupted && window.cycleNative.speechInterrupted()"]));
+}
+
 - (void)testBackgroundingInterruptsTheRecordingWithoutStoppingIt {
     __block int interrupts = 0, stops = 0, cancels = 0;
     self.bridge.speechInterrupt = ^{ interrupts++; };

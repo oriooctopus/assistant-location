@@ -91,6 +91,8 @@
 /// The app is leaving the foreground: iOS stops the microphone, so the recording is finalized but kept for the page's
 /// pending speech.stop, and the page hears speechSilence (Talk ends its turn; a dictated field waits for its mic tap).
 - (void)speechInterrupted;
+/// Tells a page that has the handler that recording stopped on its own, so no timer is left running over no audio.
+- (void)deliverSpeechInterrupted;
 /// The app became active.
 - (void)foreground;
 /// The web view started a new navigation: the new page must send `ready` again.

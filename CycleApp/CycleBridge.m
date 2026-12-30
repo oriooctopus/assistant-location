@@ -27,9 +27,11 @@ static NSString *const CycleLockDefaultsKey = @"cycle.lockEnabled";
 static NSString *const CycleLockPassedDefaultsKey = @"cycle.lockPassed";
 static NSString *const CycleCredsService = @"com.oliverullman.cycle.auth";
 
-/// A kept clip {id, audio: NSData} as the page reads it.
+/// A clip {id, audio: NSData, mime, seq?} as the page reads it.
 static NSDictionary *CycleClipJSON(NSDictionary *clip) {
-    return @{ @"id": clip[@"id"], @"audio": [(NSData *)clip[@"audio"] base64EncodedStringWithOptions:0], @"mime": @"audio/mp4" };
+    NSMutableDictionary *json = [@{ @"id": clip[@"id"], @"audio": [(NSData *)clip[@"audio"] base64EncodedStringWithOptions:0], @"mime": clip[@"mime"] } mutableCopy];
+    json[@"seq"] = clip[@"seq"];
+    return json;
 }
 
 @implementation CycleBridge
@@ -133,11 +135,22 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
         done(NSNull.null, nil);
     } else if ([cmd isEqualToString:@"speech.start"]) {
         if (!self.speechStart) { done(nil, @"speech.start: no speech handler wired"); return; }
-        self.speechStart(^(NSDictionary *started, NSString *error) { if (error) done(nil, error); else done(NSNull.null, nil); });
+        self.speechStart(^(NSDictionary *started, NSString *error) { if (error) done(nil, error); else done(started, nil); });
     } else if ([cmd isEqualToString:@"speech.stop"]) {
         if (!self.speechStop) { done(nil, @"speech.stop: no speech handler wired"); return; }
         NSDictionary *clip = self.speechStop();
-        done(clip ? CycleClipJSON(clip) : NSNull.null, nil);
+        if (clip[@"error"]) done(nil, clip[@"error"]);
+        else done(clip ? CycleClipJSON(clip) : NSNull.null, nil);
+    } else if ([cmd isEqualToString:@"speech.receipt"]) {
+        if (!self.speechReceipt) { done(nil, @"speech.receipt: no speech handler wired"); return; }
+        NSString *clipID = args[@"id"];
+        if (![clipID isKindOfClass:NSString.class]) { done(nil, @"speech.receipt: 'id' must be a string"); return; }
+        if (!self.speechReceipt(clipID)) { done(nil, [NSString stringWithFormat:@"speech.receipt: could not record %@", clipID]); return; }
+        done(NSNull.null, nil);
+    } else if ([cmd isEqualToString:@"speech.ledger"]) {
+        if (!self.speechLedger) { done(nil, @"speech.ledger: no speech handler wired"); return; }
+        NSDictionary *ledger = self.speechLedger();
+        done(ledger, ledger ? nil : @"speech.ledger: the ledger cannot be read");
     } else if ([cmd isEqualToString:@"speech.ack"]) {
         if (!self.speechAck) { done(nil, @"speech.ack: no speech handler wired"); return; }
         NSString *clipID = args[@"id"];
@@ -161,7 +174,7 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
         done(clips, nil);
     } else if ([cmd isEqualToString:@"speech.cancel"]) {
         if (!self.speechCancel) { done(nil, @"speech.cancel: no speech handler wired"); return; }
-        self.speechCancel();
+        if (!self.speechCancel()) { done(nil, @"speech.cancel: could not save the cancel"); return; }
         done(NSNull.null, nil);
     } else if ([cmd isEqualToString:@"notify.schedule"]) {
         [self.notifier scheduleArgs:args now:[NSDate date] completion:^(NSError *error) {
@@ -275,6 +288,10 @@ static NSString *CycleKeychainError(NSString *op, OSStatus st) {
 
 - (void)deliverSpeechSilence {
     if (self.ready) [self callNative:@"speechSilence" arguments:@[]];
+}
+
+- (void)deliverSpeechInterrupted {
+    if (self.ready) self.evaluateJS(@"window.cycleNative.speechInterrupted && window.cycleNative.speechInterrupted()");
 }
 
 - (void)deliverSpeechText:(NSString *)text {
