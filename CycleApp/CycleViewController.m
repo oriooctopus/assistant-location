@@ -86,9 +86,7 @@
 
     self.speech = [[CycleSpeech alloc] init];
     CycleBridge *bridge = self.bridge;
-    self.speech.onSilence = ^{ [bridge deliverSpeechSilence]; };
-    self.speech.onError = ^(NSString *message) { [bridge deliverSpeechError:message]; };
-    self.speech.onLevel = ^(float db) { [bridge deliverSpeechLevel:db]; };
+    [self.speech wireBridge:bridge];
     [self.speech pruneKept];
     self.speech.setAwake = ^(BOOL on) { UIApplication.sharedApplication.idleTimerDisabled = on; };
     // Live text is display-only: a failure is logged and never reported as a recording failure (the clip is unaffected).
@@ -96,15 +94,6 @@
     live.onText = ^(NSString *text) { [bridge deliverSpeechText:text]; };
     live.onError = ^(NSString *message) { NSLog(@"[Cycle] live text unavailable: %@", message); };
     self.speech.liveTranscriber = live;
-    CycleSpeech *speech = self.speech;
-    self.bridge.speechStart = ^(void (^done)(NSString *)) { [speech startWithCompletion:done]; };
-    self.bridge.speechStop = ^NSDictionary *{ return [speech finishClip]; };
-    self.bridge.speechAck = ^BOOL(NSString *clipID) { return [speech ackClip:clipID]; };
-    self.bridge.speechOrphans = ^NSArray<NSDictionary *> *{ return [speech orphanClips]; };
-    self.bridge.speechKept = ^NSArray<NSDictionary *> *{ return [speech keptClips]; };
-    self.bridge.speechKeptRead = ^NSDictionary *(NSString *clipID) { return [speech keptClip:clipID]; };
-    self.bridge.speechCancel = ^{ [speech cancel]; };
-    self.bridge.speechInterrupt = ^{ [speech interrupt]; };
     self.bridge.lockChanged = ^{ [weakSelf lockSettingChanged]; };
     [self installCover];
     self.needsAuth = [CycleBridge lockNeedsAuth];

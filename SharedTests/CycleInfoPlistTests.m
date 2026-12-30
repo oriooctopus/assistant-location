@@ -50,6 +50,7 @@
     XCTAssertGreaterThanOrEqual([self.plist[@"CycleShellVersion"] integerValue], 3, @"speech.cancel and the base64 speech.stop reply arrived in shell 3; shell.json minShell gates the web that calls them");
     XCTAssertGreaterThanOrEqual([self.plist[@"CycleShellVersion"] integerValue], 4, @"speech.ack and speech.orphans arrived in shell 4; the page gates its orphan sweep on this number");
     XCTAssertGreaterThanOrEqual([self.plist[@"CycleShellVersion"] integerValue], 6, @"speech.kept and speech.keptRead arrived in shell 6; the page shows Recordings only from there");
+    XCTAssertGreaterThanOrEqual([self.plist[@"CycleShellVersion"] integerValue], 7, @"speech.receipt, speech.ledger and the numbered speech.start reply arrived in shell 7");
 }
 
 - (void)testNoBackgroundModesNoUrlScheme {
