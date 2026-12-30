@@ -223,7 +223,8 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     const { context, page } = await open({ sd: sd(), native: { rejectSchedule: "notify.schedule: 'at' 1 is not in the future (0.4s ago)" }, pageErrors: errs, offline: true });
     await ready(page); await wait(page, 1500);
     assert.equal(await page.locator('.errbar').count(), 0, 'no false Try again');
-    assert.equal(errs.length, 0);
+    // This page is loaded from file://, where WebKit reports the check-in's version.json read as a page error.
+    assert.deepEqual(errs.map(String).filter((e) => !/version\.json due to access control/.test(e)), []);
     assert.ok(await page.evaluate(() => window.__calls.some((c) => c.cmd === 'notify.schedule')), 'the schedule call was really attempted');
     await context.close();
     const b = await open({ sd: sd(), native: { rejectSchedule: 'notify.schedule: UNUserNotificationCenter exploded' }, pageErrors: [], offline: true });
@@ -444,10 +445,11 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     await page.evaluate(() => window.cycleNative.speechError('Mic busy')); // the recorder failed: the shell reports an error
     await page.waitForSelector('.errbar');
     assert.equal(await page.$('.fd .mic.rec'), null, 'recording ended');
-    assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some', 'a failed recording leaves the text');
-    assert.equal((await priv(page)).drafts['fightdetail:fm'].d.more, 'typed first and then some', 'persisted as a draft');
+    // The failed take's audio is kept and recovered into the draft, never discarded.
+    await page.waitForFunction(() => document.querySelector('.fd textarea').value === 'typed first and then some and then some');
+    assert.equal((await priv(page)).drafts['fightdetail:fm'].d.more, 'typed first and then some and then some', 'persisted as a draft');
     await page.reload(); await page.waitForSelector('.fd textarea'); // a reload reopens the fight
-    assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some', 'restored after reload');
+    assert.equal(await page.inputValue('.fd textarea'), 'typed first and then some and then some', 'restored after reload');
     // Done also saves: the box empties only because the words are now a queued note.
     await page.click('.fd .mic');
     await page.click('[data-a="recdone"]');
