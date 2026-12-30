@@ -569,13 +569,15 @@ function phone(cls, inner, o) {
   var dl = S.deadLetters.length, shown = own || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
   // Refused writes sit in S.deadLetters until the person reads/exports them; the bar opens that list when nothing more urgent shows.
   // Dismissing the not-sent bar hides it until a newer refused write arrives; the list stays reachable from More.
-  var dlNew = dl && ui.route !== 'deadletters' && S.deadLetters[dl - 1].id !== localStorage.getItem('cycle.dlHid');
+  var pill = S.notBacked && ui.route !== 'deadletters' && ui.route !== 'auth';
+  // While the "not backed up" pill shows it already leads to the same list, so the bar would be a second, different count.
+  var dlNew = dl && !pill && ui.route !== 'deadletters' && S.deadLetters[dl - 1].id !== localStorage.getItem('cycle.dlHid');
   var err = shown || (dlNew ? dl + (dl === 1 ? ' change' : ' changes') + ' not sent' : null), dlBar = !shown && dlNew;
   // Every bar has an X: it hides that exact message until it clears or changes (a later, different error shows again).
   if (!err) ui.errHid = null; else if (err === ui.errHid) err = null;
   ui.errShown = err; // what the X hides (actions only get their data-a argument, not the element)
   var off = !navigator.onLine || (S.outbox && S.outbox.length) ? '<span class="off' + (o.band === false ? ' nb' : '') + '">Offline</span>' : '';
-  return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + (S.notBacked && ui.route !== 'deadletters' && ui.route !== 'auth' ? '<div class="nbk" data-a="deadletters" role="button">' + S.notBacked + ' not backed up</div>' : '') + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
+  return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + (pill ? '<div class="nbk" data-a="deadletters" role="button">' + S.notBacked + ' not backed up</div>' : '') + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
     (o.tab === false ? '' : tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err && (!up || own) ? '<div class="errbar' + (up ? ' top' : '') + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
 }
 function tabbar(active) {
@@ -899,9 +901,13 @@ function clipsHtml() {
     return '<p class="cm">' + clipLabel(c) + '</p><div class="pair"><span class="save' + (spin ? ' busy' : '') + '" data-a="clipretry:' + c.id + '">' + (spin ? '<span class="spin"></span>' : 'Retry') + '</span><span class="ghost" data-a="clipdrop:' + c.id + '">Discard</span></div>';
   }).join('') + '</section>';
 }
+// Name parts joined so that a line never ends on the separator.
+function dotted(parts) { return parts.join(' \u00b7\u00a0'); }
+// When a kept item was made: the time, after the day unless that is today. Never wraps inside.
+function itemStamp(ms) { var day = C.localDay(ms, tz()); return dotted((day === today() ? [] : [fmtDay(day)]).concat(fmtTime(ms)).map(function (p) { return p.replace(/\s/g, '\u00a0'); })); }
 // Bare "0:42 · 3:41pm": length when known (clips imported from the shell have none) and when it was recorded (the id starts with that time).
-function clipTime(c) { return fmtTime(c.at || +String(c.id).split('-')[0]); }
-function clipLabel(c) { return (c.dur ? durText(c.dur) + ' \u00b7 ' : '') + clipTime(c); }
+function clipTime(c) { return itemStamp(c.at || +String(c.id).split('-')[0]); }
+function clipLabel(c) { return dotted((c.dur ? [durText(c.dur)] : []).concat(clipTime(c))); }
 // A recording's name on the Not sent screen and its discard sheet: where it was recorded, then length and time, so he can tell which one he is discarding.
 var CLIP_PLACE = { fight: 'New fight', insights: 'Ask', therapy: 'Therapy', newch: 'New challenge', todo: 'To-do', tododetail: 'To-do', note: 'Note', chlog: 'Challenge log', upset: 'Still upset', upsetdetail: 'Still upset', nudgenew: 'Nudge', nudgein: 'Nudge', talkthrough: 'Talk through', gripe: 'Complaint', ck: 'Check-in', still: 'Still upset', issuenew: 'Issue', toask: 'To ask' };
 var CLIP_FIELD = { more: 'Note', vchg: 'What changed', vent: 'Vent', cmt: 'Comment' };
@@ -910,11 +916,11 @@ function clipPlace(c) {
   var p = String(c.key || '').split(':');
   if (p[0] === 'fightdetail') {
     var mk = S.rows.fight_markers[p[1]];
-    return ['Fight' + (mk ? ' ' + fmtDay(C.localDay(C.ms(mk.at), tz())) : ''), CLIP_FIELD[c.field]].filter(Boolean).join(' \u00b7 ');
+    return dotted(['Fight' + (mk ? ' ' + fmtDay(C.localDay(C.ms(mk.at), tz())) : ''), CLIP_FIELD[c.field]].filter(Boolean));
   }
   return CLIP_PLACE[p[0]] || 'Voice note';
 }
-function clipName(c) { return clipPlace(c) + ' \u00b7 ' + clipLabel(c); }
+function clipName(c) { return dotted([clipPlace(c), clipLabel(c)]); }
 // A typed entry's name: its first words, what kind of thing it is, and when.
 var TABLE_KIND = { drafts: 'Draft', vents: 'Vent', fight_markers: 'Fight', fight_notes: 'Fight note', todos: 'To-do' };
 function firstWords(v) {
@@ -926,8 +932,11 @@ function firstWords(v) {
 }
 function typedName(table, value, at) {
   var t = firstWords(value);
-  return [t.length > 40 ? t.slice(0, 40).trim() + '\u2026' : t, TABLE_KIND[table] || table.replace(/_/g, ' '), at ? fmtTime(new Date(at).getTime()) : ''].filter(Boolean).join(' \u00b7 ');
+  var parts = [t.length > 40 ? t.slice(0, 40).trim() + '\u2026' : t, TABLE_KIND[table] || table.replace(/_/g, ' '), at ? itemStamp(new Date(at).getTime()) : ''];
+  return dotted(parts.filter(Boolean));
 }
+// Hands every refused write out (the icon sits on each refused row, the only rows it covers).
+function exportBtn() { return '<span class="ibtn" data-a="dlexport" data-tip="Export" role="button" aria-label="Export"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 12v7.5h14V12"/></svg></span>'; }
 // One Not sent row: the name, then its controls as icons on the same line.
 function nsRow(kind, name, controls, below) {
   return '<div class="card" data-kind="' + kind + '"><div class="nsr"><p class="nsl">' + esc(name) + '</p>' + controls + '</div>' + (below || '') + '</div>';
@@ -942,13 +951,13 @@ function clipRow(c) {
 function notSentRows() {
   return S.items.map(function (it) {
     if (it.kind === 'voice') { var c = ui.clips.filter(function (x) { return x.id === it.id; })[0]; return c ? clipRow(c) : ''; }
-    if (it.kind === 'missing') return nsRow('missing', 'Voice note \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:' + it.install + ':' + it.seq, 'i-x', 'Dismiss'));
-    if (it.kind === 'pmissing') return nsRow('pmissing', 'Entry \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:priv:' + it.seq, 'i-x', 'Dismiss'));
+    if (it.kind === 'missing') return nsRow('missing', dotted(['Voice note', 'Missing', 'No.\u00a0' + it.seq]), ibtn('lostdismiss:' + it.install + ':' + it.seq, 'i-x', 'Dismiss'));
+    if (it.kind === 'pmissing') return nsRow('pmissing', dotted(['Entry', 'Missing', 'No.\u00a0' + it.seq]), ibtn('lostdismiss:priv:' + it.seq, 'i-x', 'Dismiss'));
     if (it.kind === 'priv') return nsRow('priv', typedName(it.path.split('/')[0], it.deleted ? 'Deleted' : it.value, it.at), '', it.why ? '<p class="meta">' + esc(it.why) + '</p>' : '');
     if (it.kind === 'outbox') return nsRow('outbox', typedName(it.op.table, it.op.row || it.op.patch, it.op.q), '');
     var d = it.entry;
-    return nsRow('refused', typedName(d.entry.table, d.entry.row || d.entry.patch, d.at), ibtn('dldismiss:' + d.id, 'i-x', 'Dismiss'),
-      '<p class="meta">' + esc(d.entry.op) + ' &middot; ' + esc(d.error) + ' &middot; ' + esc(fmtStamp(d.at)) + '</p><pre>' + esc(JSON.stringify(d.entry.row || d.entry.patch, null, 1)) + '</pre>');
+    return nsRow('refused', typedName(d.entry.table, d.entry.row || d.entry.patch, d.at), exportBtn() + ibtn('dldismiss:' + d.id, 'i-x', 'Dismiss'),
+      '<p class="meta">' + esc(d.entry.op) + ' &middot; ' + esc(d.error) + ' &middot; ' + noteStamp(new Date(d.at).getTime()) + '</p><pre>' + esc(JSON.stringify(d.entry.row || d.entry.patch, null, 1)) + '</pre>');
   }).join('');
 }
 // Recordings the server already has but whose words are not here yet: not counted, still retryable.
@@ -1511,9 +1520,8 @@ function noteStamp(ms) { return fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fm
 // Writes the server refused, shown as plain text with an export control and a per-entry Dismiss (the only way one is ever removed).
 SCREEN.deadletters = function () {
   return phone('p2 dl', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Not sent</h2></div></header>' +
-    '<div class="dlist">' + notSentRows() + heldRows() + '</div>' + (S.deadLetters.length ? '<div class="save" data-a="dlexport">Export</div>' : ''));
+    '<div class="dlist">' + notSentRows() + heldRows() + '</div>');
 };
-function fmtStamp(iso) { return new Date(iso).toLocaleString(); }
 // Every recording the shell kept in the last 30 days, newest first. Read from the shell each time the screen opens and held only
 // in memory: this list stays on this phone.
 async function keptLoad() {

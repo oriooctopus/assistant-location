@@ -116,8 +116,9 @@ describe('webkit', { skip: !haveWebkit }, () => {
     assert.equal(sh.deadLetters[0].entry.row.title, 'New bad', 'full row kept');
     assert.ok(sent.some((x) => x.method === 'POST' && x.body.id === 'good'));
     assert.ok(sent.filter((x) => x.method === 'GET' && x.path === 'couples').length > pullsBefore, 'pull ran after the failed push');
-    assert.match(await page.textContent('.errbar'), /1 change not sent/);
-    await page.click('.errbar[data-a="deadletters"]');
+    assert.match(await page.textContent('.nbk'), /1 not backed up/);
+    assert.equal(await page.$('.errbar'), null, 'no second count beside the pill');
+    await page.click('.nbk');
     assert.match(await page.textContent('.dlist'), /New bad/, 'text visible');
     assert.ok(await page.locator('[data-a="dlexport"]').count(), 'export control');
     await context.close();
@@ -125,12 +126,14 @@ describe('webkit', { skip: !haveWebkit }, () => {
   test('3a the not-sent bar dismisses with its x and returns only for a newer refused write', async () => {
     const { context, page } = await open({ handler: (r) => r.method === 'POST' && /^bad/.test(r.body.id) ? { status: 400, body: { message: 'check constraint' } } : undefined });
     await ready(page);
-    await insertTodo(page, 'bad1'); await settle(page, 2500);
+    // The bar is what shows while the pill does not: before the count has run. The offline event only redraws.
+    const noPill = () => page.evaluate(() => { CycleStore.S.notBacked = 0; window.dispatchEvent(new Event('offline')); });
+    await insertTodo(page, 'bad1'); await settle(page, 2500); await noPill();
     assert.match(await page.textContent('.errbar'), /1 change not sent/);
     await page.click('.errbar [data-a="dlhide"]');
     assert.equal(await page.$('.errbar'), null, 'gone on tap, list not opened');
     assert.equal(await page.$('.dlist'), null);
-    await insertTodo(page, 'bad2'); await settle(page, 2500);
+    await insertTodo(page, 'bad2'); await settle(page, 2500); await noPill();
     assert.match(await page.textContent('.errbar'), /2 changes not sent/, 'a new refusal brings it back');
     await context.close();
   });

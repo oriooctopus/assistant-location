@@ -204,14 +204,14 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     const sd = seed({ rows: { todos: [a, b] }, dead: [dl('todos', a), dl('todos', b)] });
     const { context, page } = await open({ sd, offline: true });
     await ready(page);
-    assert.match(await page.textContent('body'), /2 changes not sent/);
+    await page.waitForFunction(() => /2 not backed up/.test(document.body.textContent));
     await page.click('[data-a="deadletters"]');
     await page.click('[data-a="dldismiss:dl-tb"]');
     assert.deepEqual((await shared(page)).deadLetters.map((d) => d.id), ['dl-ta'], 'only the tapped one removed, on disk');
     assert.doesNotMatch(await page.textContent('.dlist'), /Drop me/);
     await page.click('[data-a="dldismiss:dl-ta"]');
     assert.equal((await shared(page)).deadLetters.length, 0);
-    await page.waitForFunction(() => !/not sent/i.test(document.body.textContent));
+    await page.waitForFunction(() => !/not sent|not backed up/i.test(document.body.textContent));
     await context.close();
   });
 

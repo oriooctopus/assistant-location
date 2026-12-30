@@ -363,7 +363,7 @@ test('two stranded clips: each row is labelled and Retry spins only the tapped r
   const labels = await page.$$eval('.vclip .cm', (els) => els.map((e) => e.textContent));
   assert.equal(labels.length, 2);
   assert.notEqual(labels[0], labels[1]);
-  assert.match(labels[1], /^0:42 \u00b7 \d+:\d\d\s?(am|pm)$/);
+  assert.match(labels[1], /^0:42\s\u00b7\s\w{3}\s\d+\s\w{3}\s\u00b7\s\d+:\d\d\s?(am|pm)$/); // another day, so the day shows
   delay = 800;
   await page.click('[data-a="clipretry:1794334326134-b"]');
   await page.waitForSelector('.vclip .save.busy .spin');

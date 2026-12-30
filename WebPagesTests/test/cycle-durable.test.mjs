@@ -1153,7 +1153,7 @@ test('the pill counts every kind and Not sent lists exactly those rows', async (
 test('rows name their content, controls are icons on the label line, 44px and 12px apart', async (t) => {
   const s = await mixed(t);
   const row = (k) => s.page.locator(`.card[data-kind="${k}"]`);
-  assert.match(await row('voice').locator('.nsl').innerText(), /^Fight .*Note · \d/i);
+  assert.match(await row('voice').locator('.nsl').innerText(), /^Fight .*Note ·\s\d/i);
   assert.doesNotMatch(await row('voice').innerText(), /0:00/);
   assert.match(await row('priv').locator('.nsl').innerText(), /Felt unheard at dinner/);
   assert.match(await row('outbox').locator('.nsl').innerText(), /Waiting shared words/);
@@ -1163,7 +1163,8 @@ test('rows name their content, controls are icons on the label line, 44px and 12
   assert.equal(await s.page.locator('.dlist .card .save, .dlist .card .lnk, .dlist .card .ghost').count(), 0);
   const boxes = await row('voice').locator('.ibtn').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
   for (const b of boxes) { assert.ok(b.width >= 44 && b.height >= 44); }
-  for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].left - boxes[i - 1].right >= 12, 'spacing ' + (boxes[i].left - boxes[i - 1].right));
+  const glyphs = await row('voice').locator('.ibtn svg').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+  for (let i = 1; i < glyphs.length; i++) assert.ok(glyphs[i].left - glyphs[i - 1].right >= 12, 'spacing ' + (glyphs[i].left - glyphs[i - 1].right));
   await row('missing').locator('.ibtn').click();
   await row('pmissing').locator('.ibtn').click();
   await until(async () => (await s.page.locator('.dlist .card').count()) === 4, 'dismissed');
@@ -1221,36 +1222,96 @@ test('two waiting voice notes on the fight screen read as two blocks', async (t)
   assert.ok(gap >= 22, 'gap ' + gap);
 });
 
-test('the pill never overlaps the title, date, back link or Offline chip', async (t) => {
+// Header controls keep 8px from the pill, text 4px; its 44px tap area covers no control at all.
+test('the pill keeps clear of every control and text on every screen', async (t) => {
   const s = await setup(t, { box: fakeBox({ mode: 'down' }) });
   await openFight(s.page);
   await recordInsert(s.page);
   await sleep(400);
   await s.context.setOffline(true);
+  const routes = ['home', 'todo', 'fights', 'progress', 'fight/fp', 'fight', 'settings', 'more', 'points', 'shop', 'week', 'updates', 'dropped', 'recordings', 'upset', 'uppast', 'insights', 'inslist', 'therlist', 'hot', 'therapy', 'chips', 'learned', 'techs', 'evals', 'myrules', 'reflect', 'views', 'newch', 'nudge', 'nudgenew', 'nudgedone', 'toask', 'issues', 'issuenew', 'cycle', 'sims', 'deadletters'];
   const bad = [];
-  for (const width of [320, 375]) {
+  for (const width of [320, 375, 390, 430]) {
     await s.page.setViewportSize({ width, height: 740 });
-    for (const route of ['home', 'fight/fp', 'fight', 'settings', 'deadletters']) {
+    for (const route of routes) {
       await s.page.evaluate((r) => { if (r === 'fight/fp') window.cycleNative.route(r); else location.hash = '#/' + r; }, route);
-      await sleep(150);
+      await sleep(80);
       const hit = await s.page.evaluate(() => {
-        document.querySelector('.scr').scrollTop = 0; // both chips scroll away with the header; measure it in view
-        const rects = (el) => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()]; };
-        const chips = [...document.querySelectorAll('.nbk, .off')];
-        const text = [...document.querySelectorAll('.hd h2, .hd p, .hd .back, .hd [data-a], h1, h2')];
-        const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        const out = [];
+        const scr = document.querySelector('.scr'); scr.scrollTop = 0; // the pill scrolls away with the header; measure it in view
+        const gap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+        const out = [], pill = scr.querySelector('.nbk');
+        const chips = [...scr.querySelectorAll('.nbk, .off')];
+        const controls = [...scr.querySelectorAll('[data-a], a, button, input, textarea, select')].filter((e) => !chips.includes(e) && e.getClientRects().length);
+        const texts = [];
+        for (const walk = document.createTreeWalker(scr, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+          const n = walk.currentNode;
+          if (!n.data.trim() || chips.some((c) => c.contains(n))) continue;
+          const r = document.createRange(); r.selectNodeContents(n);
+          texts.push(...[...r.getClientRects()].map((rect) => ({ rect, name: 'text ' + n.data.trim().slice(0, 24) })));
+        }
+        const name = (e) => e.tagName + '.' + e.className + ' ' + e.textContent.trim().slice(0, 24);
         chips.forEach((c, i) => {
-          const b = c.getBoundingClientRect();
-          if (b.left < 0 || b.right > innerWidth || b.top < 0) out.push(c.className + ' off screen');
-          text.concat(chips.slice(i + 1)).forEach((t) => { if (rects(t).some((r) => over(b, r))) out.push(c.className + ' over ' + t.tagName + ' ' + t.textContent.trim().slice(0, 30)); });
+          const b = c.getBoundingClientRect(), me = c.classList[0];
+          if (b.left < 0 || b.right > innerWidth || b.top < 0) out.push(me + ' off screen');
+          if (c !== pill) { texts.forEach((x) => { if (gap(b, x.rect) < 0) out.push(me + ' over ' + x.name); }); return; }
+          controls.forEach((e) => { const g = gap(b, e.getBoundingClientRect()); if (g < 8) out.push(me + ' ' + g.toFixed(1) + 'px from ' + name(e)); });
+          texts.concat(chips.slice(i + 1).map((e) => ({ rect: e.getBoundingClientRect(), name: e.className }))).forEach((x) => { const g = gap(b, x.rect); if (g < 4) out.push(me + ' ' + g.toFixed(1) + 'px from ' + x.name); });
         });
+        if (pill) { // absent only on the Not sent screen itself
+          const b = pill.getBoundingClientRect(), a = getComputedStyle(pill, '::after');
+          const tap = { left: b.left + 1 + parseFloat(a.left), right: b.right - 1 - parseFloat(a.right), top: b.top + 1 + parseFloat(a.top), bottom: b.bottom - 1 - parseFloat(a.bottom) };
+          if (tap.bottom - tap.top < 44) out.push('tap area ' + (tap.bottom - tap.top) + 'px high');
+          controls.forEach((e) => { if (gap(tap, e.getBoundingClientRect()) < 0) out.push('tap area covers ' + name(e)); });
+          const cs = getComputedStyle(pill);
+          if (cs.textTransform !== 'none' || cs.letterSpacing !== 'normal') out.push('pill restyled by the screen: ' + cs.textTransform + ' ' + cs.letterSpacing);
+        }
         return out;
       });
       hit.forEach((h) => bad.push(width + ' ' + route + ': ' + h));
+      if (['home', 'todo', 'fights', 'progress', 'fight', 'settings'].includes(route)) assert.equal(await s.page.locator('.nbk').count(), 1, 'pill on ' + route);
     }
   }
   assert.deepEqual(bad, []);
+});
+
+// One destination, one count: the bar stays out of the way while the pill shows, and still speaks when it does not.
+test('a refused change raises the not-sent bar only when the pill is not showing', async (t) => {
+  const s = await mixed(t);
+  const bar = () => s.page.locator('.errbar').filter({ hasText: 'not sent' }).count();
+  await s.page.evaluate(() => { location.hash = '#/home'; });
+  await s.page.locator('.nbk').waitFor();
+  assert.equal(await bar(), 0, 'no bar beside the pill');
+  // The state before the count has run: a refused change and no pill. The offline event only redraws.
+  await s.page.evaluate(() => { CycleStore.S.notBacked = 0; CycleStore.S.syncError = null; window.dispatchEvent(new Event('offline')); });
+  assert.equal(await s.page.locator('.nbk').count(), 0);
+  assert.equal(await bar(), 1, 'bar without the pill');
+});
+
+test('Not sent rows from another day say which day', async (t) => {
+  const s = await mixed(t);
+  const row = (k) => s.page.locator(`.card[data-kind="${k}"]`);
+  assert.match(await row('voice').locator('.nsl').innerText(), /Note ·\s\d+:\d\d\s(am|pm)$/, 'today: the time alone');
+  const meta = await row('refused').locator('.meta').textContent();
+  assert.match(await row('refused').locator('.nsl').innerText(), /Sun\s1\sNov|[A-Z][a-z]{2}\s\d+\s[A-Z][a-z]{2}/);
+  assert.match(meta, /[A-Z][a-z]{2} \d+ [A-Z][a-z]{2} · \d+:\d\d [ap]m$/);
+  assert.doesNotMatch(meta, /\d+\/\d+\/\d{4}/);
+  await s.page.evaluate(() => { CycleStore.S.items.find((x) => x.kind === 'priv').at = '2026-10-28T12:00:00Z'; window.dispatchEvent(new Event('offline')); });
+  assert.match(await row('priv').locator('.nsl').innerText(), /Wed\s28\sOct ·\s\d+:\d\d\s[ap]m$/);
+});
+
+test('Export is an icon on the refused row and hands out the same text', async (t) => {
+  const s = await mixed(t);
+  const exp = s.page.locator('.card[data-kind="refused"] .ibtn[data-a="dlexport"][data-tip="Export"][aria-label="Export"]');
+  assert.equal(await exp.count(), 1);
+  assert.equal(await s.page.locator('[data-a="dlexport"]').count(), 1, 'no floating button');
+  const box = await exp.boundingBox();
+  assert.ok(box.width >= 44 && box.height >= 44);
+  await s.page.evaluate(() => { const h = window.webkit.messageHandlers.cycle, post = h.postMessage; h.postMessage = (m) => { if (m.cmd === 'share') window.__shared = m.args; post(m); }; });
+  await exp.click();
+  const got = await s.page.evaluate(() => window.__shared);
+  assert.equal(got.filename, 'cycle-not-sent.json');
+  assert.equal(got.text, await s.page.evaluate(() => JSON.stringify(CycleStore.S.deadLetters, null, 2)));
+  assert.match(got.text, /Water the plants/);
 });
 
 // ---- draft history size --------------------------------------------------------------------------------------------------

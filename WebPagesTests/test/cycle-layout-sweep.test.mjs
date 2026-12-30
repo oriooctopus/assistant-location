@@ -427,7 +427,7 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
     page.on('pageerror', (e) => !NO_SERVER.test(String(e)) && errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && !NO_SERVER.test(m.text()) && errors.push('console: ' + m.text()));
     await page.goto(URL_, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector(kind === 'auth' ? '[data-a="signin"], input[type="email"]' : kind === 'setup' ? 'input[data-d="name"]' : '[data-a="go:fight"]');
+    await page.waitForSelector(kind === 'auth' ? '[data-a="signin"], input[type="email"]' : kind === 'setup' ? 'input[data-d="name"]' : '[data-a="tab:home"]');
     return { context, page, errors };
   }
   // Fires the action through the app's own delegated click handler from an injected [data-a] element (no tab bar needed,
@@ -440,20 +440,18 @@ describe('layout sweep (webkit)', { skip: !HAS_WK && 'needs GL_WEBKIT_PW and GL_
 
   for (const w of [375, 430, 1440]) {
     describe(`${w}px`, () => {
-      let main;
-      before(async () => { main = await open(w, 'couple'); });
-      after(async () => { await main.context.close(); });
       for (const [screen, spec] of SCENARIOS) test(`${screen} at ${w}px`, { timeout: 20000 }, async () => {
-        const solo = !Array.isArray(spec);
-        const { context, page, errors } = solo ? await open(w, spec.seed) : main;
+        // A page per screen: one shared page passes WebKit's limit of 100 history.replaceState calls in 10s and throws.
+        const steps = Array.isArray(spec) ? spec : spec.steps || [];
+        const { context, page, errors } = await open(w, Array.isArray(spec) ? 'couple' : spec.seed);
         try {
-          if (!solo) { await act(page, 'tab:home'); for (const a of spec) { await act(page, a); } } else for (const a of spec.steps || []) await act(page, a);
+          for (const a of steps) await act(page, a);
           await page.waitForTimeout(60);
           if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${screen}-${w}.png`) });
           assert.deepEqual(errors.splice(0), [], `${screen} @ ${w}px threw`);
           const v = await page.evaluate(sweepInPage, { bandGap: BAND_GAP, bandDiag: BAND_DIAG, pillInset: PILL_INSET, minV: MIN_V, ctrlH: CTRL_H, probe: !!process.env.PROBE });
           assert.deepEqual(v, [], `${screen} @ ${w}px:\n  ` + v.join('\n  '));
-        } finally { if (solo) await context.close(); }
+        } finally { await context.close(); }
       });
     });
   }
