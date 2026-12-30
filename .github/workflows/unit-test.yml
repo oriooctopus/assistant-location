@@ -22,7 +22,20 @@ concurrency:
 
 jobs:
   unit-test:
-    runs-on: macos-15
+    name: ${{ matrix.scheme }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # arm64 runners often go unassigned, so everything that can uses Intel (as on main).
+          - scheme: SharedTests
+            runner: macos-15-intel
+          - scheme: DueTests
+            runner: macos-15-intel
+          # Real WKWebView with timeouts: failed on the slower Intel runner.
+          - scheme: ShellTests
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -73,6 +86,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Run SharedTests
+        if: matrix.scheme == 'SharedTests'
         run: |
           set -o pipefail
           # -project, not -workspace: Overland.xcworkspace is CocoaPods-
@@ -90,7 +104,7 @@ jobs:
             2>&1 | tee test-output.log
 
       - name: Run ShellTests (real WKWebView, hosted)
-        if: always()
+        if: matrix.scheme == 'ShellTests'
         run: |
           set -o pipefail
           xcodebuild test \
@@ -102,7 +116,7 @@ jobs:
             2>&1 | tee shell-test-output.log
 
       - name: Run DueTests (alert prune rules)
-        if: always()
+        if: matrix.scheme == 'DueTests'
         run: |
           set -o pipefail
           xcodebuild test \
@@ -113,10 +127,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee due-test-output.log
 
+      # DueTests compiles only a few of the app's files; this catches a compile error in the rest before a push to due-app.
+      - name: Compile the Due app and its extensions
+        if: matrix.scheme == 'DueTests' && !cancelled()
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Overland.xcodeproj \
+            -scheme Due \
+            -destination "id=$SIM_UDID" \
+            -derivedDataPath build-dueapp \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee due-app-build.log
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-tests-log
+          name: ${{ matrix.scheme }}-log
           path: |
             test-output.log
             shell-test-output.log

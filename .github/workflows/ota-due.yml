@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   ota-due:
-    runs-on: macos-15
+    runs-on: macos-15-intel # arm64 runners go unassigned: jobs sit queued 15 min, then are cancelled (same change as ota.yml on main)
     steps:
       - uses: actions/checkout@v4
 
