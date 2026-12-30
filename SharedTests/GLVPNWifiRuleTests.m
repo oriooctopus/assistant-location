@@ -41,7 +41,8 @@
 
 - (void)testVPNWithoutWifiDoesNotCount {
     XCTAssertFalse([self route:@"utun4" wifi:@[] tunnel:@[@"100.64.12.3"]]);
-    XCTAssertFalse([self route:@"utun4" wifi:@[@"fe80::1%en0", @"169.254.3.4"] tunnel:@[@"100.64.12.3"]]);
+    NSArray *linkLocal = @[@"fe80::1%en0", @"169.254.3.4"];
+    XCTAssertFalse([self route:@"utun4" wifi:linkLocal tunnel:@[@"100.64.12.3"]]);
 }
 
 - (void)testOffline {

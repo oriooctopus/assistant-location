@@ -22,7 +22,18 @@ concurrency:
 
 jobs:
   unit-test:
-    runs-on: macos-15-intel  # arm64 runners often go unassigned (see ota.yml)
+    name: ${{ matrix.scheme }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # arm64 runners often go unassigned (see ota.yml), so the suite that can uses Intel.
+          - scheme: SharedTests
+            runner: macos-15-intel
+          # Real WKWebView with timeouts: failed on the slower Intel runner.
+          - scheme: ShellTests
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -75,6 +86,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Run SharedTests
+        if: matrix.scheme == 'SharedTests'
         run: |
           set -o pipefail
           # -project, not -workspace: Overland.xcworkspace is CocoaPods-
@@ -92,7 +104,7 @@ jobs:
             2>&1 | tee test-output.log
 
       - name: Run ShellTests (real WKWebView, hosted)
-        if: always()
+        if: matrix.scheme == 'ShellTests'
         run: |
           set -o pipefail
           xcodebuild test \
@@ -106,7 +118,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shared-tests-log
+          name: ${{ matrix.scheme }}-log
           path: |
             test-output.log
             shell-test-output.log
