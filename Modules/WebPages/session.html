@@ -591,6 +591,7 @@
   .gl-bubble.pending { opacity: 0.55; }
   .gl-bubble.failed { background: var(--gl-danger); color: #fff; cursor: pointer; }
   .gl-bubble-note { font-size: 11px; color: var(--gl-danger); margin-top: 3px; }
+  .gl-bubble-note.gl-unsent { color: var(--gl-text-dim); }
   .gl-bubble.added { background: rgba(127, 127, 127, 0.18); color: var(--gl-text); border: 1px solid var(--gl-accent); }
   .gl-added-tag { font-size: 11px; color: var(--gl-text-dim); margin-top: 3px; }
   .gl-queued-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
@@ -2620,6 +2621,7 @@
         entry.baseline = d.messages.filter(function (m) { return m.role === 'user' && m.text === text; }).length;
         renderDetail(true);
       }
+      handOverQueued();
       flushReplies();
       // The reply is durable now, so native may drop the recording; the record goes with it.
       ackVoice(voiceId).then(function () { removeReplyLaunch(localId); }, function () {});
@@ -3456,6 +3458,93 @@
   // localId -> the in-flight idbPut for that blob. A Start must not be queued
   // until every pending attachment it carries is on disk (see startSession).
   var storedWrites = {};
+  // localId -> base64 of the photo as stored: what lets handOverQueued give native a message whose photo has not
+  // uploaded yet, without awaiting IndexedDB while iOS is suspending the page.
+  var shotData = {};
+  var droppedShots = {};
+  var SHRINK_OVER_BYTES = 1024 * 1024;
+  var SHRINK_MAX_EDGE = 2800; // a full-height iPhone screenshot keeps every pixel
+
+  /** A new photo's id. It ends in the uuid the box files the photo under, whichever sender delivers it. */
+  function newShotId(uuid) {
+    if (!uuid) {
+      var b = crypto.getRandomValues(new Uint8Array(16));
+      b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+      uuid = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('')
+        .replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+    }
+    return 'local-' + uuid;
+  }
+  /** null for an id made before ids carried a uuid. */
+  function shotUuid(localId) {
+    var m = /^local-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(localId);
+    return m && m[1];
+  }
+
+  function needsShrink(file) { return file.size > SHRINK_OVER_BYTES && file.type !== 'image/gif'; }
+  /** A phone screenshot is a ~7 MB PNG, longer to upload than iOS lets a backgrounded app run; as JPEG it is ~0.5 MB. One that cannot be decoded goes as it is. */
+  function shrinkShot(file) {
+    if (!needsShrink(file)) return Promise.resolve(file);
+    var url = URL.createObjectURL(file);
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        var scale = Math.min(1, SHRINK_MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) {
+          resolve(blob && blob.size < file.size ? new File([blob], (file.name || 'photo').replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' }) : file);
+        }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { reject(new Error('undecodable image')); };
+      img.src = url;
+    }).catch(function (err) { console.warn('photo kept full size: ' + err.message); return file; })
+      .then(function (out) { URL.revokeObjectURL(url); return out; });
+  }
+
+  function readShotData(localId, file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () {
+        if (!droppedShots[localId]) shotData[localId] = r.result.slice(r.result.indexOf(',') + 1);
+        resolve();
+      };
+      r.onerror = function () { reject(r.error); };
+      r.readAsDataURL(file);
+    });
+  }
+
+  /** Stores a picked photo: the original at once, then its smaller copy over it. Resolves with the file to upload. */
+  function keepShot(localId, file) {
+    return idbPut(localId, file).then(function () { return shrinkShot(file); }).then(function (small) {
+      if (droppedShots[localId]) return small;
+      return (small === file ? Promise.resolve() : idbPut(localId, small))
+        .then(function () { return readShotData(localId, small); })
+        .then(function () { return small; });
+    });
+  }
+  function dropShot(localId) {
+    droppedShots[localId] = true;
+    delete shotData[localId];
+    return idbDelete(localId);
+  }
+
+  /** After a reload: reads the photos of messages still queued back into shotData, then hands those messages to native. */
+  function loadQueuedShots() {
+    var ids = [];
+    [PENDING_STARTS_KEY, PENDING_REPLIES_KEY, PENDING_CLARIFY_KEY].forEach(function (k) {
+      readQueue(k).forEach(function (e) {
+        if (!e.failed) (e.pending || []).forEach(function (p) { if (!p.id && !shotData[p.localId]) ids.push(p.localId); });
+      });
+    });
+    if (!ids.length) return;
+    Promise.all(ids.map(function (id) {
+      return idbGet(id).then(function (file) { if (file) return readShotData(id, file); }); // a missing blob is reported by uploadQueuedAttachments
+    })).then(handOverQueued, function (err) { console.warn('queued photos not readable: ' + err.message); });
+  }
   function idbLoud(promise) {
     promise.catch(function (err) { showFail("Couldn't keep the screenshot", err); });
   }
@@ -3487,7 +3576,7 @@
     entry.status = 'uploading';
     renderAttachments();
     updateStartEnabled();
-    var upload = uploadFile(entry.file, entry.uploadId);
+    var upload = uploadFile(entry.file, shotUuid(entry.localId));
     inflightUploads[entry.localId] = upload;
     upload.then(function (result) {
       // A late-finishing upload for an attachment removed while in flight
@@ -3515,7 +3604,7 @@
       // On the server now; the blob is only needed while there is no id. If
       // Start already took this attachment, the queued Start owns the blob
       // (flushStarts deletes it once the start resolves).
-      if (attachments.indexOf(entry) !== -1) idbLoud(idbDelete(entry.localId));
+      if (attachments.indexOf(entry) !== -1) idbLoud(dropShot(entry.localId));
     }, function () {
       // Network failure: not a rejection. Keep the blob, upload when back.
       delete inflightUploads[entry.localId];
@@ -3538,7 +3627,7 @@
   function addAttachment(file, uploadId) {
     var entry = {
       uploadId: uploadId || null,
-      localId: 'local-' + randomIdempotencyKey(),
+      localId: newShotId(uploadId),
       id: null,
       status: 'uploading',
       fileName: file.name,
@@ -3549,12 +3638,13 @@
     attachments.push(entry);
     renderAttachments();
     updateStartEnabled();
-    storedWrites[entry.localId] = idbPut(entry.localId, file);
+    storedWrites[entry.localId] = keepShot(entry.localId, file);
     idbLoud(storedWrites[entry.localId]);
     // Persist the draft once the blob is on disk so a reload mid-upload
     // restores it (idbLoud already reported a failed write).
     storedWrites[entry.localId].then(saveDraft, function () {});
-    uploadAttachment(entry);
+    if (!needsShrink(file)) uploadAttachment(entry);
+    else storedWrites[entry.localId].then(function (small) { entry.file = small; uploadAttachment(entry); }, function () { uploadAttachment(entry); });
     return entry;
   }
 
@@ -3620,7 +3710,7 @@
     var entry = attachments[idx];
     if (entry.objectUrl) { try { URL.revokeObjectURL(entry.objectUrl); } catch (e) { /* ignore */ } }
     attachments.splice(idx, 1);
-    if (!entry.id) idbLoud(idbDelete(localId));
+    if (!entry.id) idbLoud(dropShot(localId));
     renderAttachments();
     updateStartEnabled();
     saveDraft();
@@ -3936,8 +4026,10 @@
   // page cancels the native copy (`sessionSendCancel`) as soon as it has its
   // own answer, or when the user drops the send. An older native build without
   // the methods answers "unknown method": the page's own send is then the only one.
-  // Not handed over: entries with screenshots not yet uploaded (blobs live in
-  // IndexedDB, native cannot read them) and failed Starts.
+  // A screenshot that has not uploaded yet rides inside the native copy (`images`,
+  // see shotData); the box files it under the same uuid as the page's own upload.
+  // Incident 2026-12-29: such messages used to stay page-only, so a reply with a
+  // 7 MB screenshot waited 9 minutes for the app to be reopened. Failed Starts are not handed over.
   function nativeCall(method, params) {
     if (!GLBridge.isAvailable()) return;
     GLBridge.call(method, params).catch(function (err) {
@@ -3950,7 +4042,7 @@
 
   /** The exact bodies the page POSTs, so native and page send the same request. `ids` = uploaded attachment ids. */
   function startPostBody(entry) {
-    return Object.assign({}, entry.body, { attachments: (entry.body.attachments || []).concat((entry.pending || []).map(function (p) { return p.id; })) });
+    return withImages(Object.assign({}, entry.body, { attachments: (entry.body.attachments || []).concat(uploadedIds(entry)) }), entry);
   }
   function replyPostBody(item, ids) {
     var body = { text: item.text, idempotencyKey: item.key };
@@ -3963,8 +4055,14 @@
     if (ids.length) body.attachments = ids;
     return body;
   }
-  function allUploaded(entry) { return (entry.pending || []).every(function (p) { return p.id; }); }
-  function pendingIds(entry) { return (entry.pending || []).map(function (p) { return p.id; }); }
+  /** Every photo is on the box already or can ride inside the message. */
+  function canHandOver(entry) { return (entry.pending || []).every(function (p) { return p.id || (shotData[p.localId] && shotUuid(p.localId)); }); }
+  function uploadedIds(entry) { return (entry.pending || []).filter(function (p) { return p.id; }).map(function (p) { return p.id; }); }
+  function withImages(body, entry) {
+    var images = (entry.pending || []).filter(function (p) { return !p.id; }).map(function (p) { return { id: shotUuid(p.localId), data: shotData[p.localId] }; });
+    if (images.length) body.images = images;
+    return body;
+  }
   function replyPath(item) { return '/sessions/' + encodeURIComponent(item.sessionId) + '/reply'; }
 
   /** POST that the native outbox mirrors until the box answers (any HTTP status); a network failure leaves the native copy queued. */
@@ -3985,21 +4083,21 @@
   function handOverQueued() {
     var handedStarts = {};
     readQueue(PENDING_STARTS_KEY).forEach(function (e) {
-      if (e.failed || !allUploaded(e)) return;
+      if (e.failed || !canHandOver(e)) return;
       handedStarts[e.key] = true;
       nativeSend(e.key, '/sessions/start', startPostBody(e));
     });
     readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
-      if (item.failed || !allUploaded(item)) return;
-      nativeSend(item.key, replyPath(item), replyPostBody(item, pendingIds(item)));
+      if (item.failed || !canHandOver(item)) return;
+      nativeSend(item.key, replyPath(item), withImages(replyPostBody(item, uploadedIds(item)), item));
     });
     var queuedStarts = readQueue(PENDING_STARTS_KEY).map(function (e) { return e.key; });
     var voiceStarts = Object.keys(readVoiceLaunches());
     readQueue(PENDING_CLARIFY_KEY).forEach(function (c) {
-      if (c.failed || !allUploaded(c)) return;
+      if (c.failed || !canHandOver(c)) return;
       if (voiceStarts.indexOf(c.startKey) !== -1) return;
       if (queuedStarts.indexOf(c.startKey) !== -1 && !handedStarts[c.startKey]) return;
-      nativeSend(c.key, '/sessions/clarify', clarifyPostBody(c, pendingIds(c)));
+      nativeSend(c.key, '/sessions/clarify', withImages(clarifyPostBody(c, uploadedIds(c)), c));
     });
   }
   function cancelNativeClarifications(startKey) {
@@ -4029,7 +4127,7 @@
         var inflight = inflightUploads[item.localId];
         return (inflight || idbGet(item.localId).then(function (file) {
           if (!file) return { ok: false, status: 0, json: { error: 'a screenshot is missing from device storage' } };
-          return uploadFile(file);
+          return uploadFile(file, shotUuid(item.localId));
         })).then(function (result) {
           if (!result.ok || !result.json || !result.json.id) return { ok: false, status: result.status, json: result.json };
           item.id = result.json.id;
@@ -4078,7 +4176,7 @@
       // loadRecent's fetch answers, which after a resume from background could be
       // many seconds or never, so a Start that went through looked stuck.
       rerenderRecent();
-      (entry.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+      (entry.pending || []).forEach(function (p) { idbLoud(dropShot(p.localId)); });
       // The box has the request: only now may the recording go.
       if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { console.warn('voiceAck failed: ' + err.message); });
       if (result.json.askSkill) onAskSkill(entry, result.json.askSkill);
@@ -4287,12 +4385,13 @@
 
   /** Failed Start -> Discard: the user's explicit choice to lose it, screenshots and recording included. */
   function discardFailedStart(entry) {
-    (entry.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+    (entry.pending || []).forEach(function (p) { idbLoud(dropShot(p.localId)); });
     removeStart(entry);
     if (entry.voiceId) ackVoice(entry.voiceId).catch(function (err) { showFail("Couldn't delete the recording", err); });
   }
 
   var flushingReplies = false;
+  var repliesOffline = false; // the last reply attempt never reached the box
   function flushReplies() {
     if (flushingReplies) return;
     var item = readQueue(PENDING_REPLIES_KEY).filter(function (e) { return !e.failed && !deferredReplies[e.sessionId]; })[0];
@@ -4304,6 +4403,7 @@
       return postQueued(item.key, replyPath(item), replyPostBody(item, ids), SPAWN_TIMEOUT_MS);
     }).then(function (result) {
       flushingReplies = false;
+      repliesOffline = false;
       if (!result.ok && isRetryable(result.status)) {
         console.error('reply got HTTP ' + result.status, result.json && result.json.error);
         deferredReplies[item.sessionId] = true;
@@ -4315,7 +4415,7 @@
       if (result.ok) {
         dequeue(PENDING_REPLIES_KEY, item.key);
         clearError('reply');
-        (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+        (item.pending || []).forEach(function (p) { idbLoud(dropShot(p.localId)); });
       } else markFailed(PENDING_REPLIES_KEY, item.key, (result.json && result.json.error) || ('HTTP ' + result.status));
       var d = detail && detail.sessionId === item.sessionId ? detail : null;
       var entry = d && d.local.find(function (l) { return l.key === item.key; });
@@ -4333,7 +4433,7 @@
           var savedDraft = localStorage.getItem(REPLY_DRAFT_PREFIX + item.sessionId);
           if (savedDraft === item.text || (entry && savedDraft === entry.draft)) localStorage.removeItem(REPLY_DRAFT_PREFIX + item.sessionId);
         } catch (e) { /* ignore */ }
-        if (entry) entry.status = 'sent';
+        if (entry) { entry.status = 'sent'; entry.sentAt = Date.now(); }
         var forkedTo = result.json.sessionId && result.json.sessionId !== item.sessionId ? result.json : null;
         resumeGapUntil[forkedTo ? forkedTo.sessionId : item.sessionId] = Date.now() + RESUME_GAP_MS;
         if (forkedTo) {
@@ -4360,6 +4460,8 @@
     }, function () {
       // Network-level failure: the bubble stays pending, the entry stays saved.
       flushingReplies = false;
+      repliesOffline = true;
+      if (detail && detail.sessionId === item.sessionId) renderDetail(true);
       scheduleQueueRetry();
     });
   }
@@ -4415,7 +4517,7 @@
     if (idx === -1) return;
     var entry = clarifyShots.splice(idx, 1)[0];
     if (entry.objectUrl) { try { URL.revokeObjectURL(entry.objectUrl); } catch (e) { /* ignore */ } }
-    idbLoud(idbDelete(localId));
+    idbLoud(dropShot(localId));
     renderClarifyThumbs();
   }
 
@@ -4431,10 +4533,10 @@
     clarifyAttachInput.value = ''; // so picking the SAME file again still fires 'change'
     var toAdd = files.slice(0, Math.max(MAX_ATTACHMENTS - clarifyShots.length, 0));
     toAdd.forEach(function (file) {
-      var entry = { localId: 'local-' + randomIdempotencyKey(), fileName: file.name, objectUrl: null };
+      var entry = { localId: newShotId(), fileName: file.name, objectUrl: null };
       try { entry.objectUrl = URL.createObjectURL(file); } catch (e) { /* preview is best-effort only */ }
       clarifyShots.push(entry);
-      storedWrites[entry.localId] = idbPut(entry.localId, file);
+      storedWrites[entry.localId] = keepShot(entry.localId, file);
       idbLoud(storedWrites[entry.localId]);
     });
     renderClarifyThumbs();
@@ -4469,7 +4571,7 @@
       if (result.ok || mine) dequeue(PENDING_CLARIFY_KEY, item.key);
       if (result.ok) {
         clearError('clarify');
-        (item.pending || []).forEach(function (p) { idbLoud(idbDelete(p.localId)); });
+        (item.pending || []).forEach(function (p) { idbLoud(dropShot(p.localId)); });
         if (mine) showClarifyStatus('Clarification sent' + (result.json && result.json.delivered === 'live' ? ' into the running session.' : '.'));
       } else {
         var msg = (result.json && result.json.error) || ('HTTP ' + result.status);
@@ -5029,7 +5131,7 @@
             drop();
           } },
           { label: 'Discard', run: function () {
-            localIds.forEach(function (id) { idbLoud(idbDelete(id)); });
+            localIds.forEach(function (id) { idbLoud(dropShot(id)); });
             drop();
           } },
         ],
@@ -5070,7 +5172,7 @@
   }
 
   function discardVoiceLaunch(launch) {
-    (launch.snap.pendingIds || []).forEach(function (id) { idbLoud(idbDelete(id)); });
+    (launch.snap.pendingIds || []).forEach(function (id) { idbLoud(dropShot(id)); });
     cancelNativeClarifications(launch.localId);
     writeQueue(PENDING_CLARIFY_KEY, readQueue(PENDING_CLARIFY_KEY).filter(function (c) { return c.startKey !== launch.localId; }));
     if (clarifyStartKey === launch.localId) { clarifyStartKey = null; confirmationEl.classList.add('gl-hidden'); }
@@ -6738,7 +6840,16 @@
       wrap.appendChild(b);
       appendImagesNote(wrap, l.pending ? l.pending.length : 0);
       if (added) wrap.appendChild(addedTag(l.at, turnStartAt));
-      else turnStartAt = l.at;
+      else if (l.status !== 'pending') turnStartAt = l.sentAt || l.at; // the turn starts when the box has the message, not at the tap
+      if (l.status === 'pending') {
+        var meta = wrap.lastChild !== b && wrap.lastChild; // the screenshot or Added line, when there is one: the status shares its row
+        var u = document.createElement(meta ? 'span' : 'div');
+        u.className = meta ? 'gl-unsent' : 'gl-bubble-note gl-unsent';
+        u.textContent = (repliesOffline ? 'Waiting for connection' : 'Sending…') +
+          (Date.now() - l.at > 60000 ? ' · ' + new Date(l.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+        if (meta) meta.appendChild(document.createTextNode(' · '));
+        (meta || wrap).appendChild(u);
+      }
       if (l.status === 'failed') {
         var n = document.createElement('div');
         n.className = 'gl-bubble-note';
@@ -6751,7 +6862,7 @@
     if (cardTools) {
       if (turnStartAt === null) turnStartAt = detail.seenBusyAt || (detail.seenBusyAt = Date.now());   // nothing from me in view: since this page saw it busy
       // Background work is left and the last message is a finished reply (no calls, nothing newer from me): the turn is over.
-      var waiting = detail.info.bgWait && lastMsg && lastMsg.role !== 'user' && !(lastMsg.tools || []).length && !detail.local.some(function (l) { return l.status !== 'failed'; });
+      var waiting = detail.info.bgWait && lastMsg && lastMsg.role !== 'user' && !(lastMsg.tools || []).length && !detail.local.some(function (l) { return l.status === 'sent'; });
       el.appendChild(workingCardEl(cardTools, waiting ? Date.parse(lastMsg.at) : turnStartAt, waiting ? 'Waiting on background work' : 'Starting'));
     }
   }
@@ -7051,7 +7162,7 @@
     readQueue(PENDING_REPLIES_KEY).forEach(function (item) {
       if (item.sessionId !== detail.sessionId) return;
       var itemDraft = item.text === SHOT_ONLY_TEXT ? '' : item.text;
-      detail.local.push({ text: item.text, draft: itemDraft, status: item.failed ? 'failed' : 'pending', key: item.key, at: Date.now(), baseline: 0, model: item.model || '', pending: item.pending || [] });
+      detail.local.push({ text: item.text, draft: itemDraft, status: item.failed ? 'failed' : 'pending', key: item.key, at: item.at || Date.now(), baseline: 0, model: item.model || '', pending: item.pending || [] });
       if (!item.failed && draft && draft === itemDraft) draft = '';
     });
     replyEl.value = draft; sizeReply();
@@ -8092,10 +8203,10 @@
   function addReplyAttachment(file) {
     var d = detail;
     if (!d) return;
-    var entry = { localId: 'local-' + randomIdempotencyKey(), fileName: file.name, objectUrl: null };
+    var entry = { localId: newShotId(), fileName: file.name, objectUrl: null };
     try { entry.objectUrl = URL.createObjectURL(file); } catch (e) { /* preview is best-effort only */ }
     d.attachments.push(entry);
-    storedWrites[entry.localId] = idbPut(entry.localId, file);
+    storedWrites[entry.localId] = keepShot(entry.localId, file);
     idbLoud(storedWrites[entry.localId]);
     renderReplyThumbs();
   }
@@ -8107,7 +8218,7 @@
     if (idx === -1) return;
     var entry = d.attachments.splice(idx, 1)[0];
     if (entry.objectUrl) { try { URL.revokeObjectURL(entry.objectUrl); } catch (e) { /* ignore */ } }
-    idbLoud(idbDelete(localId));
+    idbLoud(dropShot(localId));
     renderReplyThumbs();
   }
 
@@ -8118,7 +8229,7 @@
     if (!(detail === d && replyEl.value)) try { localStorage.setItem(REPLY_DRAFT_PREFIX + d.sessionId, entry.draft); } catch (e) { /* storage unavailable: draft just isn't persisted */ }
     // Saved before it is sent: replayed automatically until the box answers.
     // entry.model rides in the queue item so a retried send still switches it.
-    if (!enqueue(PENDING_REPLIES_KEY, { sessionId: d.sessionId, text: entry.text, key: entry.key, model: entry.model, pending: entry.pending })) {
+    if (!enqueue(PENDING_REPLIES_KEY, { sessionId: d.sessionId, text: entry.text, key: entry.key, model: entry.model, pending: entry.pending, at: entry.at })) {
       entry.status = 'failed';
       renderDetail(true);
       showError("Couldn't save the reply on this device, so it was not sent.", 'reply');
@@ -8293,6 +8404,7 @@
   if (queuedStarts.length) {
     setConfirmation('Starting', 'Waiting for the box. Your session starts automatically.', false, queuedStarts[queuedStarts.length - 1].key);
   }
+  loadQueuedShots();
   flushQueues();
   pollVoice();
   autoSendStaleHeldNotes();

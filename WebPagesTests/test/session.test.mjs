@@ -2604,7 +2604,7 @@ const endedTurn = () => [
   { uuid: 'a1', role: 'assistant', text: 'Started an agent.', tools: [], at: isoAgo(65) },
 ];
 
-test('turn ended with work in flight: the card says Waiting on background work, timed from the end of the turn; a new reply is Starting again', async () => {
+test('turn ended with work in flight: the card says Waiting on background work, timed from the end of the turn; a new reply is Starting once the box has it', async () => {
   const { context, page, h } = await openDetailPage({ sess: { state: 'working', bgWait: true }, messages: endedTurn(), replyStatus: 400, replyBody: {} });
   let release;
   h.replyGate = new Promise((r) => { release = r; });
@@ -2615,11 +2615,14 @@ test('turn ended with work in flight: the card says Waiting on background work, 
   await page.fill('#detail-reply', 'status?');
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble:text("status?")');
-  assert.equal(await card.locator('.gl-working-row').textContent(), 'Starting');
-  assert.match(await card.locator('.gl-working-time').textContent(), /^0:0\d$/);
+  assert.equal(await card.locator('.gl-working-row').textContent(), 'Waiting on background work', 'not Starting while the reply is still on the phone');
   release(); // the box refuses the reply: nothing new was asked, so it is still the background work
   await page.waitForSelector('.gl-bubble.failed');
   assert.equal(await card.locator('.gl-working-row').textContent(), 'Waiting on background work');
+  h.replyStatus = 200; h.replyBody = { ok: true, id: 'r1' };
+  await page.click('.gl-bubble.failed');
+  await page.waitForFunction(() => document.querySelector('#detail-scroll .gl-working-row').textContent === 'Starting');
+  assert.match(await card.locator('.gl-working-time').textContent(), /^0:0\d$/);
   await context.close();
 });
 
@@ -2669,7 +2672,7 @@ test('a reply sent while busy shows its pending bubble tagged Added, and the car
   await page.fill('#detail-reply', 'one more thing');
   await page.click('#detail-send');
   await page.waitForSelector('.gl-bubble.added');
-  assert.match(await page.locator('.gl-added-tag').textContent(), /^Added \u00b7 1:0\d$/);
+  assert.match(await page.locator('.gl-added-tag').textContent(), /^Added \u00b7 1:0\d \u00b7 Sending…$/);
   assert.equal(await page.evaluate(() => document.querySelector('#detail-scroll').lastElementChild.className), 'gl-working');
   await context.close();
 });
@@ -3460,7 +3463,8 @@ test('LAUNCH-NATIVE: the page uploads a handoff screenshot with the same X-Uploa
   assert.deepEqual(seen, [UUID_A]);
   await page.setInputFiles('#session-attach-input', [fakeImage('picked.png')]);
   await waitFor(() => seen.length === 2, 'second upload');
-  assert.equal(seen[1], null, 'a picked file has no native uuid');
+  assert.match(seen[1], /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, 'a picked file is uploaded under its own uuid');
+  assert.notEqual(seen[1], UUID_A);
   await context.close();
 });
 
@@ -7733,6 +7737,106 @@ test('native send: hiding the page hands over a second queued reply that is wait
   });
   const sends = await bridgeParams(page, 'sessionSend');
   assert.equal(sends.some((s) => s.key === secondKey && s.body.text === 'second reply'), true);
+  await context.close();
+});
+
+// A photo that has not finished uploading rides inside the native copy (2026-12-29: a reply waited 9 min for the app to be reopened).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const uploadHangs = async (context, seen) => context.route(`${API_BASE}/sessions/upload`, (route) => { seen.push(route.request().headers()['x-upload-id']); return NEVER(); });
+const nativeWith = async (page, path) => { await page.waitForFunction((p) => window.__glCallLog.some((c) => c.method === 'sessionSend' && c.params.path === p), path); return (await bridgeParams(page, 'sessionSend')).find((s) => s.path === path); };
+
+test('native send: a reply whose screenshot is still uploading is handed over with the photo inside, under the uuid the page uploads it as', async () => {
+  const seen = [];
+  const { context, page, h, sess } = await openDetailPage({ beforeNav: (c) => uploadHangs(c, seen) });
+  const img = fakeImage('slow.png');
+  await page.setInputFiles('#detail-attach-input', img);
+  await page.fill('#detail-reply', 'look at this');
+  await page.click('#detail-send');
+  const sent = await nativeWith(page, `/sessions/${sess.sessionId}/reply`);
+  assert.equal(sent.body.text, 'look at this');
+  assert.deepEqual(sent.body.attachments || [], []);
+  assert.equal(sent.body.images.length, 1);
+  assert.match(sent.body.images[0].id, UUID);
+  assert.equal(sent.body.images[0].data, img.buffer.toString('base64'));
+  await waitFor(() => seen.length === 1, 'the page upload');
+  assert.equal(seen[0], sent.body.images[0].id);
+  assert.equal(h.replies.length, 0, 'the page itself has not sent the message');
+  assert.equal(await page.locator('.gl-unsent').textContent(), 'Sending…');
+  assert.match(await page.locator('.gl-bubble-images').last().textContent(), /1 screenshot · Sending…$/, 'one row');
+  await context.close();
+});
+
+test('native send: a Start and a clarification with a hanging upload are handed over with their photos inside', async () => {
+  const { context, page } = await startPageWithStartRoute((route) => OK_START(route));
+  await uploadHangs(context, []);
+  await routeClarify(context, async () => NEVER());
+  await pressStart(page, 'plain start');
+  await page.setInputFiles('#session-clarify-attach-input', fakeImage('c.png'));
+  await page.fill('#session-clarify-text', 'and this');
+  await page.click('#session-clarify-send');
+  const clar = await nativeWith(page, '/sessions/clarify');
+  assert.equal(clar.body.images[0].data, fakeImage('c.png').buffer.toString('base64'));
+  await context.close();
+
+  const s = await startPageWithStartRoute((route) => OK_START(route));
+  await uploadHangs(s.context, []);
+  await s.page.setInputFiles('#session-attach-input', fakeImage('s.png'));
+  await pressStart(s.page, 'start with photo');
+  const start = await nativeWith(s.page, '/sessions/start');
+  assert.equal(start.body.images[0].data, fakeImage('s.png').buffer.toString('base64'));
+  assert.equal(s.calls.length, 0);
+  await s.context.close();
+});
+
+test('native send: after a reload a queued reply is handed over with its photo read back from storage', async () => {
+  const { context, page, sess } = await openDetailPage({ beforeNav: (c) => uploadHangs(c, []) });
+  await page.setInputFiles('#detail-attach-input', fakeImage('kept.png'));
+  await page.fill('#detail-reply', 'after reload');
+  await page.click('#detail-send');
+  await nativeWith(page, `/sessions/${sess.sessionId}/reply`);
+  await page.reload();
+  const again = await nativeWith(page, `/sessions/${sess.sessionId}/reply`);
+  assert.equal(again.body.images[0].data, fakeImage('kept.png').buffer.toString('base64'));
+  await context.close();
+});
+
+test('a photo over 1 MB is uploaded as a smaller JPEG with its pixels kept', async () => {
+  const uploads = [];
+  const { context, page, h } = await openDetailPage({ beforeNav: (c) => routeUpload(c, uploads) });
+  const b64 = await page.evaluate(() => { // noise: a PNG that compresses badly, like a photo-heavy screenshot
+    const c = document.createElement('canvas'); c.width = 900; c.height = 1200;
+    const x = c.getContext('2d'); const d = x.createImageData(900, 1200);
+    for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    x.putImageData(d, 0, 0);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const big = Buffer.from(b64, 'base64');
+  assert.ok(big.length > 1024 * 1024);
+  await page.setInputFiles('#detail-attach-input', { name: 'big.png', mimeType: 'image/png', buffer: big });
+  await page.fill('#detail-reply', 'big one');
+  await page.click('#detail-send');
+  await waitFor(() => h.replies.length === 1, 'the reply POST');
+  const up = uploads[0].buffer;
+  assert.equal(up.subarray(0, 3).toString('hex'), 'ffd8ff', 'a JPEG');
+  assert.ok(up.length < big.length / 2, `${up.length} vs ${big.length}`);
+  const size = await page.evaluate(async (b) => { const i = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b)).blob()); return [i.width, i.height]; }, up.toString('base64'));
+  assert.deepEqual(size, [900, 1200]);
+  await context.close();
+});
+
+test('an unsent reply says so, and the Working timer starts when the box has it, not at the tap', async () => {
+  const { context, page, h } = await openDetailPage();
+  h.replyAbort = true;
+  await page.fill('#detail-reply', 'stuck');
+  await page.click('#detail-send');
+  const note = page.locator('.gl-unsent');
+  await page.waitForFunction(() => /^Waiting for connection/.test((document.querySelector('.gl-unsent') || {}).textContent));
+  await page.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 9 * 60000; });
+  h.replyAbort = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('.gl-working-time');
+  assert.match(await page.locator('.gl-working-time').textContent(), /^0:0\d$/);
+  assert.equal(await note.count(), 0);
   await context.close();
 });
 
