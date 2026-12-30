@@ -543,6 +543,16 @@ function guard(fn) {
     return Promise.resolve().then(function () { return fn.apply(null, args); }).catch(function (e) { console.error('cycle action failed:', e); St.logErr('action', e); showErr(plain(e)); });
   };
 }
+// Work nobody tapped (on open, foreground, back online): it runs again by itself, so a failure never raises a bar. It is kept in
+// Settings > Errors, except a plain lost connection, which would push the useful ones out of its 20 slots.
+function quiet(fn) {
+  return function () {
+    var args = arguments;
+    return Promise.resolve().then(function () { return fn.apply(null, args); }).catch(function (e) { console.error('cycle background work failed:', e); if (!St.lostLink(e)) St.logErr('background', e); });
+  };
+}
+// A screen re-reading the box: with a saved copy already on screen a failure is quiet, with nothing to show it says so.
+function reread(cached, fn) { return (cached ? quiet : guard)(fn)(); }
 // Last line of defence: anything that escapes a guard still reaches the person instead of vanishing into the console.
 // Logged too: these had no record at all, so a bar that kept coming back could not be traced from the phone.
 window.addEventListener('error', function (e) { St.logErr('uncaught', e.error || e.message); showErr(plain(e.error || e.message)); });
@@ -566,7 +576,7 @@ function phone(cls, inner, o) {
   // Under a sheet only `own` shows: something he just did failed, or this phone could not save. It clears itself after 5 seconds, so
   // held back until the sheet closed it would never be seen. The standing notices (sync, not sent) wait: they covered the sheet.
   var up = o.sheet || ui.sheet, own = ui.err || S.persistError || S.journalError || S.clipsError;
-  var dl = S.deadLetters.length, shown = own || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
+  var dl = S.deadLetters.length, shown = own || (S.syncError && !St.syncBlip() && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
   // Refused writes sit in S.deadLetters until the person reads/exports them; the bar opens that list when nothing more urgent shows.
   // Dismissing the not-sent bar hides it until a newer refused write arrives; the list stays reachable from More.
   var pill = S.notBacked && ui.route !== 'deadletters' && ui.route !== 'auth';
@@ -741,7 +751,7 @@ async function stopRec() {
   await r.started;
   var to = r.field === 'talk' ? ui.talk && { field: ui.talk.field, key: ui.talk.dkey } : r.field === 'vm' ? { field: 'ins_msg', key: r.key } : r.key ? r : looseClipTarget() || r;
   await St.keepRecording({ field: to && to.field, key: to && to.key, dur: r.t0 ? Math.round((Date.now() - r.t0) / 1000) : null });
-  guard(recoverClips)(true); // not awaited: the upload must not hold up what interrupted
+  quiet(recoverClips)(true); // not awaited: the upload must not hold up what interrupted
 }
 // While a field records, the whole screen is the recording: what was already typed, the full live transcript, the level and
 // Cancel / Insert / Done (Insert only where Done would also submit). Voice mode and Talk have their own screens.
@@ -846,7 +856,7 @@ var clipRetryTimer = null, clipRetryN = 0, emptyClips = {};
 function clipRetryArm() {
   if (clipRetryTimer) clearTimeout(clipRetryTimer);
   var base = (window.CYCLE_CONFIG && window.CYCLE_CONFIG.clipRetryMs) || 15000;
-  clipRetryTimer = setTimeout(function () { clipRetryTimer = null; guard(recoverClips)(true); }, base * Math.min(Math.pow(2, clipRetryN), 20));
+  clipRetryTimer = setTimeout(function () { clipRetryTimer = null; quiet(recoverClips)(true); }, base * Math.min(Math.pow(2, clipRetryN), 20));
   clipRetryN++;
 }
 // A recording whose first upload failed, as it stopped: shown with Retry, and handed to the timer. Without the timer it would
@@ -1556,7 +1566,7 @@ async function recRestore(id) {
   ui.restored[id] = 'busy'; render();
   try { await St.clipRestore(rec, target); } catch (e) { delete ui.restored[id]; render(); throw e; }
   ui.restored[id] = newestFight().id; render();
-  guard(recoverClips)(); // transcribes it into that note; a failure leaves it there with Retry / Discard
+  quiet(recoverClips)(); // transcribes it into that note; a failure leaves it there with Retry / Discard
 }
 function durText(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
 SCREEN.recordings = function () {
@@ -3315,10 +3325,10 @@ SCREEN.insights = function () {
   // A chat the box lists but this phone never cached (made elsewhere, or reached from the "Research ready" push) is fetched on open; without
   // this it showed the empty-state until a reload. An id not in the list is a brand-new chat and has nothing to fetch.
   var listed = !conv && ui.insId && St.ins.convs().some(function (x) { return x.id === ui.insId; });
-  if (ready && (conv ? !conv.local : listed) && ui.insFor !== ui.insId && navigator.onLine !== false && !busy) { ui.insFor = ui.insId; ui.insDsReq = false; guard(function () { return St.ins.refreshOne(ui.insId).then(function () { var lc = St.ins.local(ui.insId); insUpsetSync(lc); insFightSync(lc); render(); insScroll(); }); })(); }
-  if (ready && conv) { if (ui.insJobsFor !== ui.insId && !conv.local && navigator.onLine !== false) { ui.insJobsFor = ui.insId; guard(function () { return St.ins.jobs(ui.insId).then(function (r) { insJobsMerge(conv, r.jobs); render(); }); })(); } insJobPoll(); }
+  if (ready && (conv ? !conv.local : listed) && ui.insFor !== ui.insId && navigator.onLine !== false && !busy) { ui.insFor = ui.insId; ui.insDsReq = false; reread(conv, function () { return St.ins.refreshOne(ui.insId).then(function () { var lc = St.ins.local(ui.insId); insUpsetSync(lc); insFightSync(lc); render(); insScroll(); }); }); }
+  if (ready && conv) { if (ui.insJobsFor !== ui.insId && !conv.local && navigator.onLine !== false) { ui.insJobsFor = ui.insId; quiet(function () { return St.ins.jobs(ui.insId).then(function (r) { insJobsMerge(conv, r.jobs); render(); }); })(); } insJobPoll(); }
   var last = msgs[msgs.length - 1], stuck = !busy && !insFail[ui.insId] && last && last.role === 'user';
-  if (ready && stuck && !insAuto[ui.insId] && insAutoDelays().length && navigator.onLine !== false) guard(function () { return insStuckOpen(ui.insId); })(); // opened on a question the box never answered: look once, retry once
+  if (ready && stuck && !insAuto[ui.insId] && insAutoDelays().length && navigator.onLine !== false) quiet(function () { return insStuckOpen(ui.insId); })(); // opened on a question the box never answered: look once, retry once
   var waiting = !busy && insAuto[ui.insId] && insAuto[ui.insId].wait;
   // A picked gem on an empty chat replaces the grid with that gem as selected, so the tap visibly does something.
   var pick = ready && !msgs.length ? gemById(conv ? conv.gem : ui.insGem) : null;
@@ -3358,7 +3368,7 @@ function insRowHtml(c) {
 }
 SCREEN.inslist = function () {
   var ready = insBoot();
-  if (ready && ui.insListFor !== 1 && navigator.onLine !== false) { ui.insListFor = 1; guard(function () { return St.ins.refreshList().then(render); })(); }
+  if (ready && ui.insListFor !== 1 && navigator.onLine !== false) { ui.insListFor = 1; reread(St.ins.convs().length, function () { return St.ins.refreshList().then(render); }); }
   var all = ready ? St.ins.convs() : [], q = (ui.d.ins_q || '').trim(), list = all;
   if (q) { // the box searches content too; until its answer arrives the titles filter at once
     var hit = ui.insHits && ui.insHits.q === q ? ui.insHits.rows : null;
@@ -3373,7 +3383,7 @@ SCREEN.inslist = function () {
 // Paints the cached copy at once and refreshes once per opening; with nothing cached yet a spinner stands in.
 SCREEN.therlist = function () {
   var ready = insBoot();
-  if (ready && ui.therListFor !== 1 && navigator.onLine !== false) { ui.therListFor = 1; guard(function () { return St.ins.therRefreshList().then(function () { ui.therListDone = true; render(); }); })(); }
+  if (ready && ui.therListFor !== 1 && navigator.onLine !== false) { ui.therListFor = 1; reread(St.ins.therConvs().length, function () { return St.ins.therRefreshList().then(function () { ui.therListDone = true; render(); }); }); }
   var rows = ready ? St.ins.therConvs() : [], loading = !ready || (!rows.length && !ui.therListDone && navigator.onLine !== false);
   return phone('p2 insp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Therapist</h2></div></header>' +
     (rows.length ? '<section><div class="list">' + rows.map(function (c) { return '<div class="row insrow"><span class="grow" data-a="therpen:' + c.id + '">' + esc(c.title) + '<small>' + esc(fmtWhen(Date.parse(c.updated_at))) + '</small></span></div>'; }).join('') + '</div></section>'
@@ -3381,7 +3391,7 @@ SCREEN.therlist = function () {
 };
 SCREEN.therthread = function () {
   var ready = insBoot(), id = ui.therId, c = ready ? St.ins.therLocal(id) : null;
-  if (ready && ui.therFor !== id && navigator.onLine !== false) { ui.therFor = id; guard(function () { return St.ins.therRefreshOne(id).then(render); })(); }
+  if (ready && ui.therFor !== id && navigator.onLine !== false) { ui.therFor = id; reread(c, function () { return St.ins.therRefreshOne(id).then(render); }); }
   var row = ready && St.ins.therConvs().find(function (x) { return x.id === id; });
   return phone('p2 insp evp', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Therapist</h2></div></header>' +
     '<p class="simt">' + esc(c ? c.title : row ? row.title : '') + '</p>' +
@@ -3527,7 +3537,7 @@ function insX(keys) {
   keys.forEach(function (k) {
     if (ui.insXFor[k] || navigator.onLine === false) return;
     ui.insXFor[k] = 1;
-    guard(function () { return St.ins.loadX(k, INS_X[k]).then(function () { render(); }); })();
+    reread(St.ins.x(k), function () { return St.ins.loadX(k, INS_X[k]).then(function () { render(); }); });
   });
 }
 function xs(k) { return St.ins.x(k) || []; }
@@ -4587,10 +4597,10 @@ async function insStuckOpen(id) {
 // Back in the foreground or online: a failed question the box answered meanwhile shows its answer, no Retry.
 function insRecoverFailed() {
   insAutoKick();
-  Object.keys(insFail).forEach(function (id) {
+  return Promise.all(Object.keys(insFail).map(function (id) {
     var n = St.ins.local(id).messages.length;
-    St.ins.peek(id).then(function (c) { if (insFail[id] && !insBusy[id] && insAnswered(c, n)) return insAdopt(id, c); }).catch(function (e) { if (!(e instanceof TypeError || e.offline)) throw e; });
-  });
+    return St.ins.peek(id).then(function (c) { if (insFail[id] && !insBusy[id] && insAnswered(c, n)) return insAdopt(id, c); }).catch(function (e) { if (!(e instanceof TypeError || e.offline)) throw e; });
+  }));
 }
 // ---- Insights photos. Picked photos are part of the draft: kept in kv under their own key (not in S.priv, they are too big) so a reload keeps them. ----
 var INS_MAX_IMG = 4;
@@ -5574,14 +5584,14 @@ function render() {
   syncDraft();
   // Oliver's private check-in section: refreshed once per opening of a fight page (the cache paints meanwhile). Esme's box answers 404 and nothing shows.
   if (currentScreen() !== 'fightdetail') ui.ckFor = null;
-  else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; guard(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); guard(St.fightJournal)(ui.fightId); }
+  else if (ui.ckFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.ckFor = ui.fightId; quiet(St.checkins)(ui.fightId, new Date(C.ms(S.rows.fight_markers[ui.fightId].at)).toISOString()); guard(St.fightJournal)(ui.fightId); }
   if (currentScreen() !== 'fightdetail') ui.fuFor = null;
-  else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; guard(St.followups)(ui.fightId); }
+  else if (ui.fuFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fuFor = ui.fightId; quiet(St.followups)(ui.fightId); }
   // Box-delivered Me nudges ("Good things about the relationship"): fetched once per opening of Chips, also on foreground/online below. Esme's box answers 404 and nothing happens.
   if (currentScreen() !== 'chips') ui.nbFor = false;
-  else if (!ui.nbFor) { ui.nbFor = true; guard(St.nudgeInbox)(); }
+  else if (!ui.nbFor) { ui.nbFor = true; quiet(St.nudgeInbox)(); }
   if (currentScreen() !== 'fightdetail') ui.fcFor = null;
-  else if (ui.fcFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fcFor = ui.fightId; guard(fctxLoad)(ui.fightId); }
+  else if (ui.fcFor !== ui.fightId && S.rows.fight_markers[ui.fightId]) { ui.fcFor = ui.fightId; reread(fctxItems(ui.fightId), function () { return fctxLoad(ui.fightId); }); }
   var sc = document.querySelector('.scr'), top = sc ? sc.scrollTop : 0, name = currentScreen(), key = name + (ui.sheet ? 's' : '');
   // A tapped control must not close the keyboard: hand focus to the field's twin after the swap (else .scr grows and clamps scrollTop).
   var fa = document.activeElement, fk = typing() && (fa.getAttribute('data-d') || fa.getAttribute('data-t') || fa.getAttribute('data-s')), fs = fk && fa.selectionStart, fe = fk && fa.selectionEnd;
@@ -5755,7 +5765,7 @@ function sheetFor() { return ui.sheet.type === 'flag' ? flagSheet() : ui.sheet.t
 
 // Re-render on store changes unless the user is typing.
 function typing() { var a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); }
-window.addEventListener('online', function () { if (ui.ready) { render(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(insRecoverFailed)(); } });
+window.addEventListener('online', function () { if (ui.ready) { render(); quiet(St.nudgeInbox)(); quiet(recoverClips)(); quiet(durableSweep)(); quiet(jrnlFlush)(); quiet(insRecoverFailed)(); } });
 window.addEventListener('offline', function () { if (ui.ready) render(); });
 St.on(function () {
   if (pendingRoute && ui.ready && S.session && S.couple) { var pr = pendingRoute; pendingRoute = null; guard(applyRoute)(pr); }
@@ -6751,7 +6761,7 @@ var ACT = {
   notifoff: function () { ui.notif = false; render(); St.kv.set(notifKey(), '1'); },
   mode: function (m) { ui.mode = m; render(); },
   pwshow: function () { ui.pwShow = !ui.pwShow; render(); },
-  signin: guard(async function () { await St.signIn(ui.d.email, ui.d.password); ui.d = {}; render(); guard(recoverClips)(); guard(durableSweep)(); }),
+  signin: guard(async function () { await St.signIn(ui.d.email, ui.d.password); ui.d = {}; render(); quiet(recoverClips)(); quiet(durableSweep)(); }),
   signup: guard(async function () { await St.signUp(ui.d.email, ui.d.password); ui.d = {}; render(); }),
   signout: guard(async function () { await St.signOut(); ui.route = 'home'; ui.stack = []; ui.d = {}; ui.clips = []; render(); }),
   create: guard(async function () {
@@ -8081,17 +8091,17 @@ window.cycleNative = {
   // Live transcript while recording (shell 5+; older shells never call it). Display only, patched in place.
   speechText: function (text) { if (ui.rec) { ui.rec.stitch = ui.rec.stitch || { done: '', prev: '' }; ui.rec.live = C.liveStitch(ui.rec.stitch, text); livePaint(); } },
   speechError: function (msg) { var talk = ui.rec && ui.rec.field === 'talk', vm = ui.rec && ui.rec.field === 'vm', kept = stopRec(); if (talk && ui.talk) { ui.talk.listen = false; render(); } if (vm && ui.vm) render(); showErr(plain(new Error(msg))); return kept.then(function () { return recoverClips(true); }).catch(function (e) { St.logErr('speech error', e); }); }, // stopping releases the file, so it is saved here or by the orphan sweep
-  foreground: function () { St.retryPush(); St.abortInflight(); guard(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv().then(St.fightPoints); guard(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)(); }
+  foreground: function () { St.retryPush(); St.abortInflight(); quiet(St.flushComplaints)(); if (S.session) { St.sync(); St.pullPriv().then(St.fightPoints); quiet(St.nudgeInbox)(); } render(); checkNotif(); checkUpdate(); quiet(recoverClips)(); quiet(durableSweep)(); quiet(jrnlFlush)(); quiet(St.drainUpsetAnswers)(); }
 };
 Object.keys(window.cycleNative).forEach(function (k) { window.cycleNative[k] = nativeEntry(window.cycleNative[k]); });
 
 // ---- boot --------------------------------------------------------------------------------------------------------------
-St.boot().then(function () { St.shellVersion().then(function (n) { ui.shell = n; if (ui.ready) render(); }); return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); guard(St.flushComplaints)(); guard(St.nudgeInbox)(); guard(recoverClips)(); guard(durableSweep)(); guard(jrnlFlush)(); guard(St.drainUpsetAnswers)();
+St.boot().then(function () { St.shellVersion().then(function (n) { ui.shell = n; if (ui.ready) render(); }); return St.hasNative ? St.native.lockGet() : false; }).then(function (lockOn) {  ui.lockOn = lockOn; ui.ready = true; if (location.hash) { urlPush = false; urlN = window.history.state && window.history.state.n || 0; urlApply(location.hash, window.history.state && window.history.state.stack); } render(); window.cycleNative.ready(); St.native.ready(); checkNotif(); checkUpdate(); quiet(St.flushComplaints)(); quiet(St.nudgeInbox)(); quiet(recoverClips)(); quiet(durableSweep)(); quiet(jrnlFlush)(); quiet(St.drainUpsetAnswers)();
   // No realtime channel: poll while visible (cursor-based, so a quiet poll is 9 tiny GETs), plus the
   // 15s repaint that moves countdowns and promotes a held item to "ready".
   setInterval(function () { if (document.visibilityState === 'visible' && S.session) St.sync(); }, 5000);
   setInterval(function () { if (!typing()) render(); }, 15000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { commitIgnore(true); guard(talkHalt)(); if (ui.vm) guard(vmClose)(); guard(finishRec)(false); } if (document.visibilityState === 'visible') { window.cycleNative.foreground(); if (ui.ready) guard(insRecoverFailed)(); } });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { commitIgnore(true); guard(talkHalt)(); if (ui.vm) guard(vmClose)(); guard(finishRec)(false); } if (document.visibilityState === 'visible') { window.cycleNative.foreground(); if (ui.ready) quiet(insRecoverFailed)(); } });
 }).catch(function (e) {
   // Boot failed (unreadable storage, bridge error). Say so instead of leaving a blank page; storage is left exactly as found.
   console.error('cycle boot failed:', e);

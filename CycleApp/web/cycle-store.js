@@ -257,9 +257,11 @@ var CycleStore = (function () {
     catch (e) { if (e instanceof TypeError || e.name === 'AbortError') e.offline = true; throw e; }
     finally { clearTimeout(timer); inflight.delete(ctl); }
   }
+  // A link that drops while the reply is still arriving fails the body read, after netFetch has returned: that is offline too.
+  function cutOff(e) { if (netDown(e)) e.offline = true; throw e; }
   async function gotrue(path, body) {
     var r = await netFetch(cfg.supabaseUrl + '/auth/v1' + path, { method: 'POST', headers: { apikey: cfg.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, true);
-    var j = await r.json();
+    var j = await r.json().catch(cutOff);
     if (!r.ok) {
       var err = new Error(j.msg || j.error_description || j.message || 'auth failed ' + r.status);
       err.status = r.status;
@@ -337,7 +339,7 @@ var CycleStore = (function () {
     // revoked elsewhere). ensureFresh only looks at that clock, so without this the phone retried the dead token forever.
     // Refresh once (unless another caller already swapped the token) and retry once; a second 401 surfaces as usual.
     if (r.status === 401 && S.session) { if (S.session.access_token === used) await forceRefresh(); r = await go(); }
-    var text = await r.text();
+    var text = await r.text().catch(cutOff);
     if (!r.ok) {
       var err = new Error(method + ' ' + path.split('?')[0] + ' ' + r.status + ' ' + text);
       err.status = r.status; err.body = text; err.where = method + ' ' + path.split('?')[0]; throw err;
@@ -692,14 +694,18 @@ var CycleStore = (function () {
       // Only fetch's own network failure is "offline"; a TypeError from our code is a bug and shows.
       // !S.session: the failure signed the person out (dead refresh token on web); the sign-in screen is the signal, and
       // a "Couldn't sync" bar under it would be stale.
-      if (!err || err.offline || !S.session) { S.syncError = null; S.syncErrorStatus = null; }
-      else { S.syncError = err.message; S.syncErrorStatus = err.status || null; console.error('cycle sync failed:', err); logErr('sync', err); }
+      if (!err || err.offline || !S.session) { S.syncError = null; S.syncErrorStatus = null; S.syncErrorAt = null; }
+      else { S.syncError = err.message; S.syncErrorStatus = err.status || null; S.syncErrorAt = S.syncErrorAt || Date.now(); S.syncWillPass = !!err.badReply || err.status >= 500 || err.status === 429 || err.status === 408; console.error('cycle sync failed:', err); logErr('sync', err); }
     } finally {
       S.syncing = false; persist(); emit(); reschedule();
       if (S.couple) registerPush();
       if (syncAgain) { syncAgain = false; scheduleSync(); }
     }
   }
+  // Sync runs every 5 s, so a busy server or a captive portal usually clears by itself: it is only worth a bar after SYNC_BLIP_MS of
+  // nothing but failures. A refusal (4xx) or a bug of ours will not pass and shows at once.
+  var SYNC_BLIP_MS = 30000;
+  function syncBlip() { return !!S.syncErrorAt && S.syncWillPass && Date.now() - S.syncErrorAt < SYNC_BLIP_MS; }
   // One-time: the intensities this phone kept in S.priv.fights (before ratings were shared) become fight_ratings rows, so the
   // partner's chart can use them. Runs after a pull so only fights the server knows are sent; `ratingsUploaded` makes it never repeat.
   function uploadOwnRatings() {
@@ -997,6 +1003,8 @@ var CycleStore = (function () {
   }
   // Offline and timeouts are routine here: the record simply stays queued and is counted.
   function netDown(e) { return e instanceof TypeError || e.name === 'AbortError'; }
+  // The same by the browser's own wording, for work that runs our code too: a TypeError from a bug in it must still be logged.
+  function lostLink(e) { return !!e && (!!e.offline || e.name === 'AbortError' || (e instanceof TypeError && /^(Load failed|Failed to fetch|network error|cancelled|The network connection was lost|The Internet connection appears|The request timed out)/i.test(e.message))); }
   function canBox() { return !!(cfg.boxUrl && S.session && (typeof navigator === 'undefined' || navigator.onLine !== false)); }
   // The box refuses a body over 5 MB whole, naming nothing, so a batch that large would be retried forever with everything behind it
   // stuck. At most 200 records or about 1 MB, and always at least one.
@@ -1333,7 +1341,7 @@ var CycleStore = (function () {
       await ensureFresh();
       var r = await fetch(cfg.boxUrl + '/nudges/inbox', { headers: { Authorization: 'Bearer ' + S.session.access_token } });
       if (r.status !== 200) return;
-      var body; try { body = await r.json(); } catch (e) { throw new Error('nudgeInbox: unreadable body'); } // never the parser's message: it can quote the text
+      var body; try { body = await r.json(); } catch (e) { if (netDown(e)) throw e; throw new Error('nudgeInbox: unreadable body'); } // never the parser's message: it can quote the text
       var changed = false;
       body.nudges.forEach(function (n) {
         if (S.priv.nudgeImported[n.id]) return;
@@ -2229,6 +2237,6 @@ var CycleStore = (function () {
     S: S, boot: boot, on: on, emit: emit, uuid: uuid, me: me, partner: partner, myMember: myMember, list: list, get: get,
     signUp: signUp, signIn: signIn, signOut: signOut, createCouple: createCouple, joinCouple: joinCouple,
     kv: kv, sync: sync, syncNow: syncNow, insert: insert, patch: patch, upsert: upsert, savePriv: savePriv, native: native, creds: creds, reschedule: reschedule,
-    nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, fightJournal: fightJournal, fightPoints: fightPoints, dueAfter: dueAfter, answerAfter: answerAfter, saveAfter: saveAfter, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, keepRecording: keepRecording, uploadClip: uploadClip, clipDone: clipDone, clipDiscard: clipDiscard, checkin: checkin, countBacked: countBacked, privDelete: privDelete, journal: journal, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken, clipRelease: clipRelease, clipTake: clipTake, clipLet: clipLet, dismissLost: dismissLost, clipRestore: clipRestore, shellVersion: shellVersion
+    lostLink: lostLink, syncBlip: syncBlip, nativeUpdateAvailable: nativeUpdateAvailable, updateRequired: updateRequired, cacheInstallUrl: cacheInstallUrl, openInstall: openInstall, talk: talk, ins: ins, checkins: checkins, fightJournal: fightJournal, fightPoints: fightPoints, dueAfter: dueAfter, answerAfter: answerAfter, saveAfter: saveAfter, followups: followups, nudgeInbox: nudgeInbox, upsetSuggest: upsetSuggest, upsetAnswer: upsetAnswer, drainUpsetAnswers: drainUpsetAnswers, transcribe: transcribe, keepRecording: keepRecording, uploadClip: uploadClip, clipDone: clipDone, clipDiscard: clipDiscard, checkin: checkin, countBacked: countBacked, privDelete: privDelete, journal: journal, importOrphans: importOrphans, strandedClips: strandedClips, complain: complain, flushComplaints: flushComplaints, flushSignoutReports: flushSignoutReports, canTalk: !!cfg.boxUrl, api: api, logErr: logErr, errLogText: errLogText, deadLetterText: deadLetterText, dismissDeadLetter: dismissDeadLetter, retryPush: retryPush, abortInflight: abortInflight, notSent: notSent, rawExport: rawExport, persistNow: persistNow, persist: persist, hasNative: hasNative, backup: backup, pullPriv: pullPriv, setPushToken: setPushToken, clipRelease: clipRelease, clipTake: clipTake, clipLet: clipLet, dismissLost: dismissLost, clipRestore: clipRestore, shellVersion: shellVersion
   };
 })();

@@ -124,7 +124,10 @@ describe('job tabs (webkit)', { skip: !haveWebkit }, () => {
     await page.evaluate(() => CycleStore.sync()); await wait(page, 300);
     assert.equal(posts(sent), first, 'no hammering during the backoff');
     assert.ok(await page.evaluate(() => CycleStore.S.syncError), 'the failure is still reported while backing off');
-    assert.ok(await page.locator('.errbar').count(), 'error bar stays up');
+    assert.equal(await page.textContent('.off'), 'Offline', 'the unsent write shows at once');
+    assert.equal(await page.locator('.errbar').count(), 0, 'a fresh server failure has no bar yet');
+    await page.evaluate(() => { CycleStore.S.syncErrorAt -= 31000; return CycleStore.sync(); });
+    assert.ok(await page.locator('.errbar').count(), 'one that lasts does');
     const cap = await page.evaluate(() => { CycleStore.S.pushFails = 30; CycleStore.retryPush(); return CycleStore.sync().then(() => CycleStore.S.pushNextAt - Date.now()); });
     assert.ok(cap <= 30000, 'wait ' + cap);
     // foreground
