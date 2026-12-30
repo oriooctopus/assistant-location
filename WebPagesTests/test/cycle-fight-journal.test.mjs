@@ -163,7 +163,10 @@ for (const [name, type] of Object.entries(engines)) describe(name, () => {
     assert.equal(await page.locator('.fd .lab', { hasText: /Journal|Just me/ }).count(), 0);
     const pv = await stored(page, 'priv.' + UID);
     assert.equal(Object.keys(pv.fightJournal || {}).length, 0);
-    assert.deepEqual(reqs.filter((r) => r.method !== 'GET' && r.method !== 'OPTIONS'), []);
+    // The app's own backup calls go on as usual; none of them may carry anything about the journal.
+    const sent = reqs.filter((r) => r.method !== 'GET' && r.method !== 'OPTIONS');
+    assert.deepEqual(sent.filter((r) => !/^https:\/\/box\.test\/(durable\/checkin|priv\/records)$/.test(r.url)), []);
+    assert.doesNotMatch(sent.map((r) => r.body).join(''), /journal/i);
     assert.deepEqual((await stored(page, 'shared.' + UID)).outbox, []);
     assert.equal(await page.evaluate(() => (document.body.textContent + Object.values(localStorage).join('')).includes('fight-journal:')), false, 'the 404 surfaced as an error');
     await context.close();
