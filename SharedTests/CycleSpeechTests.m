@@ -689,7 +689,7 @@
     NSDictionary *started = [self send:bridge cmd:@"speech.start" args:@{}];
     [bridge pageWillReload];
     XCTAssertNil([speech valueForKey:@"recorder"]);
-    XCTAssertEqualObjects(awake, (@[@YES, @NO]));
+    XCTAssertEqualObjects(awake, (@[@NO, @YES, @NO])); // the first NO is -start closing whatever ran before
     NSArray *orphans = [self send:bridge cmd:@"speech.orphans" args:@{}];
     XCTAssertEqualObjects([orphans valueForKey:@"id"], @[started[@"id"]]);
 }
