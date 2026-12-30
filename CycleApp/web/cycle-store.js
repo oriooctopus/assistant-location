@@ -150,7 +150,7 @@ var CycleStore = (function () {
   var ORDER = { nudge_sends: 'created_at', fight_vents: 'created_at', talkthrough_events: 'created_at' };
   var S = { session: null, couple: null, members: [], rows: {}, cursors: {}, outbox: [], done: [], priv: null, syncError: null, syncing: false,
     // Writes the server permanently refused, kept whole (never deleted automatically) so the person can read and export the text.
-    deadLetters: [], errLog: [], sent: [], privDel: {}, notBacked: 0, missing: 0, lost: [], persistError: null, loaded: false, pushFails: 0, pushNextAt: 0, pushErr: null };
+    deadLetters: [], errLog: [], sent: [], privDel: {}, notBacked: 0, missing: 0, items: [], persistError: null, journalError: null, clipsError: null, loaded: false, pushFails: 0, pushNextAt: 0, pushErr: null };
   SHARED.forEach(function (t) { S.rows[t] = {}; });
   var listeners = [];
   function emit() { listeners.forEach(function (f) { f(); }); }
@@ -193,6 +193,7 @@ var CycleStore = (function () {
     S.session = stored;
     return true;
   }
+  var countSig = '';
   async function persistNow() {
     clearTimeout(persistTimer);
     try {
@@ -210,6 +211,9 @@ var CycleStore = (function () {
       await Promise.all(jobs);
       if (S.persistError) { S.persistError = null; emit(); }
       if (uid && S.loaded && S.priv) journalSoon();
+      // A queued or refused entry came or went: the count and its rows follow.
+      var sig = S.outbox.length + ':' + S.deadLetters.length;
+      if (uid && S.loaded && sig !== countSig) { countSig = sig; countBacked().catch(function (e) { console.error('cycle count failed:', e); }); }
     } catch (e) {
       console.error('cycle persist failed:', e);
       if (!S.persistError) { S.persistError = 'Not saved'; emit(); }
@@ -363,8 +367,15 @@ var CycleStore = (function () {
     migrateAffirmations();
     S.loaded = true;
     // Recordings an older page left carry no owner: they are this account's, and stay so after a switch.
-    if ((await clipsGet()).some(function (c) { return !c.uid; })) await clipsChange(function (q) { return q.map(function (c) { return c.uid ? c : Object.assign(c, { uid: uid }); }); });
-    await journal(); // first run seeds the private records from the document as it stands
+    // Neither write may stop the app opening: the data is already loaded, so a full disk or a damaged ledger is shown and
+    // nothing is overwritten.
+    // Each has its own flag: a journal write that then works must not hide that the recordings could not be written.
+    try {
+      if ((await clipsGet()).some(function (c) { return !c.uid; })) await clipsChange(function (q) { return q.map(function (c) { return c.uid ? c : Object.assign(c, { uid: uid }); }); });
+    } catch (e) { S.clipsError = 'Not saved'; logErr('load', e); emit(); }
+    try {
+      await journal(); // first run seeds the private records from the document as it stands
+    } catch (e) { S.journalError = 'Not saved'; logErr('load', e); emit(); }
   }
   // One-time: the self-set affirmations become Me nudges (oldest first, so they keep their order), then
   // the field is deleted so this never runs twice.
@@ -460,7 +471,7 @@ var CycleStore = (function () {
     // Persist first: edits typed in the last 50ms sit in the debounce timer, and clearing state below would lose them.
     await persistNow();
     cancelAllNotifications(); backupAllowed = null; pushRegistered = null;
-    S.loaded = false; S.deadLetters = []; S.sent = []; S.privDel = {}; S.notBacked = 0; S.missing = 0; S.lost = [];
+    S.loaded = false; S.deadLetters = []; S.sent = []; S.privDel = {}; S.notBacked = 0; S.missing = 0; S.items = []; S.journalError = null; S.clipsError = null;
     insC = null; // another account on this device must not see Oliver's cached chats
     S.session = null; S.couple = null; S.members = []; S.outbox = []; S.done = []; S.priv = null;
     SHARED.forEach(function (t) { S.rows[t] = {}; }); S.cursors = {};
@@ -546,7 +557,7 @@ var CycleStore = (function () {
   // Every op has an id (k) and only the tab that queued it changes it (v counts those changes). A tab that writes the blob, or
   // is about to send, first takes over what the others queued, and drops what they already sent (done: ids sent or refused).
   // `waited`: the write did not leave when it was made (offline, box failing, or a relaunch), so others may have edited since.
-  function queueOp(o) { o.k = uuid(); o.v = 0; if (!navigator.onLine || S.pushErr) o.waited = true; S.outbox.push(o); }
+  function queueOp(o) { o.k = uuid(); o.v = 0; o.q = Date.now(); if (!navigator.onLine || S.pushErr) o.waited = true; S.outbox.push(o); }
   function finished(id) { S.done.push(id); if (S.done.length > 500) S.done.splice(0, S.done.length - 500); }
   function applyOp(o) {
     var rows = S.rows[o.table];
@@ -737,7 +748,7 @@ var CycleStore = (function () {
   function dismissDeadLetter(id) {
     var i = S.deadLetters.findIndex(function (d) { return d.id === id; });
     if (i < 0) throw new Error('dismissDeadLetter: no not-sent entry ' + id);
-    S.deadLetters.splice(i, 1); finished(id); persist(); emit();
+    S.deadLetters.splice(i, 1); S.items = S.items.filter(function (x) { return x.id !== id; }); S.notBacked = S.items.length; finished(id); persist(); emit();
   }
 
   // ---- writes -------------------------------------------------------------------------
@@ -845,7 +856,7 @@ var CycleStore = (function () {
   // otherwise a fresh phone would "clear" everyone else's entries by seeding its own emptiness.
   function flatten(doc, copy) {
     var out = {};
-    function put(path, v) { if (v !== undefined && (!hollow(v) || (copy[path] && copy[path].j !== null))) out[path] = JSON.stringify(v); }
+    function put(path, v) { if (v !== undefined && (v === false || v === 0 || !hollow(v) || (copy[path] && copy[path].j !== null))) out[path] = JSON.stringify(v); }
     Object.keys(doc).forEach(function (k) {
       var v = doc[k];
       if (k === 'fightJournal' || k === 'savedAt' || v === undefined) return;
@@ -866,7 +877,11 @@ var CycleStore = (function () {
   }
   // Appends a record for every path that differs from the journaled copy. A path that is merely ABSENT is never a deletion:
   // a blank or half-loaded document looks exactly like that. Only privDelete (a person removing something) makes one.
-  function diffInto(j, doc, seeding) {
+  // Drafts change on every keystroke and each record carries the whole text, so a draft gets a new record at most every
+  // DRAFT_MS (20 minutes of typing was 1.3 MB of history, rewritten on every pass). The text itself is already on disk in
+  // the document; only its copy to the server waits. `all` skips the wait: the page is closing, or a pull is about to merge.
+  var DRAFT_MS = 10000, draftTimer = 0;
+  function diffInto(j, doc, seeding, all) {
     var now = Date.now(), at = seeding ? doc.savedAt || 0 : now, cur = flatten(doc, j.copy);
     // A document with nothing in it, where the journal holds entries, is a failed load and not a person's edit: record nothing.
     if (!Object.keys(S.privDel).length && Object.keys(cur).every(function (p) { return /#order$/.test(p) || hollow(JSON.parse(cur[p])); }) &&
@@ -879,9 +894,17 @@ var CycleStore = (function () {
       if (deleted) rec.deleted = true;
       if (seeding) rec.seed = true;
       j.rec.push(rec);
-      j.copy[path] = { j: deleted ? null : json, at: when, seq: j.seq };
+      j.copy[path] = { j: deleted ? null : json, at: when, seq: j.seq, q: now };
     }
-    Object.keys(cur).forEach(function (path) { if (!j.copy[path] || j.copy[path].j !== cur[path]) add(path, cur[path]); });
+    var due = Infinity, wait = cfg.draftMs === undefined ? DRAFT_MS : cfg.draftMs;
+    Object.keys(cur).forEach(function (path) {
+      var had = j.copy[path];
+      if (had && had.j === cur[path]) return;
+      if (!all && !seeding && had && had.j !== null && /^drafts\//.test(path) && now - had.q < wait) due = Math.min(due, had.q + wait);
+      else add(path, cur[path]);
+    });
+    clearTimeout(draftTimer);
+    if (due !== Infinity) draftTimer = setTimeout(journalSoon, due - now);
     Object.keys(S.privDel).forEach(function (path) {
       Object.keys(j.copy).forEach(function (p) { if ((p === path || p.indexOf(path + '/') === 0) && !(p in cur) && j.copy[p].j !== null) add(p, null, true); });
     });
@@ -897,7 +920,11 @@ var CycleStore = (function () {
         var key = privjKey(), raw = await kv.get(key), j = raw ? JSON.parse(raw) : { seq: 0, copy: {}, rec: [], cursor: null };
         var res = await fn(j, !raw);
         var next = JSON.stringify(j);
-        if (next !== raw) await kv.set(key, next);
+        if (next !== raw) {
+          try { await kv.set(key, next); }
+          catch (e) { S.journalError = 'Not saved'; emit(); throw e; }
+          if (S.journalError) { S.journalError = null; emit(); }
+        }
         return res === undefined ? j : res;
       };
       return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request('cycle.privj', work) : work();
@@ -905,11 +932,18 @@ var CycleStore = (function () {
     privTail = run.catch(function () {});
     return run;
   }
-  function journal() {
+  function journal(all) {
     return journalChange(function (j, fresh) {
-      j.rec = j.rec.filter(function (r) { return !r.held || r.held > Date.now() - KEEP_MS; });
-      diffInto(j, S.priv, fresh);
+      diffInto(j, S.priv, fresh, all);
+      prune(j);
     }).then(countBacked);
+  }
+  // Held records go after 30 days. A held draft goes as soon as a newer held one of the same draft exists. A record the
+  // server has not named is never dropped.
+  function prune(j) {
+    var newest = {};
+    j.rec.forEach(function (r) { if (r.held) newest[r.path] = Math.max(newest[r.path] || 0, r.seq); });
+    j.rec = j.rec.filter(function (r) { return !r.held || (r.held > Date.now() - KEEP_MS && !(/^drafts\//.test(r.path) && r.seq < newest[r.path])); });
   }
   var journalTimer = 0;
   // Debounced: drafts change on every keystroke, and the diff can run late without losing anything (the document is already on disk).
@@ -931,39 +965,50 @@ var CycleStore = (function () {
   function netDown(e) { return e instanceof TypeError || e.name === 'AbortError'; }
   function canBox() { return !!(cfg.boxUrl && S.session && (typeof navigator === 'undefined' || navigator.onLine !== false)); }
   // Sends unnamed records; frees only the ids in `held`. Resolves true when the server has the records route.
-  var sending = null;
+  // A failed send is tried again on its own timer (doubling up to 5 minutes), as well as on foreground and `online`: nothing
+  // else may happen on this phone for days.
+  var sending = null, sendTimer = 0, sendWait = 0;
   function sendPriv() {
     if (sending) return sending;
+    clearTimeout(sendTimer);
+    var failed = false;
     sending = (async function () {
       try {
         var uid = me(), owner = await ownerGet();
-        if (!canBox() || owner === '0') return false;
+        if (owner === '0') return false;
+        if (!canBox()) { failed = !!cfg.boxUrl && !!S.session; return false; }
         // null until the person's data has loaded: nothing to send then, but the empty batch below still tells which server this is.
         var j = await journal2();
         await ensureFresh();
         var acct = await myAccount();
-        var body;
+        var body, tried = {}, refused = false;
+        var unsent = function (x) { return !x.held && !tried[x.id]; };
         // An account not yet known to be the backup one asks with an empty batch first, so nothing private leaves this phone
         // before the server has said yes. It also finds an old server (404) without a pull having run.
         for (var known = owner === '1' && !!j; ; known = true) {
-          var batch = known ? j.rec.filter(function (r) { return !r.held; }).slice(0, 200) : [];
+          var batch = known ? j.rec.filter(unsent).slice(0, 200) : [];
           if (me() !== uid) return false; // signed out meanwhile: these are not the new account's to send
           var r = await boxFetch('/priv/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ install: acct.install, highestSeq: known ? j.seq : 0,
             records: batch.map(function (x) { return { id: x.id, seq: x.seq, path: x.path, value: x.value, deleted: x.deleted, at: x.at }; }) }) });
           if (r.status === 403) { backupAllowed = false; await ownerSet(false); return false; }
           if (r.status === 404) return 'old';
-          if (!r.ok) return false;
-          body = await jsonOf(r);
-          if (!body || !Array.isArray(body.held)) return false;
-          if (known) break;
-          await ownerSet(true);
-          if (!j) return false;
+          body = r.ok ? await jsonOf(r) : null;
+          if (!body || !Array.isArray(body.held)) { failed = true; return false; }
+          if (!known) { await ownerSet(true); if (!j) return false; continue; }
+          batch.forEach(function (x) { tried[x.id] = true; if (body.held.indexOf(x.id) < 0) refused = true; });
+          j = await journalChange(function (now) { now.rec.forEach(function (x) { if (!x.held && body.held.indexOf(x.id) >= 0) x.held = Date.now(); }); });
+          if (!j || !j.rec.some(unsent)) break;
         }
-        await journalChange(function (now) { now.rec.forEach(function (x) { if (!x.held && body.held.indexOf(x.id) >= 0) x.held = Date.now(); }); });
         await countBacked();
-        return true;
-      } catch (e) { if (!netDown(e)) logErr('priv send', e); return false; }
-    })().finally(function () { sending = null; });
+        failed = refused;
+        return !refused;
+      } catch (e) { failed = true; if (!netDown(e)) logErr('priv send', e); return false; }
+    })().finally(function () {
+      sending = null;
+      if (!failed) { sendWait = 0; return; }
+      sendWait = Math.min(sendWait ? sendWait * 2 : cfg.privRetryMs || 5000, 300000);
+      sendTimer = setTimeout(sendPriv, sendWait);
+    });
     return sending;
   }
   function journal2() { return journalChange(function (j, fresh) { diffInto(j, S.priv, fresh); }); }
@@ -1026,7 +1071,7 @@ var CycleStore = (function () {
     await ownerSet(true);
     var at = remote.savedAt || 0, flat = flatten(remote, {});
     var j = await journalChange(function (now, fresh) {
-      diffInto(now, S.priv, fresh);
+      diffInto(now, S.priv, fresh, true);
       var records = Object.keys(flat).map(function (path) { return { path: path, value: JSON.parse(flat[path]), at: at, seq: 0 }; });
       // Old pages compare savedAt to decide whose copy wins, so the merged document is at least as new as what went into it.
       S.priv.savedAt = Math.max(S.priv.savedAt || 0, at);
@@ -1048,7 +1093,7 @@ var CycleStore = (function () {
         if (!body || !Array.isArray(body.records)) { if (g.status === 404) await pullDocument(); else if (!g.ok) console.error('cycle pull failed: HTTP ' + g.status); return; }
         await ownerSet(true);
         await journalChange(function (j, fresh) {
-          diffInto(j, S.priv, fresh); // what was typed since the last journal pass is a local change, not something to overwrite
+          diffInto(j, S.priv, fresh, true); // what was typed since the last journal pass is a local change, not something to overwrite
           if (mergeRecords(j, body.records)) merged();
           j.cursor = body.cursor;
         });
@@ -1485,7 +1530,7 @@ var CycleStore = (function () {
     clipsTail = run.catch(function () {}); // the caller gets the error; the next change still runs
     return run;
   }
-  function clipsChange(fn) { return queued(async function () { await durableSet(clipsKey, JSON.stringify(fn(await clipsGet()))); }); }
+  function clipsChange(fn) { return queued(async function () { await durableSet(clipsKey, JSON.stringify(fn(await clipsGet()))); S.clipsError = null; }); }
   async function ledger() {
     var raw = await kv.get(ledgerKey);
     if (raw) return JSON.parse(raw);
@@ -1553,19 +1598,32 @@ var CycleStore = (function () {
   // native error already ended it: its file is left for the orphan sweep). The clip is in clipsInflight until the caller lets go.
   async function stopSave(meta) {
     var rec, t = take;
-    try { rec = await native.speechStop(); } finally { recLive = false; }
-    take = null;
-    if (!rec) return null;
+    // The take is over whatever stop answers. A failed stop ("No audio") keeps the file on the phone for recovery, so a later
+    // Cancel must not report its number cancelled; speech.ledger says what became of it.
+    try { rec = await native.speechStop(); } finally { recLive = false; take = null; }
+    if (!rec) {
+      // Nothing back is not a loss when recovery already took this recording (an interrupted one it listed and acked).
+      if (!t || !t.nid) return null;
+      var had = ((await ledger()).placed || {})[t.nid] || (await clipsGet()).some(function (c) { return c.nid === t.nid; });
+      return had ? { dup: true } : null;
+    }
     if (rec.id) nativeHeld[rec.id] = true; // before any await: the orphan sweep must not take this file as its own
     try {
       var shell = await shellVersion(), saved = true;
-      t = t || {};
       // Recovery may already have this recording (same id): one clip, one upload, one insert. Already saved or being
       // worked on: recovery's. Saved and idle: this stop takes it over, under the number it already has.
       var led = rec.id ? await ledger() : null;
       if (led && led.placed && led.placed[rec.id]) { await ackNative(rec.id); return { dup: true }; }
+      // A stop with no take open (the page was reloaded) still sends the number's install: from the open take on disk, else
+      // the shell's ledger. Unknown (unreadable ledger) leaves the clip unnumbered, and the upload numbers it.
+      if (shell >= 7 && !(t && t.install)) {
+        t = (led && led.open.filter(function (o) { return o.nid === rec.id; })[0]) || null;
+        if (!t) try { t = { seq: rec.seq, install: (await bridge('speech.ledger')).install }; } catch (e) { logErr('speech ledger', e); }
+      }
+      t = t || {};
+      var named = shell < 7 || !!t.install;
       meta.id = newId();
-      var clip = { id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur, go: meta.go, clip: t.clip || (shell >= 7 ? rec.id : undefined), seq: t.seq || rec.seq, install: t.install, uid: t.uid || me(), at: Date.now() };
+      var clip = { id: meta.id, nid: rec.id, audio: rec.audio, mime: rec.mime, field: meta.field, key: meta.key, dur: meta.dur, go: meta.go, clip: t.clip || (shell >= 7 && named ? rec.id : undefined), seq: named ? t.seq || rec.seq : undefined, install: t.install, uid: t.uid || me(), at: Date.now() };
       clipsInflight[meta.id] = true;
       var dup = false;
       try {
@@ -1632,7 +1690,9 @@ var CycleStore = (function () {
     if (shell < 4) return;
     // Shell 7 lists without audio and hands files over one at a time, so a long backlog never sits in one reply.
     var orphans = shell >= 7 ? await bridge('speech.orphans', { list: true }) : await native.speechOrphans();
-    var nled = shell >= 7 && orphans.length ? await bridge('speech.ledger') : null;
+    // A ledger that cannot be read is unknown, not empty: the orphans are still uploaded, and none is acked early.
+    var nled = null;
+    if (shell >= 7 && orphans.length) try { nled = await bridge('speech.ledger'); } catch (e) { logErr('speech ledger', e); }
     for (var i = 0; i < orphans.length; i++) {
       if (recLive) return; // a recording began while the list was fetched and may be in it
       // One unreadable file must not hold back the ones behind it. It stays on the shell's disk for the next pass.
@@ -1648,7 +1708,7 @@ var CycleStore = (function () {
     if (led.placed && led.placed[o.id]) { await ackNative(o.id); return; }
     // Shell 7 is acked as soon as the audio is in kv (it moves the file to its kept folder, deleting nothing). A receipted
     // clip is the exception: ack plus receipt starts the shell's delete clock, so that ack waits for the words (clipDone).
-    var ackNow = shell >= 7 && !nled.clips.some(function (n) { return n.id === o.id && n.state === 'receipted'; });
+    var ackNow = !!nled && !nled.clips.some(function (n) { return n.id === o.id && n.state === 'receipted'; });
     var saved = (await clipsGet()).filter(function (c) { return c.nid === o.id; })[0];
     if (saved) { if (shell < 7 || (ackNow && !saved.placed)) await ackNative(o.id); return; }
     // Shell 7 names the file at start. Older ones do not, so the one take left open is the one that was interrupted.
@@ -1656,12 +1716,17 @@ var CycleStore = (function () {
     if (t && t.uid !== me()) return;
     var to = t && t.key ? t : target;
     if (!to) return; // no surface to put words in yet: stays on the shell's disk
-    var got = shell >= 7 ? await bridge('speech.orphanRead', { id: o.id }) : o;
+    // A shell without list mode hands the audio back in the list itself, with no number on it.
+    var got = o.audio ? o : await bridge('speech.orphanRead', { id: o.id });
+    var seq = o.seq, install = o.install;
+    if (seq === undefined && nled) { var n = nled.clips.filter(function (c) { return c.id === o.id; })[0]; if (n) { seq = n.seq; install = nled.install; } }
+    // null = recorded by shell 6, or its ledger was set aside: upload it anyway, under a number the page gives it.
+    var named = seq != null && install != null;
     var isNew = false;
     await clipsChange(function (q) {
       if (nativeHeld[o.id] || q.some(function (c) { return c.nid === o.id; })) return q;
       isNew = true;
-      return q.concat({ id: newId(), nid: o.id, audio: got.audio, mime: got.mime, field: to.field, key: to.key, at: o.at || Date.now(), clip: t ? t.clip : shell >= 7 ? o.id : undefined, seq: t ? t.seq : o.seq, install: t ? t.install : o.install, uid: me() });
+      return q.concat({ id: newId(), nid: o.id, audio: got.audio, mime: got.mime, field: to.field, key: to.key, at: o.at || Date.now(), clip: t ? t.clip : named ? o.id : undefined, seq: t ? t.seq : named ? seq : undefined, install: t ? t.install : named ? install : undefined, uid: me() });
     });
     if (t && isNew) await ledgerChange(function (l) { l.open = l.open.filter(function (x) { return x.clip !== t.clip; }); });
     if (isNew && (shell < 7 || ackNow)) await ackNative(o.id);
@@ -1717,7 +1782,8 @@ var CycleStore = (function () {
   async function receipt(id) {
     var c = (await clipsGet()).filter(function (x) { return x.id === id; })[0];
     if (!c) return;
-    if (await shellVersion() >= 7) { if (c.nid) await bridge('speech.receipt', { id: c.nid }); }
+    // A clip with no shell id (saved by an older shell) has no shell file to age out: keep our own copy.
+    if (await shellVersion() >= 7 && c.nid) await bridge('speech.receipt', { id: c.nid });
     else await queued(async function () {
       var kept = JSON.parse((await kv.get(keptKey)) || '[]').filter(function (x) { return x.freedAt > Date.now() - KEEP_MS && x.clip !== c.clip; });
       await durableSet(keptKey, JSON.stringify(kept.concat(Object.assign({}, c, { freedAt: Date.now() }))));
@@ -1757,7 +1823,9 @@ var CycleStore = (function () {
         var n = nativeLed.clips[i];
         var owner = ((await ledger()).owners || {})[n.id];
         if (n.state === 'cancelled' || n.state === 'waiting' || (nativeLed.missing || []).indexOf(n.seq) >= 0 || have[n.id] || (owner && owner !== me()) || !wanted(n.id, n.seq)) continue;
-        var got = await native.speechKeptRead(n.id);
+        var got;
+        // One unreadable file must not stop the rest; its number stays reported missing.
+        try { got = await native.speechKeptRead(n.id); } catch (e) { logErr('recall', e); continue; }
         kept.push({ id: newId(), nid: n.id, audio: got.audio, mime: got.mime, clip: n.id, seq: n.seq, install: install, uid: me(), at: Date.now() });
       }
     }
@@ -1766,9 +1834,11 @@ var CycleStore = (function () {
   }
   // A number whose file is gone with no record of why stays a gap: listed for the person, never sent as cancelled. A
   // dismissal only takes it off this phone's screen and count; the server keeps reporting it missing.
-  function dismissLost(seq) {
-    S.lost = S.lost.filter(function (x) { return x !== seq; }); emit(); // the row goes on this frame
-    return ledgerChange(function (led) { var d = led.dismissed || (led.dismissed = {}); (d[led.lost.install] || (d[led.lost.install] = [])).push(seq); }).then(countBacked);
+  // `install` is a recording's install, or 'priv' for a private-entry number.
+  function dismissLost(install, seq) {
+    S.items = S.items.filter(function (x) { return !(x.install === install && x.seq === seq); });
+    S.notBacked = S.items.length; emit(); // the row goes on this frame
+    return ledgerChange(function (led) { var d = led.dismissed || (led.dismissed = {}); (d[install] || (d[install] = [])).push(seq); }).then(countBacked);
   }
   // Reports what this phone has to the box, so a recording or entry that never arrived shows as a hole. Sent on every open,
   // foreground and reconnect, even with nothing waiting. Resolves true when something was put back for upload.
@@ -1786,9 +1856,16 @@ var CycleStore = (function () {
         for (var u = 0; u < unnumbered.length; u++) await numbered(unnumbered[u]);
         acct = await myAccount();
         var led = await ledger(), clips = (await clipsGet()).filter(mine);
-        var nativeLed = shell >= 7 ? await bridge('speech.ledger') : null;
+        var nativeLed = null;
+        // Unreadable = unknown: nothing is claimed about the shell's numbers, and the last known losses stay listed.
+        if (shell >= 7) try { nativeLed = await bridge('speech.ledger'); } catch (e) { logErr('speech ledger', e); }
         // Recorded before the server is asked, so the row shows offline too.
-        if (nativeLed) { await ledgerChange(function (l) { l.lost = { install: nativeLed.install, seqs: nativeLed.missing || [] }; }); await countBacked(); }
+        if (nativeLed) { await ledgerChange(function (l) {
+          // Whose each shell number is: one folder serves the whole phone, and the other account's are not this one's missing.
+          var owned = {};
+          nativeLed.clips.forEach(function (c) { if ((l.owners || {})[c.id]) owned[c.seq] = l.owners[c.id]; });
+          l.lost = { install: nativeLed.install, seqs: nativeLed.missing || [], owned: owned };
+        }); await countBacked(); }
         var installs = nativeLed && acct.highestSeq === 0 && !(await kv.get(privjKey())) ? [] : [acct.install];
         if (nativeLed) installs.push(nativeLed.install);
         var version = null, v = await fetch('version.json', { cache: 'no-store' }).catch(function (e) { if (netDown(e)) return null; throw e; });
@@ -1821,36 +1898,60 @@ var CycleStore = (function () {
     })().finally(function () { checking = null; });
     return checking;
   }
-  // "N not backed up": everything that has waited over 10s for the server to name it, plus numbers the server says it never
-  // got and this phone is not already counting.
+  // "N not backed up" and the Not sent screen are one list (S.items): a row per thing that has waited over 10s for the server
+  // to name it, per refused entry, and per number the server or the shell says is gone that this phone is not holding.
   var COUNT_AFTER_MS = 10000, countTimer = 0;
   async function countBacked() {
     if (!me()) return;
-    var now = Date.now(), n = 0, soonest = Infinity, missing = 0;
-    var clips = await clipsGet(), led = JSON.parse((await kv.get(ledgerKey)) || 'null');
-    var raw = await kv.get(privjKey()), owner = await ownerGet() === '1';
-    clips = clips.filter(mine);
-    var waits = clips.filter(function (c) { return !c.held; }).map(function (c) { return c.at || +String(c.id).split('-')[0]; })
-      .concat(owner && raw ? JSON.parse(raw).rec.filter(function (r) { return !r.held; }).map(function (r) { return r.q; }) : []);
-    waits.forEach(function (t) { if (now - t >= (cfg.countAfterMs === undefined ? COUNT_AFTER_MS : cfg.countAfterMs)) n++; else soonest = Math.min(soonest, t); });
-    Object.keys(led ? led.replies : {}).forEach(function (install) {
-      if (led.replies[install].uid !== me()) return;
-      var rep = led.replies[install], here = clips.filter(function (c) { return c.install === install && !c.held && inRanges(c.seq, rep.missing); }).length;
-      var gone = (led.cancelled[install] || []).concat((led.dismissed || {})[install] || []).filter(function (s) { return inRanges(s, rep.missing); }).length;
-      missing += Math.max(0, (rep.missingCount || 0) - here - gone);
-    });
-    // The shell's own vanished numbers show at once; those the server already flags are in `missing` above.
-    var lost = [];
-    if (led && led.lost) {
-      var dismissed = (led.dismissed || {})[led.lost.install] || [], rl = led.replies[led.lost.install];
-      lost = led.lost.seqs.filter(function (s) { return dismissed.indexOf(s) < 0; });
-      missing += lost.filter(function (s) { return !(rl && rl.uid === me() && inRanges(s, rl.missing)); }).length;
+    var now = Date.now(), grace = cfg.countAfterMs === undefined ? COUNT_AFTER_MS : cfg.countAfterMs, soonest = Infinity;
+    function waited(t) { if (!t || now - t >= grace) return true; soonest = Math.min(soonest, t); return false; }
+    var clips = (await clipsGet()).filter(mine), led = JSON.parse((await kv.get(ledgerKey)) || 'null');
+    var raw = await kv.get(privjKey()), owner = await ownerGet() === '1', j = owner && raw ? JSON.parse(raw) : null;
+    var items = [], dismissed = (led && led.dismissed) || {};
+    clips.forEach(function (c) { if (!c.held && waited(c.at || +String(c.id).split('-')[0])) items.push({ kind: 'voice', id: c.id }); });
+    if (j) {
+      var waits = {};
+      j.rec.forEach(function (r) { if (!r.held) (waits[r.path] || (waits[r.path] = [])).push(r); });
+      Object.keys(waits).forEach(function (path) {
+        var order = /^(.*)#order$/.exec(path);
+        // A list's order record travels with its entries: one row for the entry, not a second for the order.
+        if (order && Object.keys(waits).some(function (p) { return p.indexOf(order[1] + '/') === 0; })) return;
+        if (waited(Math.min.apply(null, waits[path].map(function (r) { return r.q; })))) {
+          var last = waits[path][waits[path].length - 1];
+          items.push({ kind: 'priv', path: path, value: last.value, deleted: !!last.deleted, at: last.at });
+        }
+      });
     }
-    var lostChanged = String(S.lost) !== String(lost);
-    S.lost = lost;
+    S.outbox.forEach(function (o) { if (waited(o.q)) items.push({ kind: 'outbox', op: o }); });
+    S.deadLetters.forEach(function (d) { items.push({ kind: 'refused', id: d.id, entry: d }); });
+    // Recording numbers with nothing behind them. A clip still here is the same recording, so it is listed once, above.
+    var gone = {};
+    function missingVoice(install, seq) {
+      if ((dismissed[install] || []).indexOf(seq) >= 0 || (led.cancelled[install] || []).indexOf(seq) >= 0) return;
+      var owned = led.lost && led.lost.install === install && led.lost.owned;
+      if (owned && owned[seq] && owned[seq] !== me()) return;
+      if (clips.some(function (c) { return c.install === install && c.seq === seq && !c.held; })) return;
+      gone[install + ':' + seq] = { kind: 'missing', install: install, seq: seq };
+    }
+    function each(ranges, fn) { (ranges || []).forEach(function (r) { for (var n = r[0]; n <= r[1]; n++) fn(n); }); }
+    Object.keys(led ? led.replies : {}).forEach(function (install) {
+      var rep = led.replies[install];
+      if (rep.uid !== me()) return;
+      each(rep.missing, function (n) { missingVoice(install, n); });
+      // The server's private-entry gaps, less the ones this phone still has a record for (those are sent again).
+      if (j && rep.priv) each(rep.priv.missing, function (n) {
+        if ((dismissed.priv || []).indexOf(n) < 0 && !j.rec.some(function (r) { return r.seq === n; })) gone['priv:' + n] = { kind: 'pmissing', install: 'priv', seq: n };
+      });
+    });
+    // The shell's own vanished numbers show at once.
+    if (led && led.lost) led.lost.seqs.forEach(function (n) { missingVoice(led.lost.install, n); });
+    var missing = Object.keys(gone).map(function (k) { return gone[k]; });
+    items = items.concat(missing);
     clearTimeout(countTimer);
-    if (soonest !== Infinity) countTimer = setTimeout(countBacked, soonest + (cfg.countAfterMs === undefined ? COUNT_AFTER_MS : cfg.countAfterMs) - now + 50);
-    if (lostChanged || S.notBacked !== n + missing || S.missing !== missing) { S.notBacked = n + missing; S.missing = missing; emit(); }
+    if (soonest !== Infinity) countTimer = setTimeout(countBacked, soonest + grace - now + 50);
+    var changed = JSON.stringify(S.items) !== JSON.stringify(items);
+    S.items = items; S.notBacked = items.length; S.missing = missing.length;
+    if (changed) emit();
   }
   // ---- local notifications -----------------------------------------------------------------
   // Everything the shell must have scheduled is derived from state on every change; ids that
@@ -2046,10 +2147,10 @@ var CycleStore = (function () {
     // The chat cache is read before the first paint: a reload on a chat's address draws that chat at once, and a paint
     // without the cache threw, which also skipped the recovery of kept voice notes.
     if (s) { S.session = s; await loadUserData(s.user.id); await insLoad(); pullPriv().then(fightPoints); }
-    countBacked();
+    countBacked().catch(function (e) { S.journalError = 'Not saved'; logErr('count', e); emit(); });
     window.addEventListener('online', function () { retryPush(); pullPriv(); sync(); fightPoints(); flushSignoutReports().catch(function (e) { console.error('cycle sign-out report failed:', e); }); });
     // iOS can kill a backgrounded page without any later event: flush the 50ms debounce the moment the page leaves the screen.
-    function flush() { if (S.session) persistNow().then(journal).catch(function () {}); }
+    function flush() { if (S.session) persistNow().then(function () { return journal(true); }).catch(function () {}); }
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') flush();

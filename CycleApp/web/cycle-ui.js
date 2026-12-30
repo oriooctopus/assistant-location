@@ -24,7 +24,7 @@ var ui = {
   // doneOpen: the To-dos Done section is expanded. Starts false on every launch so Open is all the tab shows; kept in memory only,
   // since remembering an open Done would bring back the long list this exists to hide.
   todoSeg: 'todo', remView: 'lib', fz: null, fr: '1m', fmenu: false, fpick: null, notesOpen: null, doneOpen: false,
-  fcBusy: {}, fcFor: null, updPrev: 0, updShown: 30, updOpen: -1, clips: [], clipRetry: null, ntier: 'esme', tip: false, nid: null, nedit: null, nfor: 'esme', sendId: null
+  fcBusy: {}, fcFor: null, updPrev: 0, updShown: 30, updOpen: -1, clips: [], clipRetry: null, dhold: {}, ntier: 'esme', tip: false, nid: null, nedit: null, nfor: 'esme', sendId: null
 };
 // Minutes after submitting during which the author can still fix a to-do or a delivered ask, (the owner still sees Edited on the row).
 // 15 is a guessed starting value (no measurement of how long typos take to notice); change it here only.
@@ -563,7 +563,7 @@ function phone(cls, inner, o) {
   o = o || {};
   if (inner.indexOf('class="vclip"') < 0 && ui.route !== 'deadletters') inner += clipsHtml(); // a kept clip shows Retry / Discard on whatever screen owns it
   var band = o.band === false ? '' : '<div class="band" aria-hidden="true"></div>';
-  var dl = S.deadLetters.length, shown = ui.err || S.persistError || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
+  var dl = S.deadLetters.length, shown = ui.err || S.persistError || S.journalError || S.clipsError || (S.syncError && plain({ message: S.syncError, status: S.syncErrorStatus }, 'sync'));
   // Refused writes sit in S.deadLetters until the person reads/exports them; the bar opens that list when nothing more urgent shows.
   // Dismissing the not-sent bar hides it until a newer refused write arrives; the list stays reachable from More.
   var dlNew = dl && S.deadLetters[dl - 1].id !== localStorage.getItem('cycle.dlHid');
@@ -573,7 +573,7 @@ function phone(cls, inner, o) {
   ui.errShown = err; // what the X hides (actions only get their data-a argument, not the element)
   var off = !navigator.onLine || (S.outbox && S.outbox.length) ? '<span class="off' + (o.band === false ? ' nb' : '') + '">Offline</span>' : '';
   return '<div class="phone ' + cls + (o.tab === false ? ' nt' : '') + '"><div class="scr">' + band + off + (S.notBacked && ui.route !== 'deadletters' && ui.route !== 'auth' ? '<div class="nbk" data-a="deadletters" role="button">' + S.notBacked + ' not backed up</div>' : '') + '<div class="status"></div><main>' + inner + '</main></div>' + (o.pin || '') +
-    (o.tab === false ? '' : tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err ? '<div class="errbar' + (o.sheet ? ' top' : '') + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
+    (o.tab === false ? '' : tabbar(tabFor(ui.route))) + (o.sheet || '') + (ui.upd && String(ui.upd) !== localStorage.getItem('cycle.updHid') ? '<div class="updbar' + (ui.updIn ? ' in' : '') + '" data-a="upd" style="--t:-' + ((Date.now() - ui.updT) % 28800) + 'ms"><span><i class="udot"></i>New version</span><span class="ubtn">Install</span><span class="bx" data-a="updhide" aria-label="Dismiss"></span></div>' : '') + (err && !o.sheet && !ui.sheet ? '<div class="errbar' + (dlBar ? ' dlb' : '') + '" role="alert"' + (dlBar ? ' data-a="deadletters"' : '') + '>' + '<span>' + esc(err) + '</span><span class="bx" data-a="' + (dlBar ? 'dlhide' : 'errhide') + '" aria-label="Dismiss"></span></div>' : '') + '</div>';
 }
 function tabbar(active) {
   // Badge: open to-dos the partner created for me (what an Ask turns into).
@@ -897,23 +897,66 @@ function clipsHtml() {
   }).join('') + '</section>';
 }
 // Bare "0:42 · 3:41pm": length when known (clips imported from the shell have none) and when it was recorded (the id starts with that time).
-function clipLabel(c) {
-  var t = fmtTime(c.at || +String(c.id).split('-')[0]);
-  return c.dur == null ? t : Math.floor(c.dur / 60) + ':' + ('0' + (c.dur % 60)).slice(-2) + ' \u00b7 ' + t;
+function clipTime(c) { return fmtTime(c.at || +String(c.id).split('-')[0]); }
+function clipLabel(c) { return (c.dur ? durText(c.dur) + ' \u00b7 ' : '') + clipTime(c); }
+// A recording's name on the Not sent screen and its discard sheet: where it was recorded, then length and time, so he can tell which one he is discarding.
+var CLIP_PLACE = { fight: 'New fight', insights: 'Ask', therapy: 'Therapy', newch: 'New challenge', todo: 'To-do', tododetail: 'To-do', note: 'Note', chlog: 'Challenge log', upset: 'Still upset', upsetdetail: 'Still upset', nudgenew: 'Nudge', nudgein: 'Nudge', talkthrough: 'Talk through', gripe: 'Complaint', ck: 'Check-in', still: 'Still upset', issuenew: 'Issue', toask: 'To ask' };
+var CLIP_FIELD = { more: 'Note', vchg: 'What changed', vent: 'Vent', cmt: 'Comment' };
+function clipPlace(c) {
+  if (c.field === 'ins_msg') return 'Ask';
+  var p = String(c.key || '').split(':');
+  if (p[0] === 'fightdetail') {
+    var mk = S.rows.fight_markers[p[1]];
+    return ['Fight' + (mk ? ' ' + fmtDay(C.localDay(C.ms(mk.at), tz())) : ''), CLIP_FIELD[c.field]].filter(Boolean).join(' \u00b7 ');
+  }
+  return CLIP_PLACE[p[0]] || 'Voice note';
 }
-// The same pair on the Not sent screen, one card per waiting recording.
-function clipCards() {
-  return S.lost.map(function (seq) {
-    return '<div class="card"><p class="meta">Voice note &middot; Missing &middot; No. ' + seq + '</p><p><span class="lnk" data-a="lostdismiss:' + seq + '">Dismiss</span></p></div>';
-  }).join('') + ui.clips.map(function (c) {
-    var spin = ui.clipRetry === c.id;
-    return '<div class="card"><p class="meta">Voice note &middot; ' + clipLabel(c) + '</p><div class="pair"><span class="save' + (spin ? ' busy' : '') + '" data-a="clipretry:' + c.id + '">' + (spin ? '<span class="spin"></span>' : 'Retry') + '</span><span class="ghost" data-a="clipdrop:' + c.id + '">Discard</span></div></div>';
+function clipName(c) { return clipPlace(c) + ' \u00b7 ' + clipLabel(c); }
+// A typed entry's name: its first words, what kind of thing it is, and when.
+var KIND = { drafts: 'Draft', vents: 'Vent', fight_markers: 'Fight', fight_notes: 'Fight note', todos: 'To-do' };
+function firstWords(v) {
+  if (typeof v === 'string') return /^[0-9a-f-]{16,}$|^\d{4}-\d\d-\d\d/i.test(v) ? '' : v.trim();
+  if (!v || typeof v !== 'object') return '';
+  var keys = ['text', 'body', 'note', 'title'].filter(function (k) { return k in v; }).concat(Object.keys(v).filter(function (k) { return !/^(id|uid|by|at|d_at)$|_id$|_at$|_by$/.test(k); }));
+  for (var i = 0; i < keys.length; i++) { var t = firstWords(v[keys[i]]); if (t) return t; }
+  return '';
+}
+function typedName(table, value, at) {
+  var t = firstWords(value);
+  return [t.length > 40 ? t.slice(0, 40).trim() + '\u2026' : t, KIND[table] || table.replace(/_/g, ' '), at ? fmtTime(new Date(at).getTime()) : ''].filter(Boolean).join(' \u00b7 ');
+}
+// One Not sent row: the name, then its controls as icons on the same line.
+function nsRow(kind, name, controls, below) {
+  return '<div class="card" data-kind="' + kind + '"><div class="nsr"><p class="nsl">' + esc(name) + '</p>' + controls + '</div>' + (below || '') + '</div>';
+}
+function clipRow(c) {
+  var spin = ui.clipRetry === c.id, on = ui.playing === c.id;
+  return nsRow('voice', clipName(c), ibtn('recplay:' + c.id, on ? 'i-stop' : 'i-play', on ? 'Stop' : 'Play') +
+    (spin ? '<span class="ibtn" role="progressbar" aria-label="Retrying"><span class="spin"></span></span>' : ibtn('clipretry:' + c.id, 'i-regen', 'Retry')) +
+    ibtn('clipdrop:' + c.id, 'i-trash', 'Discard'));
+}
+// The rows add up to the "N not backed up" pill: one row per item counted (S.items).
+function notSentRows() {
+  return S.items.map(function (it) {
+    if (it.kind === 'voice') { var c = ui.clips.filter(function (x) { return x.id === it.id; })[0]; return c ? clipRow(c) : ''; }
+    if (it.kind === 'missing') return nsRow('missing', 'Voice note \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:' + it.install + ':' + it.seq, 'i-x', 'Dismiss'));
+    if (it.kind === 'pmissing') return nsRow('pmissing', 'Entry \u00b7 Missing \u00b7 No. ' + it.seq, ibtn('lostdismiss:priv:' + it.seq, 'i-x', 'Dismiss'));
+    if (it.kind === 'priv') return nsRow('priv', typedName(it.path.split('/')[0], it.deleted ? 'Deleted' : it.value, it.at), '');
+    if (it.kind === 'outbox') return nsRow('outbox', typedName(it.op.table, it.op.row || it.op.patch, it.op.q), '');
+    var d = it.entry;
+    return nsRow('refused', typedName(d.entry.table, d.entry.row || d.entry.patch, d.at), ibtn('dldismiss:' + d.id, 'i-x', 'Dismiss'),
+      '<p class="meta">' + esc(d.entry.op) + ' &middot; ' + esc(d.error) + ' &middot; ' + esc(fmtStamp(d.at)) + '</p><pre>' + esc(JSON.stringify(d.entry.row || d.entry.patch, null, 1)) + '</pre>');
   }).join('');
+}
+// Recordings the server already has but whose words are not here yet: not counted, still retryable.
+function heldRows() {
+  var held = ui.clips.filter(function (c) { return c.held; });
+  return held.length ? '<p class="lab">Not transcribed</p>' + held.map(clipRow).join('') : '';
 }
 function clipDropSheet() {
   var c = ui.clips.filter(function (x) { return x.id === ui.sheet.id; })[0];
   if (!c) return '';
-  return sheet('cf', '<div class="bsh"><h3>Discard voice note?</h3><span class="x" data-a="sheet:close">&#x2715;</span></div><p class="ask">' + clipLabel(c) + '</p>' +
+  return sheet('cf', '<div class="bsh"><h3>Discard voice note?</h3><span class="x" data-a="sheet:close">&#x2715;</span></div><p class="ask">' + esc(clipName(c)) + '</p>' +
     '<div class="acts"><div class="save" data-a="clipdropgo:' + c.id + '">Discard</div><div class="ghost" data-a="sheet:close">Keep</div></div>');
 }
 function sheet(cls, inner, closeA) {
@@ -1465,10 +1508,7 @@ function noteStamp(ms) { return fmtDay(C.localDay(ms, tz())) + ' &middot; ' + fm
 // Writes the server refused, shown as plain text with an export control and a per-entry Dismiss (the only way one is ever removed).
 SCREEN.deadletters = function () {
   return phone('p2 dl', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>Not sent</h2></div></header>' +
-    '<div class="dlist">' + clipCards() + S.deadLetters.map(function (d) {
-      return '<div class="card"><p class="meta">' + esc(d.entry.table) + ' &middot; ' + esc(d.entry.op) + ' &middot; ' + esc(fmtStamp(d.at)) + '</p><p class="meta">' + esc(d.error) + '</p><pre>' + esc(JSON.stringify(d.entry.row || d.entry.patch, null, 1)) + '</pre>' +
-        '<p><span class="lnk" data-a="dldismiss:' + esc(d.id) + '">Dismiss</span></p></div>';
-    }).join('') + '</div>' + (S.deadLetters.length ? '<div class="save" data-a="dlexport">Export</div>' : ''), { sheet: ui.sheet && ui.sheet.type === 'clipdrop' ? clipDropSheet() : '' });
+    '<div class="dlist">' + notSentRows() + heldRows() + '</div>' + (S.deadLetters.length ? '<div class="save" data-a="dlexport">Export</div>' : ''));
 };
 function fmtStamp(iso) { return new Date(iso).toLocaleString(); }
 // Every recording the shell kept in the last 30 days, newest first. Read from the shell each time the screen opens and held only
@@ -1487,7 +1527,7 @@ async function recPlay(id) {
   recAudio.src = VM_SILENT; recAudio.play().catch(function (e) { St.logErr('recording unlock', e); });
   ui.playing = id; render();
   try {
-    var got = await St.native.speechKeptRead(id);
+    var got = ui.clips.filter(function (c) { return c.id === id; })[0] || await St.native.speechKeptRead(id); // a waiting clip has its audio here
     if (ui.playing !== id) return;
     recAudio.src = 'data:' + got.mime + ';base64,' + got.audio;
     await recAudio.play();
@@ -2835,9 +2875,8 @@ function insQHtml(id) {
 // typed words on the queue instead, so they are never lost; the answer may have finished meanwhile, hence the search by add id.
 function insInterject(id, text, conv, m) {
   var add = { id: St.ins.newId(), text: text, at: new Date().toISOString() };
-  draftSent(draftKey()); ui.d.ins_msg = '';
   (m.adds = m.adds || []).push(add);
-  var saved = St.ins.putLocal(conv);
+  var saved = draftMoved(function () { return St.ins.putLocal(conv); });
   render(); insScroll();
   // Not returned from the ACT: the action lock would be held for the POST and drop the next Send.
   saved.then(function () { return St.ins.interject(id, add.id, text); }).catch(function () { return insInterjectFail(id, add); }).catch(function (e) { showErr(plain(e)); });
@@ -4702,7 +4741,7 @@ SCREEN.more = function () {
   function row(label, a) { return '<div class="srow" data-a="' + a + '"><span>' + label + '</span>' + ic('chevr', 'sm') + '</div>'; }
   return phone('p2 s4 ur', '<header class="hd"><div>' + hdBack(backLabel()) + '<h2>More</h2></div></header>' +
     '<section><p class="lab">Truths</p>' + tr + '</section>' +
-    row('Cycle', 'go:cycle') + row('Raise issue', 'go:issues') + row('Dropped', 'go:dropped') + row('Settings', 'go:settings') + (S.deadLetters.length || S.notBacked || ui.clips.length || S.lost.length ? row('Not sent', 'go:deadletters') : ''));
+    row('Cycle', 'go:cycle') + row('Raise issue', 'go:issues') + row('Dropped', 'go:dropped') + row('Settings', 'go:settings') + (S.deadLetters.length || S.notBacked || ui.clips.length || S.items.length ? row('Not sent', 'go:deadletters') : ''));
 };
 
 // What's new: every entry of cycle-updates.js, newest first, 30 at a time (the sentinel loads the next 30), as a bulleted list under one
@@ -5452,6 +5491,7 @@ function saveDraft(k) {
   if (!k) return;
   if (k.indexOf('upset:') === 0) return upWrite();
   if (k.indexOf('fightdetail:') === 0 && typeof ui.d.vchg === 'string' && S.priv.checkinOk) vcMirror(k.slice(12), ui.d.vchg);
+  if (ui.dhold[k] && !String(ui.d.ins_msg || '').trim()) return; // being saved elsewhere (draftMoved): the draft stays until that is done
   var all = S.priv.drafts, had = all[k];
   // Only strings count: a fight's default intensity or an untouched chip is not something typed.
   var has = Object.keys(ui.d).some(function (f) { return typeof ui.d[f] === 'string' && ui.d[f].trim(); });
@@ -5466,6 +5506,16 @@ function saveDraft(k) {
 }
 // A save worked: the draft is spent. Call after validation, while ui.route / ui.sheet still name the surface.
 function draftSent(k) { k = k || draftKey(); if (k && S.priv.drafts[k]) { delete S.priv.drafts[k]; St.persist(); St.privDelete('drafts/' + k); } }
+// The message leaves the box on this frame but its draft is cleared only once `save` has written it elsewhere, so a
+// page killed in between still has the words.
+function draftMoved(save) {
+  var k = draftKey(), raw = ui.d.ins_msg;
+  saveDraft(k);
+  ui.dhold[k] = true; ui.d.ins_msg = '';
+  var saved = save();
+  saved.then(function () { delete ui.dhold[k]; var dr = S.priv.drafts[k]; if (dr && dr.d.ins_msg === raw) draftSent(k); });
+  return saved;
+}
 // A recording whose screen has gone (a notification, back, a closed sheet) is stopped; its words go to the draft it began in.
 // Deferred: this is called from inside render().
 function stopStrayRec() {
@@ -6137,7 +6187,7 @@ var ACT = {
       if (!t) return;
       var cv = St.ins.local(id), lm = cv && cv.messages[cv.messages.length - 1];
       if (!q.held && !q.items.length && !(insStream[id] && insStream[id].regen) && lm && lm.role === 'user' && navigator.onLine !== false) { insInterject(id, t, cv, lm); return; }
-      draftSent(draftKey()); ui.d.ins_msg = ''; insQSet(id, { held: q.held, items: q.items.concat([{ id: St.ins.newId(), text: t }]) }); render(); insScroll(); return;
+      draftMoved(function () { return insQSet(id, { held: q.held, items: q.items.concat([{ id: St.ins.newId(), text: t }]) }); }); render(); insScroll(); return;
     }
     // Not returned: the action lock is held until the promise settles, and this one lasts the whole answer, which would drop the next Send (the queue tap).
     var go = !q.held || !q.items.length ? insAsk(t, false, false, { imgs: true })
@@ -6247,8 +6297,8 @@ var ACT = {
   // The box kills the running claude; the POST that started the answer then ends with the partial saved as Stopped.
   insstop: function () { // what he typed is not lost: it joins the queue, and the queue is held until he sends
     var id = ui.insId, t = String(ui.d.ins_msg || '').trim(), q = insQ(id);
-    if (t) { draftSent(draftKey()); ui.d.ins_msg = ''; q = { held: q.held, items: q.items.concat([{ id: St.ins.newId(), text: t }]) }; }
-    if (q.items.length) insQSet(id, { held: true, items: q.items });
+    var items = t ? q.items.concat([{ id: St.ins.newId(), text: t }]) : q.items, hold = function () { return insQSet(id, { held: true, items: items }); };
+    if (t) draftMoved(hold); else if (items.length) hold();
     render(); insScroll(); return St.ins.stop(id);
   },
   insnew: function () { ui.insGem = null; ui.insId = St.ins.newId(); ui.insFor = null; ui.insNewModel = 'opus'; ui.insMenu = false; ui.insEdit = null; ui.d = {}; render(); },
@@ -6495,8 +6545,8 @@ var ACT = {
     return St.hasNative ? St.native.share({ filename: 'cycle-not-sent.json', text: text }) : St.native.copy(text);
   }),
   // Drops one refused write on the person's tap; once none are left the screen has nothing to show, so it goes back.
-  dldismiss: function (id) { St.dismissDeadLetter(id); if (!S.deadLetters.length && !ui.clips.length && !S.lost.length) back(); else render(); },
-  lostdismiss: function (seq) { var kept = St.dismissLost(+seq); if (!S.deadLetters.length && !ui.clips.length && !S.lost.length) back(); else render(); return kept; },
+  dldismiss: function (id) { St.dismissDeadLetter(id); if (!S.items.length && !ui.clips.length) back(); else render(); },
+  lostdismiss: function (a) { var p = a.split(':'), kept = St.dismissLost(p[0], +p[1]); if (!S.items.length && !ui.clips.length) back(); else render(); return kept; },
   updopen: function (i) { ui.updOpen = ui.updOpen === +i ? -1 : +i; render(); },
   back: back,
   go: function (r) {
@@ -6632,8 +6682,9 @@ var ACT = {
     try { while (recovering) await recovering; await recoverClips(); } finally { ui.clipRetry = null; render(); }
   }),
   qtip: function (k) { ui.sheet = { type: 'qtip', k: k }; render(); },
-  clipdrop: function (id) { ui.sheet = { type: 'clipdrop', id: id }; render(); },
-  clipdropgo: guard(async function (id) { ui.sheet = null; ui.clips = ui.clips.filter(function (c) { return c.id !== id; }); render(); await St.clipDiscard(id); await refreshClips(); }),
+  clipdrop: function (id) { ui.sheet = { type: 'clipdrop', id: id, t: Date.now() }; render(); },
+  // Discard can open under the finger that opened the sheet, so a tap in the first 350ms is the second half of a double tap.
+  clipdropgo: guard(async function (id) { if (Date.now() - ui.sheet.t < 350) return; ui.sheet = null; ui.clips = ui.clips.filter(function (c) { return c.id !== id; }); render(); await St.clipDiscard(id); await refreshClips(); }),
   // Talk: open from a note field (restoring this fight's saved conversation), and the controls inside it.
   talk: guard(async function (field) {
     var fid = talkFid(), key = talkStoreKey(fid), sc = document.querySelector('.scr');

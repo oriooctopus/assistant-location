@@ -346,6 +346,7 @@ test('Discard asks first: Keep leaves the clip, Discard drops it without uploadi
   await page.waitForFunction(() => !document.querySelector('.bs.cf'));
   assert.equal((await kept(page)).length, 1, 'Keep leaves it');
   await page.click('[data-a="clipdrop:1794334226134-a"]');
+  await page.waitForTimeout(400); // the sheet ignores taps for its first 350ms
   await page.click('[data-a="clipdropgo:1794334226134-a"]');
   await page.waitForFunction(() => !document.querySelector('.vclip') && !document.querySelector('.bs.cf'));
   // The row goes on the tap; the clip goes once its number is recorded as cancelled.
@@ -559,8 +560,11 @@ test('reload mid-upload (shell 6): the saved clip is uploaded again', async () =
   const { context, page: first } = await open({ shell: 6 });
   await openFight(first);
   await record(first);
-  delay = 3000;
+  delay = 30000; // never answered to this page: a live answer saves the note instead of leaving a clip behind
+  const sent = first.waitForRequest(/transcribe/);
   await first.click('[data-a="recdone"]');
+  await sent;
+  await first.waitForTimeout(200); // the fake server has read `delay` for it, so resetting it below cannot answer this page
   await first.waitForFunction(() => JSON.parse(localStorage.getItem('cycle:voiceclips') || '[]').length === 1);
   delay = 0; said = 'at dinner';
   const page = await relaunch(context, first);
@@ -648,6 +652,7 @@ test('Discard a saved clip, then Restore it from Recordings: it comes back with 
   status = 500;
   await page.click('[data-a="recdone"]');
   await page.click('[data-a^="clipdrop:"]');
+  await page.waitForTimeout(400); // the sheet ignores taps for its first 350ms
   await page.click('[data-a^="clipdropgo:"]');
   await page.waitForFunction(() => localStorage.getItem('cycle:voiceclips') === '[]');
   assert.equal((await nativeKept(page)).length, 1);

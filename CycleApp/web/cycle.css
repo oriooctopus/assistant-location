@@ -135,7 +135,6 @@ input[type=time].pick{background:none;font-family:inherit;width:auto}
 .bx::before{content:'\00d7'}
 .updbar .bx{color:var(--mu);margin:-6px -6px -6px 0}
 .updbar>span:first-child{flex:1}
-.errbar.top{position:absolute;order:0;left:12px;right:12px;top:calc(var(--st) + 4px);margin:0}
 /* Offline: bare label top right, in the band (dark on pink); on screens without a band it is pink on black. */
 .off{position:absolute;right:22px;top:calc(var(--st) - 10px);z-index:4;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0a0a0a}
 .off.nb{color:var(--pk);top:calc(var(--st) - 4px)}
@@ -1851,4 +1850,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 .dlist{display:flex;flex-direction:column;gap:16px;margin-bottom:24px}
 .dlist .card{border:1.5px solid var(--ln);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;font-size:15px;line-height:1.45}
 .dlist pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:13px}
-.dlist .lnk{display:inline-flex;align-items:center;min-height:44px}
+.dlist .lab{margin:0}
+.nsr{display:flex;align-items:center;gap:12px;min-height:44px}
+.nsr .nsl{flex:1;min-width:0;margin:0;font-weight:700;overflow-wrap:anywhere}
+.nsr .ibtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer}
+.nsr .ibtn svg{width:22px;height:22px}
+.nsr .spin{display:inline-block;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite}
+.vclip .pair + .cm{margin-top:22px}
