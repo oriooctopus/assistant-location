@@ -594,13 +594,14 @@
   .gl-bubble-note.gl-unsent { color: var(--gl-text-dim); }
   .gl-bubble.added { background: rgba(127, 127, 127, 0.18); color: var(--gl-text); border: 1px solid var(--gl-accent); }
   .gl-added-tag { font-size: 11px; color: var(--gl-text-dim); margin-top: 3px; }
-  .gl-queued-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .gl-queued-row { display: flex; align-items: center; gap: 12px; margin-top: 3px; }
   .gl-queued-row .gl-added-tag { margin-top: 0; }
   .gl-send-now {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; min-width: 116px; padding: 0 12px; border-radius: 18px; position: relative;
-    background: none; border: 1px solid var(--gl-accent); color: var(--gl-accent); font: inherit; font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 4px; padding: 0; position: relative;
+    background: none; border: 0; color: var(--gl-accent); font: inherit; font-size: 12px; font-weight: 500; line-height: 16px;
   }
-  .gl-send-now::after { content: ''; position: absolute; inset: -5px 0; } /* 44px to tap */
+  .gl-send-now::after { content: ''; position: absolute; inset: -14px -12px; } /* 44px to tap */
+  .gl-send-now svg, .gl-send-now .gl-working-spin { width: 12px; height: 12px; flex: none; }
   /* Compact view, session busy: the live card under the last message (tools so far, ticking time). */
   .gl-working {
     max-width: min(92%, 420px); padding: 10px 13px; margin-bottom: 14px; border-radius: 16px 16px 16px 4px;
@@ -6632,12 +6633,8 @@
     btn.type = 'button';
     btn.className = 'gl-send-now';
     btn.disabled = !!detail.sendingNow;
-    if (detail.sendingNow) {
-      var spin = document.createElement('span');
-      spin.className = 'gl-working-spin';
-      btn.appendChild(spin);
-    }
-    btn.appendChild(document.createTextNode(detail.sendingNow ? 'Sending\u2026' : 'Send now'));
+    btn.innerHTML = (detail.sendingNow ? '<span class="gl-working-spin"></span>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>') + 'Send now';
     btn.addEventListener('pointerdown', function () { sendNowHeld = true; });
     btn.addEventListener('click', sendQueuedNow);
     return btn;
@@ -6822,8 +6819,8 @@
       appendImagesNote(wrap, m.images);
       var row = document.createElement('div');
       row.className = 'gl-queued-row';
-      row.appendChild(addedTag(Date.parse(m.at), turnStartAt));
       if (busy && i === queued.length - 1) row.appendChild(sendNowBtnEl());
+      row.appendChild(addedTag(Date.parse(m.at), turnStartAt));
       wrap.appendChild(row);
       el.appendChild(wrap);
     });
