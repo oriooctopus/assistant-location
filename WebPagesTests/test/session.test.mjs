@@ -2696,7 +2696,7 @@ test('Send now: under the last queued reply, spins on the tap, posts once, and g
   assert.equal(await page.locator('.gl-bubble.pending').count(), 2);
   assert.equal(await page.locator('.gl-working .gl-working-row').count(), 2, 'the card still lists the calls made before the queued replies');
   const at = await btn.boundingBox();
-  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).className, { x: at.x + at.width / 2, y: at.y + at.height + 3 }), 'gl-send-now', 'the tap area reaches past the outline');
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).className, { x: at.x + at.width / 2, y: at.y + at.height + 13 }), 'gl-send-now', 'the tap area is 44px though the text is small');
   await shot('queued');
 
   let open;
