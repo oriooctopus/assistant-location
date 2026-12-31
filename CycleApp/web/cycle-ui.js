@@ -3012,8 +3012,49 @@ function insMsgHtml(m, i, msgs, busy, regen) {
     ibtn('insfb:' + i + ':+', 'i-up', 'Good', fbOn('+')) + ibtn('insfb:' + i + ':-', 'i-down', 'Bad', fbOn('-')) + fbDots(m, i) + '</div>';
   return (m.thought ? '<div class="thw">' + insThoughtHtml(m.thought, (ui.insTh || {})['T' + ui.insId + '.' + i], 'insth:T' + ui.insId + '.' + i, 'm' + ui.insId + '.' + i + '.') + '</div>' : '') + '<div class="aiw"><div class="im a' + (m.mode === 'upset' ? ' up' : '') + (CycleBlocks.hasBlocks(m.text) ? ' hasbk' : '') + '">' + insBody(m.text, i, sel, m.bstate, false) + '</div>' +
     '<span class="more' + (open ? ' on' : '') + '" data-a="insmore:' + i + '" role="button" aria-label="More" aria-expanded="' + open + '">' + ic('i-more') + '</span></div>' +
-    (open ? row : '') + insLogCard(m) + insFightCtxRows(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
+    (open ? row : '') + insWebRow(m.web) + insLogCard(m) + insFightCtxRows(m) + insFightCard(m) + insCkCard(m) + insVentCard(m) +
     insJobHtml(m, i) + insViewChips(m, last);
+}
+// ---- "From the web": what a background search on the box adds under an answer (msg.web, one per answer version). The row is patched in
+// place: a render() here would take the keyboard from under his typing. Polled while the open chat has a search running, so it also
+// arrives after he left and came back or reopened the app. ----
+function insWebInner(w) {
+  if (w.status === 'searching') return '<div class="iws"><i class="spin"></i><span>Searching the web</span></div>';
+  if (w.status === 'failed') return '<div class="iws"><span>Web search failed</span><span class="txtbtn" data-a="inswebretry:' + w.id + '" role="button">Retry</span></div>';
+  if (w.status !== 'done') return '';
+  return '<div class="iwl">From the web</div>' + w.items.map(function (x) {
+    return '<div class="iwi"><div>' + esc(x.text) + '</div><div class="iwm">' + esc(x.strength) + '</div><span class="iwa" role="link" data-a="weblink:' + esc(x.url) + '">' + esc(new URL(x.url).hostname.replace(/^www\./, '')) + ' \u2197</span></div>';
+  }).join('');
+}
+function insWebRow(w) { return w ? '<div class="iweb" data-web="' + esc(w.id) + '">' + insWebInner(w) + '</div>' : ''; }
+// Every place a chat keeps a search: the shown answer and each of its versions.
+function insWebAll(c) { return ((c && c.messages) || []).reduce(function (a, m) { return a.concat([m], m.vers || []).filter(function (x) { return x.web; }); }, []); }
+// Puts search `id` in state `next` everywhere it is kept and on screen. Text above what he is reading may grow without moving it.
+function insWebSet(chat, id, next) {
+  var c = St.ins.local(chat); insWebAll(c).forEach(function (x) { if (x.web.id === id) x.web = next; });
+  var el = ui.route === 'insights' && ui.insId === chat && app.querySelector('[data-web="' + id + '"]');
+  if (el) {
+    var sc = el.closest('.scr'), was = el.getBoundingClientRect().bottom, above = was <= sc.getBoundingClientRect().top;
+    el.setAttribute('data-web', next.id); el.innerHTML = insWebInner(next);
+    if (above) sc.scrollTop += el.getBoundingClientRect().bottom - was;
+  }
+  return St.ins.putLocal(c);
+}
+var insWebT = null;
+function insWebPoll() {
+  var chat = ui.insId, c = chat && St.ins.local(chat);
+  if (insWebT || !insWebAll(c).some(function (x) { return x.web.status === 'searching'; })) return;
+  insWebT = setTimeout(quiet(async function () {
+    try {
+      if (ui.route !== 'insights' || ui.insId !== chat || navigator.onLine === false) return;
+      var got = insWebAll(await St.ins.peek(chat));
+      for (var x of insWebAll(St.ins.local(chat))) {
+        if (x.web.status !== 'searching' || x.web.retrying) continue;
+        var now = got.find(function (y) { return y.web.id === x.web.id; });
+        if (now && now.web.status !== 'searching') await insWebSet(chat, x.web.id, now.web);
+      }
+    } finally { insWebT = null; if (ui.route === 'insights') insWebPoll(); }
+  }), (window.CYCLE_CONFIG && window.CYCLE_CONFIG.insWebMs) || 4000);
 }
 // ---- Chat as journal (Oliver-only): each of his messages can be saved as a tweet (star). The book button (save to journal, kind ':j')
 // was removed 2026-12-21: only journal -> Together matters to him, not the reverse. The ':j' kind stays in jrnlBtn/the handler/the queue
@@ -3326,6 +3367,7 @@ SCREEN.insights = function () {
   // this it showed the empty-state until a reload. An id not in the list is a brand-new chat and has nothing to fetch.
   var listed = !conv && ui.insId && St.ins.convs().some(function (x) { return x.id === ui.insId; });
   if (ready && (conv ? !conv.local : listed) && ui.insFor !== ui.insId && navigator.onLine !== false && !busy) { ui.insFor = ui.insId; ui.insDsReq = false; reread(conv, function () { return St.ins.refreshOne(ui.insId).then(function () { var lc = St.ins.local(ui.insId); insUpsetSync(lc); insFightSync(lc); render(); insScroll(); }); }); }
+  if (ready && conv) insWebPoll();
   if (ready && conv) { if (ui.insJobsFor !== ui.insId && !conv.local && navigator.onLine !== false) { ui.insJobsFor = ui.insId; quiet(function () { return St.ins.jobs(ui.insId).then(function (r) { insJobsMerge(conv, r.jobs); render(); }); })(); } insJobPoll(); }
   var last = msgs[msgs.length - 1], stuck = !busy && !insFail[ui.insId] && last && last.role === 'user';
   if (ready && stuck && !insAuto[ui.insId] && insAutoDelays().length && navigator.onLine !== false) quiet(function () { return insStuckOpen(ui.insId); })(); // opened on a question the box never answered: look once, retry once
@@ -4481,7 +4523,7 @@ function insScroll() { requestAnimationFrame(function () {
   // 28: his bubble's check badge pokes ~12px above it and needs ~16px clear of the status strip (.status, covered by .sc::before once scrolled).
   sc.scrollTop += mine.getBoundingClientRect().top - sc.getBoundingClientRect().top - document.querySelector('.status').offsetHeight - 28;
 }); }
-function insVer(m) { return { text: m.text, mode: m.mode, model: m.model, stopped: !!m.stopped, sources: m.sources }; }
+function insVer(m) { return { text: m.text, mode: m.mode, model: m.model, stopped: !!m.stopped, sources: m.sources, web: m.web }; }
 // Streams one answer into chat `id`. The first token swaps the spinner for text; `done` saves the answer locally and frees the box at once
 // (the title event can follow it by a few seconds). A failure keeps `p` so Retry can send it again.
 async function insGo(id, p, regen) {
@@ -4507,7 +4549,7 @@ async function insGo(id, p, regen) {
       else if (ev.t === 'done') {
         vmFeed(id, ev.answer, true);
         var conv = St.ins.local(id), at = new Date().toISOString(), nm = { role: 'assistant', text: ev.answer, mode: ev.mode, model: ev.model, stopped: !!ev.stopped, at: at };
-        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.fightCtx) nm.fightCtx = ev.fightCtx; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.ventNudge) nm.ventNudge = ev.ventNudge; if (ev.sources) nm.sources = ev.sources;
+        if (ev.research) { nm.research = ev.research; insJobs[ev.research] = { id: ev.research, status: 'running' }; } if (ev.research_failed) nm.research_failed = true; if (ev.views) nm.views = ev.views; if (ev.view_errors) nm.view_errors = ev.view_errors; if (ev.noted) nm.noted = ev.noted; if (ev.logged) nm.logged = ev.logged; if (ev.fightCtx) nm.fightCtx = ev.fightCtx; if (ev.upsetStart) nm.upsetStart = ev.upsetStart; if (ev.fightStart) nm.fightStart = ev.fightStart; if (ev.checkinOffer) nm.checkinOffer = ev.checkinOffer; if (ev.ventNudge) nm.ventNudge = ev.ventNudge; if (ev.sources) nm.sources = ev.sources; if (ev.web) nm.web = ev.web;
         if (insCount(run.items)) nm.thought = { secs: insSecs(run), items: run.items.filter(insShown).map(function (x) { return { k: x.k, text: x.text.trim() }; }) };
         insSpendImages(conv, ev.images);
         if (regen) { var old = conv.messages[conv.messages.length - 1]; nm.vers = (old.vers || [insVer(old)]).concat([insVer(nm)]); nm.sel = nm.vers.length - 1; conv.messages[conv.messages.length - 1] = nm; } else conv.messages.push(nm);
@@ -6543,11 +6585,21 @@ var ACT = {
   },
   xpgo: function (a) { ui.insXp = ui.insXp || {}; ui.insXp[a] = true; render(); var el = document.querySelector('[data-a="xp:' + a + '"]'); if (el) el.scrollIntoView({ block: 'center' }); },
   xp: function (a) { var k = a.replace(/^-?\d+:/, ''), mi = a.slice(0, a.length - k.length - 1); ui.insXp = ui.insXp || {}; ui.insXp[mi + ':' + k] = !ui.insXp[mi + ':' + k]; if (mi === '-1' && insStream[ui.insId]) insPaint(ui.insId); else render(); },
+  // A web link: Safari on the phone (the shell opens no new windows itself), a new tab in a browser.
+  weblink: function (url) { if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.cycle) St.native.openURL(url); else window.open(url, '_blank', 'noopener'); },
   insver: function (a) {
     var p = a.split(':'), i = +p[0], v = +p[1], id = ui.insId, c = St.ins.local(id), m = c && c.messages[i];
     if (!m || !m.vers || v < 0 || v >= m.vers.length) return;
     m.sel = v; Object.assign(m, insVer(m.vers[v]));
     return St.ins.putLocal(c).then(function () { render(); return insTry('Couldn\u2019t switch version', function () { return St.ins.select(id, i, v); }); });
+  },
+  inswebretry: function (id) {
+    var chat = ui.insId, w = { id: id, status: 'searching', retrying: true };
+    var run = function () {
+      insWebSet(chat, id, w);
+      return St.ins.webRetry(chat, id).then(function (r) { return insWebSet(chat, id, r.web).then(insWebPoll); }, function (e) { insWebSet(chat, id, { id: id, status: 'failed' }); throw e; });
+    };
+    return insTry('Couldn\u2019t search again', run);
   },
   inscopy: function (i) {
     var m = St.ins.local(ui.insId).messages[+i];

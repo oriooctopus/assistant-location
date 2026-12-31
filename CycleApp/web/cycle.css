@@ -1093,6 +1093,10 @@ svg.zoomchart{display:block;width:100%;height:auto;touch-action:pan-y;user-selec
 /* Desktop mouse: answers are drag-selectable too (no touch there, so no clash with the flag hold); chips and buttons inside stay unselectable. */
 @media (hover:hover) and (pointer:fine){.im.a{-webkit-user-select:text;user-select:text;cursor:text}.im.a [data-a],.im.a button,.aiw .more{-webkit-user-select:none;user-select:none;cursor:pointer}}
 .im.a.up{border-color:var(--pk)}
+.iweb{align-self:flex-start;max-width:88%;color:#ddd;font-size:14px;line-height:1.4;overflow-wrap:anywhere}.iweb:empty{display:none}
+.iws{display:flex;align-items:center;gap:10px;color:#bdbdbd;min-height:28px}.iws .spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,46,136,.25);border-top-color:#ff2e88;animation:micspin .7s linear infinite;flex:none}.iws .txtbtn{display:inline-flex;align-items:center;padding:10px 10px 16px;margin:-8px 0 -14px;min-height:0;font-size:14px}
+.iwl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#9a9a9a;margin-bottom:6px}.iwi{border-left:2px solid #333;padding:1px 0 1px 13px;margin-bottom:12px}.iwi:last-child{margin-bottom:0}.iwm{color:#9a9a9a;font-size:13px;margin-top:1px}.iwa{display:inline-block;padding:13px 14px 13px 0;margin:-7px 0 -13px;cursor:pointer;color:#ff8fc0;font-size:13px;text-decoration:underline}
+/* 44px taps (.iwa, .iws .txtbtn) come from padding with a matching negative margin, so they never grow the row. */
 .im.a b{font-weight:700;-webkit-text-stroke:.6px currentColor}.im.a p{margin:0 0 8px}.im.a p:last-child,.im.a ul:last-child,.im.a ol:last-child{margin-bottom:0}
 .im.a ul,.im.a ol{margin:0 0 8px;padding-left:20px}
 .im.a h4{margin:0 0 6px;font-size:16px}

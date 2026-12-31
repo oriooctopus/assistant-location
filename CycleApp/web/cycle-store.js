@@ -1502,6 +1502,7 @@ var CycleStore = (function () {
     interject: function (id, addId, text) { return insBox('POST', '/insights/interject', { conversation_id: id, id: addId, message: text }); },
     pin: function (id, pinned) { return insBox('PATCH', '/insights/conversations/' + id, { pinned: pinned }); },
     setModel: function (id, model) { return insBox('PATCH', '/insights/conversations/' + id, { model: model }); },
+    webRetry: function (id, webId) { return insBox('POST', '/insights/web', { conversation_id: id, id: webId }); },
     select: function (id, index, ver) { return insBox('PATCH', '/insights/conversations/' + id, { select: { index: index, ver: ver } }); },
     search: function (q) { return insBox('GET', '/insights/conversations?q=' + encodeURIComponent(q)).then(function (r) { return Object.assign({}, r, { conversations: insPending(r.conversations) }); }); },
     // Generative-UI blocks. datasets(): the box's precomputed numbers for charts/tables (cached in kv so an offline chat still draws).
