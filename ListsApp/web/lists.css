@@ -168,6 +168,19 @@ ul { list-style: none; margin: 0; padding: 0; }
 .panel .chip.on { background: color-mix(in srgb, var(--accent) 18%, var(--row)); }
 @media (prefers-color-scheme: dark) { .panel .chip { background: var(--chip); } .panel .chip.on { background: color-mix(in srgb, var(--accent) 18%, var(--chip)); } }
 
+/* Swiping a row left: the row slides over a backing that turns solid once letting go would archive. */
+.row.item { touch-action: pan-y; }
+.rows { position: relative; }
+.rows:has(> .swiping) { overflow: hidden; }
+.row.item.swiping { z-index: 1; background: var(--row); }
+.archive-back { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-right: 16px; background: var(--chip); color: var(--dim); font-size: 16px; font-weight: 600; }
+/* Indigo, not --blue: the category bands right above and below are blue and the backing would merge into them. */
+.archive-back.go { background: #5856d6; color: #fff; }
+/* Icon alone until then: a short swipe has no room for the word and would cut it off. */
+.archive-back:not(.go) span:last-child { display: none; }
+.archive-back span { display: inline-flex; }
+.archive-back svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
 /* Item details */
 .modal { background: var(--bg); }
 .modal .nav { margin-top: max(0px, calc(env(safe-area-inset-top, 0px) - 12px)); padding-top: min(12px, env(safe-area-inset-top, 0px)); min-height: calc(64px + min(12px, env(safe-area-inset-top, 0px))); border-radius: 22px 22px 0 0; }

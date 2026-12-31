@@ -88,6 +88,8 @@
     trash: '<path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
     pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 15v6"/>',
+    archive: '<path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/>',
+    restore: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',
     broom: '<path d="M14 3l4 4-5 5M13 12l-8 7 3 2c4-1 7-4 8-8"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -321,29 +323,33 @@
     else if (hold.moved) closeHold();
     else hold.sticky = true;   // lifted in place: the grid stays for a tap
   }
-  // Move the held item and slide every row from where it was, so the item visibly travels to its new band.
-  function pickHeld(categoryId) {
-    var id = hold.id, it = Core.find(state.items, id);
-    closeHold();
-    if (categoryId === Core.categoryOf(state, it).id && !state.sync.pending[id]) return;
+  // Run `change` (which repaints) and slide every surviving row from where it was, so rows visibly travel instead of
+  // jumping. `lead` is the row drawn above the others while it moves, if any.
+  function slideRows(change, lead) {
     function tops() {
       var m = {};
-      Array.prototype.forEach.call(document.querySelectorAll('.row.item[data-id]'), function (e) { m[e.getAttribute('data-id')] = e; });
-      Object.keys(m).forEach(function (k) { m[k] = { el: m[k], top: m[k].getBoundingClientRect().top }; });
+      Array.prototype.forEach.call(document.querySelectorAll('.row.item[data-id]'), function (e) { m[e.getAttribute('data-id')] = { el: e, top: e.getBoundingClientRect().top }; });
       return m;
     }
     var old = tops();
-    ui.flash = { id: id, at: Date.now(), scrolled: false, block: 'nearest' };
-    mutate(function (s) { Core.setCategory(s, id, categoryId); });
+    change();
     var now = tops();
     Object.keys(now).forEach(function (k) {
       var d = old[k] ? old[k].top - now[k].top : 0;
       if (!d) return;
       var el = now[k].el;
-      if (k === id) el.classList.add('moving');
+      if (k === lead) el.classList.add('moving');
       el.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.7,.3,1)' })
         .onfinish = function () { el.classList.remove('moving'); };
     });
+  }
+  // Move the held item to the picked category.
+  function pickHeld(categoryId) {
+    var id = hold.id, it = Core.find(state.items, id);
+    closeHold();
+    if (categoryId === Core.categoryOf(state, it).id && !state.sync.pending[id]) return;
+    ui.flash = { id: id, at: Date.now(), scrolled: false, block: 'nearest' };
+    slideRows(function () { mutate(function (s) { Core.setCategory(s, id, categoryId); }); }, id);
   }
   function holdable(row, id) {
     var g = null;   // this row's touch gesture; g.open stays true after the grid closes, so its release never clicks
@@ -381,6 +387,77 @@
       if (hold) hold.sticky = true;
     });
   }
+  // ------------------------------------------------------------------ swipe a row left to archive it
+  // The row follows the finger over an "Archive" backing; letting go past the threshold archives, short of it the row
+  // springs back. Works from anywhere on the row, the pencil cell included (that is where a right thumb starts).
+  // `archiving` is the swipe on screen, from the first sideways move until its row is gone or back in place.
+  // While it is set, background repaints wait (refresh() marks it stale): a rebuild would yank the row from the finger.
+  var ARCHIVE_MS = 160, archiving = null;
+  function endArchiving(g) {
+    if (archiving !== g) return;   // the screen was replaced mid-swipe: nothing of it is left to clean up
+    archiving = null;
+    g.back.remove(); g.row.classList.remove('swiping'); g.row.style.transform = g.row.style.transition = '';
+    if (g.stale) refresh(false);
+  }
+  function archivable(row, id) {
+    var g = null;
+    function start(p) { g = archiving ? null : { x: p.clientX, y: p.clientY, row: row, on: false, dx: 0 }; }
+    // True once this gesture is a swipe and owns the pointer.
+    function move(p) {
+      if (!g) return false;
+      var dx = p.clientX - g.x, dy = p.clientY - g.y;
+      if (!g.on) {
+        if (hold && hold.open) { g = null; return false; }   // the category grid has the finger
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return false;
+        if (dx > 0 || Math.abs(dx) <= Math.abs(dy)) { g = null; return false; }   // a scroll, or a swipe right
+        closeHold();
+        g.on = true; archiving = g;
+        g.back = h('div', { class: 'archive-back', style: 'top:' + row.offsetTop + 'px;height:' + row.offsetHeight + 'px' }, [h('span', { html: ico('archive') }), h('span', { text: 'Archive' })]);
+        row.parentNode.appendChild(g.back);
+        row.classList.add('swiping');
+      }
+      g.dx = Math.min(0, dx);
+      g.back.classList.toggle('go', past());
+      row.style.transform = 'translateX(' + g.dx + 'px)';
+      return true;
+    }
+    // 120px: just past the 114px the icon and word need, so the label is never cut off when it appears.
+    function past() { return -g.dx > 120; }
+    // Returns true when the gesture was a swipe, so the caller swallows the click.
+    function end(cancelled) {
+      var s = g, go = s && s.on && !cancelled && past();
+      g = null;
+      if (!s || !s.on) return false;
+      if (archiving !== s) return true;
+      if (go) quiet(function (st) { Core.setArchived(st, id, true); });   // saved now; the animation only shows it
+      row.style.transition = 'transform ' + ARCHIVE_MS + 'ms ease-out';
+      row.style.transform = go ? 'translateX(-100%)' : 'none';
+      // A timer, not transitionend: that never fires for a row that is already where it is going, or detached.
+      setTimeout(function () {
+        if (archiving !== s) return;
+        if (go) { s.stale = false; slideRows(function () { endArchiving(s); refresh(true); }); }
+        else endArchiving(s);
+      }, ARCHIVE_MS);
+      return true;
+    }
+    row.addEventListener('touchstart', function (e) { if (e.touches.length === 1) start(e.touches[0]); else end(true); }, { passive: true });
+    row.addEventListener('touchmove', function (e) { if (move(e.touches[0])) e.preventDefault(); }, { passive: false });
+    row.addEventListener('touchend', function (e) { if (end(false)) e.preventDefault(); });   // no click: must not cross the item off
+    row.addEventListener('touchcancel', function () { end(true); });
+    row.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      start(e);
+      function up() {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+        if (!end(false)) return;
+        // The click that follows a mouse drag comes right after pointerup; swallow just that one.
+        document.addEventListener('click', stopClick, true);
+        setTimeout(function () { document.removeEventListener('click', stopClick, true); }, 0);
+      }
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+    });
+  }
+  function stopClick(e) { e.stopPropagation(); e.preventDefault(); }
   function keepFocus(e) { e.preventDefault(); }   // tapping must not drop the keyboard
   function chip(cat, on, pick) {
     return h('button', { class: 'chip' + (on ? ' on' : ''), 'data-cat': cat.id, 'aria-pressed': on ? 'true' : 'false', onclick: function () { pick(cat.id); } },
@@ -513,10 +590,10 @@
   function doneBtn() { return h('button', { class: 'cbtn', html: ico('check'), 'aria-label': 'Done', onclick: back }); }
   function glyph() { return h('span', { class: 'glyph', html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.5 2.5h11a2.5 2.5 0 0 1 2.5 2.5v14a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19V5a2.5 2.5 0 0 1 2.5-2.5z"/><path d="M8 8h8M8 12h8M8 16h8" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>' }); }
   function plural(n) { return n + (n === 1 ? ' item' : ' items'); }
-  // {total, left, crossed} for one list, counting live items only.
+  // {total, left, crossed} for one list, counting the items shown on it.
   function tally(listId) {
     var t = 0, c = 0;
-    state.items.forEach(function (i) { if (i.listId === listId && Core.itemLive(state, i)) { t++; if (i.checked) c++; } });
+    state.items.forEach(function (i) { if (i.listId === listId && Core.itemShown(state, i)) { t++; if (i.checked) c++; } });
     return { total: t, left: t - c, crossed: c };
   }
   function remaining(n, short) {
@@ -733,7 +810,9 @@
           var items = [{ icon: 'pencil', label: 'Rename List', fn: function () { editList(Core.find(state.lists, id)); } },
             { icon: 'tag', label: 'Categories', fn: function () { go({ name: 'cats', listId: id }); } }];
           if (n.crossed) items.push({ icon: 'broom', label: 'Delete Crossed Off Items', armed: 'Delete ' + n.crossed + '?', fn: function () { mutate(function (s) { Core.deleteChecked(s, id); }); } });
-          items.push({ icon: 'trash', label: 'Delete List', armed: n.total ? 'Delete ' + n.total + ' items?' : 'Delete?', fn: function () { back(); mutate(function (s) { Core.deleteList(s, id); }); } });
+          var arch = Core.archivedItems(state, id).length, all = n.total + arch;   // deleting the list takes the archived ones too
+          if (arch) items.push({ icon: 'archive', label: 'Archived', fn: function () { go({ name: 'archived', listId: id }); } });
+          items.push({ icon: 'trash', label: 'Delete List', armed: all ? 'Delete ' + all + ' items?' : 'Delete?', fn: function () { back(); mutate(function (s) { Core.deleteList(s, id); }); } });
           menu(items);
         })];
       },
@@ -772,7 +851,28 @@
       h('button', { class: 'pcell', html: ico('pencil'), 'aria-label': 'Details', onclick: function (e) { e.stopPropagation(); go({ name: 'item', id: it.id }); } })
     ]);
     holdable(row, it.id);
+    archivable(row, it.id);
     return row;
+  }
+
+  // A list's archived items. Tapping one opens its details (history, delete); the arrow puts it back on the list.
+  function archivedScreen(listId) {
+    return {
+      title: 'Archived', bold: true,
+      left: [navBack()],
+      right: function () { return [syncDot()]; },
+      body: function () {
+        var items = Core.archivedItems(state, listId);
+        if (!items.length) return [h('div', { class: 'no-items', text: 'No items' })];
+        return [h('div', { class: 'card topgap' }, items.map(function (it) {
+          return h('div', { class: 'row lrow pick', onclick: function () { go({ name: 'item', id: it.id }); } }, [
+            h('span', { class: 'dot', style: 'background:' + Core.categoryOf(state, it).color }),
+            h('div', { class: 'grow nm', text: it.name }),
+            iconBtn('restore', 'Restore', 'icon-btn blue', function (e) { e.stopPropagation(); mutate(function (s) { Core.setArchived(s, it.id, false); }); })
+          ]);
+        }))];
+      }
+    };
   }
 
   function itemScreen(id) {
@@ -917,6 +1017,7 @@
     if (route.name === 'list') return Core.find(state.lists, route.id) && !Core.find(state.lists, route.id).deleted ? listScreen(route.id) : null;
     if (route.name === 'item') { var i = Core.find(state.items, route.id); return i && !i.deleted ? itemScreen(route.id) : null; }
     if (route.name === 'cats') { var cl = Core.find(state.lists, route.listId); return cl && !cl.deleted ? catsScreen(route.listId) : null; }
+    if (route.name === 'archived') { var al = Core.find(state.lists, route.listId); return al && !al.deleted ? archivedScreen(route.listId) : null; }
     if (route.name === 'settings') return settingsScreen();
     throw new Error('unknown route ' + route.name);
   }
@@ -925,6 +1026,7 @@
   function renderScreen() {
     var app = document.getElementById('app');
     flushAll();   // a sheet or field from the screen being replaced must not lose its text
+    archiving = null;   // a swipe dies with its row
     closeHold(); ui.pick = null;   // neither the category grid nor a chip choice outlives its view
     ui.q = '';   // search never outlives its list screen
     view = build(cur().route);
@@ -969,6 +1071,7 @@
   // while a detail-screen field has focus so it cannot eat what's being typed.
   function refresh(force) {
     if (!view) return;
+    if (!force && archiving) { archiving.stale = true; return; }
     var a = document.activeElement;
     // A deleted target (another device removed it) must close its screen even mid-typing; only a live one waits for the field.
     if (!force && a && a.tagName === 'INPUT' && a.closest('.scroll') && build(cur().route)) return;

@@ -529,3 +529,44 @@ test('lists: a deleted default category counts as unset, and a default must be t
   assert.equal(C.defaultCategory(s, L), null);
   assert.equal(C.addItem(s, L, 'gochujang').categoryId, C.OTHER_ID);
 });
+
+test('lists: archiving takes an item off its list without deleting it; restoring keeps its crossed-off state', () => {
+  const s = C.newState();
+  const a = C.addItem(s, L, 'milk'), b = C.addItem(s, L, 'bread');
+  C.toggle(s, a.id);
+  const before = Object.keys(it(s, a.id)).sort();
+  s.sync.outbox.items = {};
+  C.setArchived(s, a.id, true);
+  assert.ok(s.sync.outbox.items[a.id], 'queued for sync');
+  assert.deepEqual(C.archivedItems(s, L).map((i) => i.id), [a.id]);
+  assert.ok(!JSON.stringify(C.grouped(s, L)).includes(a.id));
+  const binned = C.addItem(s, L, 'eggs');
+  C.setArchived(s, binned.id, true); C.deleteItem(s, binned.id);
+  s.lists.push({ ...cl(s.lists[0]), id: 'list-2' });
+  C.setArchived(s, C.addItem(s, 'list-2', 'tape').id, true);
+  assert.deepEqual(C.archivedItems(s, L).map((i) => i.id), [a.id], 'not a deleted one, not another list\'s');
+  C.setArchived(s, b.id, true);
+  assert.ok(!C.itemCounts(s)[L]);
+  C.reapOrphans(s); C.deleteChecked(s, L);
+  assert.equal(it(s, a.id).deleted, false, 'neither the reaper nor Delete Crossed Off Items may touch an archived item');
+  C.setArchived(s, a.id, false);
+  assert.equal(it(s, a.id).checked, true);
+  assert.deepEqual(Object.keys(it(s, a.id)).sort(), before, 'no leftover key: the server compares records whole');
+  assert.deepEqual(it(s, a.id).history.slice(-2).map((h) => h.what), ['Archived', 'Restored']);
+});
+
+test('lists: adding an archived name restores that item uncrossed; an item on the list wins over an archived one', () => {
+  const s = C.newState();
+  const a = C.addItem(s, L, 'milk');
+  C.setArchived(s, a.id, true);
+  assert.equal(C.suggest(s, 'mil', L)[0].onList, false);
+  C.setArchived(s, a.id, false); C.toggle(s, a.id); C.setArchived(s, a.id, true);
+  assert.equal(C.addItem(s, L, 'Milk').id, a.id);
+  assert.equal(it(s, a.id).archived, undefined);
+  assert.equal(it(s, a.id).checked, false);
+  C.setArchived(s, a.id, true);
+  const { archived, ...rest } = cl(it(s, a.id));
+  s.items.push({ ...rest, id: 'other', checked: true });
+  assert.equal(C.addItem(s, L, 'milk').id, 'other');
+  assert.equal(it(s, a.id).archived, true);
+});

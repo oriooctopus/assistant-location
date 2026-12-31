@@ -137,10 +137,18 @@
     var l = find(state.lists, i.listId);
     return !!l && !l.deleted;
   }
+  // Shown on its list: live and not archived. Every "what is on this list" read uses this, not itemLive;
+  // itemLive stays the test for "still exists", so archiving can never get an item reaped as an orphan.
+  function itemShown(state, i) { return itemLive(state, i) && !i.archived; }
+  // A list's archived items, most recently archived first.
+  function archivedItems(state, listId) {
+    return state.items.filter(function (i) { return i.listId === listId && i.archived && itemLive(state, i); })
+      .sort(function (a, b) { return (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : 1); });
+  }
   function itemCounts(state) {
     var counts = {};
     state.items.forEach(function (i) {
-      if (itemLive(state, i) && !i.checked) counts[i.listId] = (counts[i.listId] || 0) + 1;
+      if (itemShown(state, i) && !i.checked) counts[i.listId] = (counts[i.listId] || 0) + 1;
     });
     return counts;
   }
@@ -149,7 +157,7 @@
   function grouped(state, listId) {
     var cats = liveCategories(state, listId), byCat = {}, checked = [];
     state.items.forEach(function (i) {
-      if (i.listId !== listId || !itemLive(state, i)) return;
+      if (i.listId !== listId || !itemShown(state, i)) return;
       if (i.checked) { checked.push(i); return; }
       var cid = categoryOf(state, i).id;
       (byCat[cid] = byCat[cid] || []).push(i);
@@ -178,7 +186,7 @@
     state.items.forEach(function (i) {
       if (i.listId !== listId) return;
       var k = normName(i.name);
-      if (!i.deleted && !i.checked) onList[k] = true;
+      if (!i.deleted && !i.checked && !i.archived) onList[k] = true;
       var s = stats[k] || (stats[k] = { name: i.name, count: 0, last: 0 });
       s.count++;
       if (i.createdAt >= s.last) { s.last = i.createdAt; s.name = i.name; }
@@ -212,25 +220,26 @@
   function catName(state, id) { var c = find(state.categories, id); return c ? c.name : 'Other'; }
 
   // ---------------- items ----------------
-  // What adding this name would do: the item it reuses (open first, else crossed off), and the category the item
+  // What adding this name would do: the item it reuses (open first, then crossed off, then archived), and the category the item
   // ends up in; categoryId null means unknown, so the AI decides. addItem and the add-mode chips both read this.
   function planAdd(state, listId, name) {
     var key = normName(cleanName(name));
     var dup = state.items.filter(function (i) { return !i.deleted && i.listId === listId && normName(i.name) === key; });
-    var item = dup.filter(function (i) { return !i.checked; })[0] || dup[0];
+    var shown = dup.filter(function (i) { return !i.archived; });
+    var item = shown.filter(function (i) { return !i.checked; })[0] || shown[0] || dup[0];
     if (item) return { item: item, categoryId: categoryOf(state, item).id };
     // A default category takes every unrecognised name straight away, so the AI is only asked on lists without one
     // (it nearly always picks something, which would leave the default unused).
     var r = resolveCategory(state, cleanName(name), listId) || defaultCategory(state, listId);
     return { item: null, categoryId: r ? r.id : null };
   }
-  // Re-adding a name that is already checked unchecks it (what a shopper means);
+  // Re-adding a name that is already checked unchecks it (what a shopper means), one that is archived restores it;
   // re-adding one already on the list returns it unchanged.
   function addItem(state, listId, name) {
     name = cleanName(name);
     if (!name) return null;
     var t = env.now(), plan = planAdd(state, listId, name), cid = plan.categoryId;
-    if (plan.item) { if (plan.item.checked) toggle(state, plan.item.id); return plan.item; }
+    if (plan.item) { setArchived(state, plan.item.id, false); if (plan.item.checked) toggle(state, plan.item.id); return plan.item; }
     var item = {
       id: env.uid(), listId: listId, name: name, note: '', categoryId: cid || OTHER_ID, checked: false,
       createdAt: t, updatedAt: t, deleted: false, history: [{ at: t, what: 'Added' }]
@@ -246,6 +255,17 @@
     if (!i || i.deleted) return null;
     i.checked = !i.checked;
     hist(i, i.checked ? 'Checked' : 'Unchecked');
+    touch(state, 'items', i);
+    return i;
+  }
+  // Archiving takes an item off its list without losing it; crossed-off state is kept for the restore.
+  // The key is removed rather than set to false so a restored record equals one that was never archived (the server
+  // stores it the same way, see validate.mjs).
+  function setArchived(state, id, on) {
+    var i = find(state.items, id);
+    if (!i || i.deleted || !!i.archived === on) return i;
+    if (on) i.archived = true; else delete i.archived;
+    hist(i, on ? 'Archived' : 'Restored');
     touch(state, 'items', i);
     return i;
   }
@@ -275,7 +295,7 @@
     touch(state, 'items', i);
   }
   function deleteChecked(state, listId) {
-    state.items.forEach(function (i) { if (i.listId === listId && i.checked && !i.deleted) deleteItem(state, i.id); });
+    state.items.forEach(function (i) { if (i.listId === listId && i.checked && !i.archived && !i.deleted) deleteItem(state, i.id); });
   }
   // A manual choice also clears the AI-pending flag, so a late AI answer for
   // this item is dropped by applyAI, and teaches `learned` for next time.
@@ -611,7 +631,7 @@
     matchItem: matchItem, MAX_NAME: MAX_NAME, OTHER_ID: OTHER_ID, DEFAULT_LIST_ID: DEFAULT_LIST_ID, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES,
     setEnv: function (o) { if (o.now) env.now = o.now; if (o.uid) env.uid = o.uid; },
     normName: normName, find: find, newState: newState, normalizeLoaded: normalizeLoaded,
-    liveLists: liveLists, itemLive: itemLive, reapOrphans: reapOrphans, liveCategories: liveCategories, listCategories: listCategories, categoryOf: categoryOf, itemCounts: itemCounts,
+    liveLists: liveLists, itemLive: itemLive, itemShown: itemShown, archivedItems: archivedItems, setArchived: setArchived, reapOrphans: reapOrphans, liveCategories: liveCategories, listCategories: listCategories, categoryOf: categoryOf, itemCounts: itemCounts,
     grouped: grouped, suggest: suggest, resolveCategory: resolveCategory, planAdd: planAdd,
     addItem: addItem, toggle: toggle, renameItem: renameItem, setNote: setNote, deleteItem: deleteItem,
     deleteChecked: deleteChecked, setCategory: setCategory, applyAI: applyAI, pendingItems: pendingItems,

@@ -73,7 +73,7 @@ static NSArray<NSDictionary *> *LiveRecords(NSDictionary *state, NSString *key, 
 
 // Why trimmed: the keychain item is read by the widget on every timeline reload and item size is
 // limited in practice, while the full state carries every item's `history`. The widget shows only
-// unchecked live items, so everything else is dropped here.
+// unchecked, unarchived live items, so everything else is dropped here.
 + (NSDictionary *)widgetSnapshotFromState:(NSDictionary *)state error:(NSError **)error {
     id version = state[@"v"];
     if (![version isKindOfClass:NSNumber.class]) {
@@ -91,7 +91,7 @@ static NSArray<NSDictionary *> *LiveRecords(NSDictionary *state, NSString *key, 
     // the widget's decoder sees the same shape whether or not the page set it.
     NSMutableArray *trimmed = [NSMutableArray array];
     for (NSDictionary *item in items) {
-        if ([item[@"checked"] boolValue]) continue;
+        if ([item[@"checked"] boolValue] || [item[@"archived"] boolValue]) continue;
         [trimmed addObject:@{
             @"id": item[@"id"] ?: NSNull.null,
             @"listId": item[@"listId"] ?: NSNull.null,
